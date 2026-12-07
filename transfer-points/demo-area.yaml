@@ -1,0 +1,24 @@
+# 환적 지점 목록 예시 (좌표와 이름은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: TransferPointSet
+metadata:
+  id: demo-area
+  version: "0.1.0"
+  title: 시험 구역 환적 지점
+  description: 실증 구역이 정해지면 실제 지점으로 교체한다.
+points:
+  - id: TP01
+    name: 환적 지점 1 (상가 앞 정차면)
+    location: { mapId: demo-map, x: 500, y: 300 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    capacity: 2
+    maxParcelSize: L
+  - id: TP02
+    name: 환적 지점 2 (공원 입구)
+    location: { mapId: demo-map, x: 1500, y: 1100 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    capacity: 1
+    operatingHours: ["07:00-21:00"]
+    maxParcelSize: M

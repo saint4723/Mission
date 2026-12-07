@@ -5,11 +5,11 @@
 2) 스키마로 표현하기 어려운 의미 검증
    - 템플릿: 태스크 id 중복, after/sync/sameAgentAs 참조, 선후 순환, ${inputs.*} 참조, 예외 규칙 target
    - 명세: 템플릿(이름+버전) 존재, 필수 파라미터 누락, 정의되지 않은 파라미터,
-           파라미터 타입과 범위, routeRef가 routes/에 있는지, 반복 횟수 >= 복제 수
+           파라미터 타입과 범위, routeRef·transferPointRef가 실제로 있는지, 반복 횟수 >= 복제 수
    - 노선: 정류장 id 중복
 
 사용법:
-  python tools/validate.py                      # routes/, templates/, examples/ 전체
+  python tools/validate.py                      # routes/, transfer-points/, templates/, examples/ 전체
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -29,6 +29,7 @@ KIND_TO_SCHEMA = {
     "MissionTemplate": "mission-template.schema.json",
     "MissionSpec": "mission-spec.schema.json",
     "Route": "route.schema.json",
+    "TransferPointSet": "transfer-points.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
@@ -61,6 +62,18 @@ def load_routes():
         if isinstance(doc, dict) and doc.get("kind") == "Route":
             out[doc.get("metadata", {}).get("id")] = doc
     return out
+
+
+def load_transfer_points():
+    out = set()
+    for p in sorted((ROOT / "transfer-points").glob("*.y*ml")):
+        doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and doc.get("kind") == "TransferPointSet":
+            out |= {pt.get("id") for pt in doc.get("points", []) if isinstance(pt, dict)}
+    return out
+
+
+TRANSFER_POINTS = set()
 
 
 def walk_strings(node):
@@ -145,6 +158,8 @@ def _type_ok(kind, v, routes, validator_for_location):
         return isinstance(v, str) and FormatChecker().conforms(v, "date-time")
     if kind == "routeRef":
         return isinstance(v, str) and v in routes
+    if kind == "transferPointRef":
+        return isinstance(v, str) and v in TRANSFER_POINTS
     if kind == "location":
         return validator_for_location["location"].is_valid(v)
     if kind == "parcel":
@@ -176,7 +191,8 @@ def check_spec(doc, templates, routes=None, location_validator=None):
             continue
         spec = inputs[name]
         if not _type_ok(spec["type"], v, routes, location_validator):
-            what = "routes/에 없는 노선" if spec["type"] == "routeRef" else f"{spec['type']} 타입이 아님"
+            what = {"routeRef": "routes/에 없는 노선",
+                    "transferPointRef": "transfer-points/에 없는 환적 지점"}.get(spec["type"], f"{spec['type']} 타입이 아님")
             errs.append(f"{name}: {what} ({v!r})")
             continue
         if "enum" in spec and v not in spec["enum"]:
@@ -213,6 +229,10 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_template(doc)
     if doc["kind"] == "Route":
         return check_route(doc)
+    if doc["kind"] == "TransferPointSet":
+        ids = [pt["id"] for pt in doc["points"]]
+        dup = sorted({i for i in ids if ids.count(i) > 1})
+        return [f"환적 지점 id 중복: {dup}"] if dup else []
     base = "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/"
     loc = {k: Draft202012Validator({"$ref": base + k}, registry=registry) for k in ("location", "parcel")}
     return check_spec(doc, templates, routes, loc)
@@ -226,6 +246,7 @@ def main():
     schemas, registry = load_schemas()
     templates = load_templates()
     routes = load_routes()
+    TRANSFER_POINTS.update(load_transfer_points())
 
     if args.expect_fail:
         files = sorted(Path(args.expect_fail).glob("*.y*ml"))
@@ -235,7 +256,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "transfer-points", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)

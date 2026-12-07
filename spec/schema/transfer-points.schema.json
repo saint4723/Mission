@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/transfer-points.schema.json",
+  "title": "환적 지점 목록 (TransferPointSet)",
+  "description": "PBV와 배송로봇이 만나 화물을 주고받는 등록 환적 지점. 임무 명세는 transferPointRef(지점 id)로 지정하고, 비우면 실행 엔진이 수령지에서 가장 가까운 사용 가능한 지점을 고른다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "points"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "TransferPointSet" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "version", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "points": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "location", "roadZone", "sidewalkZone"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+          "name": { "type": "string" },
+          "location": { "$ref": "common.schema.json#/$defs/location", "description": "PBV가 정차하고 로봇이 접근하는 환적 위치" },
+          "roadZone": { "type": "string", "description": "PBV 쪽 접근 ODD 구역" },
+          "sidewalkZone": { "type": "string", "description": "로봇 쪽 접근 ODD 구역" },
+          "capacity": { "type": "integer", "minimum": 1, "default": 1, "description": "동시에 진행할 수 있는 환적 수(정차면 수). 자원·교통 조정 구성요소가 예약에 사용" },
+          "operatingHours": {
+            "type": "array",
+            "description": "사용 가능 시간대(HH:MM-HH:MM). 없으면 상시",
+            "items": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-4]):[0-5][0-9]$" }
+          },
+          "maxParcelSize": { "enum": ["S", "M", "L"], "description": "이 지점에서 주고받을 수 있는 최대 화물 크기 등급" },
+          "enabled": { "type": "boolean", "default": true, "description": "공사 등으로 임시 폐쇄하면 false" }
+        }
+      }
+    }
+  }
+}

@@ -10,6 +10,7 @@
 | 태스크 | 템플릿의 `tasks` 항목. 실행 엔진이 분해·할당 | 실행 엔진 | 템플릿 안 |
 | 액션 | 태스크의 `actions`. VDA 5050 order로 변환 | 상호운용성 계층 | 템플릿 안 |
 | 노선 (Route) | 정류장 순서, 정차 시간, 경유 지점 | 운영자, 지도 담당 | `routes/` |
+| 환적 지점 목록 (TransferPointSet) | 환적 위치, 접근 ODD, 동시 환적 수, 운영 시간, 최대 화물 크기 | 운영자, 지도 담당 | `transfer-points/` |
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
@@ -22,10 +23,13 @@
    - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
    - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
    - 예시 주문: `examples/robot-parcel-delivery.order-1024.yaml`
-3. 라스트마일 환적 배송: `templates/lastmile-transfer-delivery.yaml` (초안 v0.1.0, 1차년도 관문 임무)
+3. 라스트마일 환적 배송: `templates/lastmile-transfer-delivery.yaml` (초안 v0.2.0, 1차년도 관문 임무)
    - PBV: 허브 적재 → 환적 지점 운반 → 로봇에 넘김 → 차고지 복귀
    - 로봇: 환적 지점 이동 → PBV에서 받음 → 수령지 배송 → 수령인 인증 후 전달 → 거점 복귀
    - 환적은 PBV 태스크(transfer-out)와 로봇 태스크(transfer-in)를 `sync`로 묶음 (태스크 하나 = 에이전트 하나)
+   - 환적 지점은 주문에서 id로 지정, 비우면 수령지에서 가장 가까운 사용 가능 지점 자동 선택 (`transfer-points/demo-area.yaml`)
+   - 상대가 5분 안에 안 오면 재계획 후 운영자 이관, 수령인이 안 나오면 로봇 거점에 보관
+   - 고장: 싣기 전이면 다른 차량에 재할당, 실은 뒤면 운영자 현장 회수
    - 예시 주문: `examples/lastmile-transfer-delivery.order-1024.yaml`
 
 ## 작성 규칙
@@ -46,7 +50,7 @@
 ## 검증
 ```bash
 pip install -r tools/requirements.txt
-python tools/validate.py                         # routes/, templates/, examples/ 전체
+python tools/validate.py                         # routes/, transfer-points/, templates/, examples/ 전체
 python tools/validate.py --expect-fail tests/invalid   # 잘못된 예시가 모두 걸러지는지
 ```
 PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.

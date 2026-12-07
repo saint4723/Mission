@@ -138,7 +138,8 @@
             "location",
             "zoneRef",
             "routeRef",
-            "parcel"
+            "parcel",
+            "transferPointRef"
           ]
         },
         "required": {
