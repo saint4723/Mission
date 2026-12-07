@@ -1,0 +1,16 @@
+# 실패해야 하는 예시: 없는 노선, 차량 수가 회차 수보다 많음, 배터리 범위 초과
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: BAD-002
+  requestedBy: { role: operator }
+template: { name: pbv-fixed-route, version: "0.3.0" }
+params:
+  route: route-nowhere
+  tripCount: 2
+  vehicleCount: 5
+  firstDepartureTime: "2027-03-02T07:00:00+09:00"
+  headwayMin: 15
+  depot: { mapId: demo-map, x: 0, y: 0 }
+  minPassengerCapacity: 8
+  minBatteryPct: 140

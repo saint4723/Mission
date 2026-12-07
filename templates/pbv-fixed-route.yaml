@@ -1,0 +1,146 @@
+# 임무 템플릿: PBV 정기 노선 운행 (1번 대상 임무)
+# 임무 한 건 = 한 노선의 운행 계획. 운행 횟수와 투입 차량 수는 임무 명세(주문)에서 정한다.
+# 차량마다 [차고지 → 첫 정류장 회송] → [배정된 회차 운행 반복] → [차고지 복귀] 흐름을 병렬로 실행한다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: pbv-fixed-route
+  version: "0.3.0"
+  title: PBV 정기 노선 운행
+  serviceType: passenger-transit
+  description: >
+    정해진 노선의 정류장을 순서대로 정차하며 승객을 태우고 내린다.
+    노선(정류장 순서, 정차 시간, 경유 지점)은 routes/의 노선 파일을 routeRef로 참조한다.
+
+inputs:
+  route:
+    type: routeRef
+    description: 운행할 노선 id (routes/ 참조)
+  tripCount:
+    type: integer
+    minimum: 1
+    description: 운행 횟수(회차 수)
+  vehicleCount:
+    type: integer
+    minimum: 1
+    description: 노선에 투입할 차량 수. 회차는 차량에 순서대로 나눠 배정한다.
+  firstDepartureTime:
+    type: datetime
+    description: 첫 회차의 첫 정류장 출발 시각
+  headwayMin:
+    type: number
+    minimum: 1
+    description: 회차 간 배차 간격(분)
+  depot:
+    type: location
+    description: 차량이 출발하고 복귀하는 차고지
+  minPassengerCapacity:
+    type: integer
+    minimum: 1
+    description: 투입 차량의 최소 승객 정원
+  minBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 회송 출발 전 필요한 최소 배터리 잔량(%)
+
+sla:
+  onTimeToleranceSec: 180      # 정류장 도착이 3분 이상 늦을 것으로 예측되면 deadlineRisk
+
+replicas:
+  count: "${inputs.vehicleCount}"
+  as: vehicle                    # 차량 슬롯 0..vehicleCount-1. 실제 차량은 능력 기반 할당으로 정해진다.
+
+tasks:
+  - id: positioning
+    title: 차고지에서 첫 정류장으로 회송
+    requires: [navigate.road]
+    constraints:
+      odd: "${route.odd}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      minPassengerCapacity: "${inputs.minPassengerCapacity}"
+    actions:
+      - action: navigate
+        params: { from: "${inputs.depot}", to: "${route.stops[0]}" }
+
+  - id: service
+    title: 노선 운행 (배정된 회차 반복)
+    after: [positioning]
+    assign:
+      sameAgentAs: positioning
+    repeat:
+      count: "${inputs.tripCount}"
+      as: trip                   # trip.index, trip.departureTime 사용 가능
+      schedule:
+        start: "${inputs.firstDepartureTime}"
+        intervalMin: "${inputs.headwayMin}"
+    requires: [navigate.road, passenger.board, passenger.carry]
+    constraints:
+      odd: "${route.odd}"
+      minPassengerCapacity: "${inputs.minPassengerCapacity}"
+    actions:
+      - action: followRoute
+        params:
+          route: "${inputs.route}"
+          departAt: "${trip.departureTime}"
+          atEachStop:            # 정류장마다 반복. 상호운용성 계층이 VDA 5050 노드 액션으로 변환
+            - action: openDoor
+            - action: dwell
+              params: { seconds: "${stop.dwellSec}" }
+            - action: closeDoor
+          # 회차 사이 처리는 노선 shape에 따름: round-trip/loop는 바로 다음 회차, one-way는 기점으로 빈 차 회송
+
+  - id: return-to-depot
+    title: 차고지 복귀
+    after: [service]
+    assign:
+      sameAgentAs: positioning
+    requires: [navigate.road]
+    constraints:
+      odd: "${route.odd}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.depot}" }
+
+exceptions:
+  # 운행 중 차량 고장 (추천안, 추후 수정 예정)
+  # 1) 고장 차량 안전 정지  2) 승객·운영자 알림  3) 대체 차량을 다음 정류장으로 보내 남은 구간 이어 운행
+  # 4) 10분 안에 대체 차량을 못 구하면 운영자에게 이관  5) 고장 차량의 남은 회차는 다른 차량에 재배정
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: notify
+      target: passengers
+      params: { message: vehicleFault, includeEta: true }
+    - do: notify
+      target: operator
+    - do: reassign
+      target: affected
+      params: { resumeFrom: nextStop, timeoutMin: 10 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+    - do: replan
+      target: service
+      params: { scope: remainingTrips }
+  deadlineRisk:                  # 지연이 허용치를 넘을 것으로 예측
+    - do: notify
+      target: passengers
+      params: { includeEta: true }
+    - do: notify
+      target: operator
+  oddViolation:                  # 기상, 야간 등으로 ODD 이탈
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:                   # 이동형 인프라가 통보한 경로 차단
+    - do: replan
+      target: affected
+      params: { keepStops: true }  # 우회하되 정류장은 건너뛰지 않음
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

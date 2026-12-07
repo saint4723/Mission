@@ -1,0 +1,17 @@
+# 실패해야 하는 예시: sync가 없는 태스크를 가리키고, 선후 관계가 순환
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata: { name: bad-sync, version: "0.1.0", title: bad, serviceType: transfer-delivery }
+inputs: {}
+tasks:
+  - id: a
+    after: [b]
+    sync: { with: [ghost], at: "${inputs.point}" }
+    requires: [cargo.transfer]
+    actions: [{ action: handover }]
+  - id: b
+    after: [a]
+    requires: [cargo.transfer]
+    actions: [{ action: handover }]
+exceptions:
+  agentFailure: [{ do: escalate, target: operator }]

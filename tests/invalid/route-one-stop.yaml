@@ -1,0 +1,7 @@
+# 실패해야 하는 예시: 정류장이 1개뿐이고 좌표에 y가 없음
+apiVersion: mission.platform/v1alpha1
+kind: Route
+metadata: { id: bad-route, version: "0.1.0", title: bad }
+odd: road-zone
+stops:
+  - { id: S01, name: only, location: { mapId: m, x: 0 } }

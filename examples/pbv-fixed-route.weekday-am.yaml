@@ -1,0 +1,22 @@
+# 임무 명세 예시: 평일 오전 운행 계획 (차량 3대, 12회, 15분 간격)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: PBV-R01-20270302-AM
+  requestedBy:
+    role: operator
+    id: ops-console
+  createdAt: "2027-03-02T06:00:00+09:00"
+template:
+  name: pbv-fixed-route
+  version: "0.3.0"
+params:
+  route: route-demo-01
+  tripCount: 12
+  vehicleCount: 3
+  firstDepartureTime: "2027-03-02T07:00:00+09:00"
+  headwayMin: 15
+  depot: { mapId: demo-map, x: -300, y: -150 }
+  minPassengerCapacity: 8
+  minBatteryPct: 60
+priority: 5

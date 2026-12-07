@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/common.schema.json",
+  "title": "공통 정의",
+  "description": "임무 템플릿과 임무 명세가 함께 쓰는 정의. 상태 어휘는 실행 엔진, 관제, Open API, 정산이 공유한다.",
+  "$defs": {
+    "apiVersion": {
+      "const": "mission.platform/v1alpha1",
+      "description": "명세 문법 버전. 1차년도 아키텍처 설계에서 v1로 확정 전까지 v1alpha1."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "description": "소문자 kebab-case 이름"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "description": "MAJOR.MINOR.PATCH. YAML에서 숫자로 읽히지 않도록 따옴표로 감싼다."
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z][a-zA-Z0-9-]*)+$",
+      "description": "능력 식별자. 영역.행위 형식 (예: navigate.road, passenger.board)"
+    },
+    "expression": {
+      "type": "string",
+      "pattern": "^\\$\\{[^}]+\\}$",
+      "description": "실행 시점에 값을 채우는 참조식. 예: ${inputs.route}, ${route.stops[0]}"
+    },
+    "missionState": {
+      "enum": [
+        "Created",
+        "Planned",
+        "Running",
+        "Suspended",
+        "Replanning",
+        "Completed",
+        "Failed",
+        "Cancelled"
+      ],
+      "description": "임무 생명주기(보고서 그림 3-1). 접수, 계획, 실행 중, 보류(안전 대기), 재계획, 완료, 실패, 취소. 그림의 '실패 또는 취소'를 원인 구분을 위해 둘로 나눴다."
+    },
+    "taskState": {
+      "enum": [
+        "Waiting",
+        "Assigned",
+        "Running",
+        "Completed",
+        "Failed"
+      ],
+      "description": "태스크 생명주기. 대기, 할당, 실행 중, 완료, 실패."
+    },
+    "replanEvent": {
+      "enum": [
+        "agentFailure",
+        "deadlineRisk",
+        "oddViolation",
+        "pathBlocked",
+        "operatorRequest"
+      ],
+      "description": "재계획 이벤트 5종(보고서 3.4.3). 고장, 기한 위험, ODD 변화, 경로 차단, 운영자 요청."
+    },
+    "location": {
+      "type": "object",
+      "description": "위치. VDA 5050처럼 지도 좌표(mapId, x, y[, theta])로 쓰고, 필요하면 위경도(lat, lon)를 함께 쓴다.",
+      "required": [
+        "mapId",
+        "x",
+        "y"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mapId": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "theta": {
+          "type": "number"
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        }
+      }
+    },
+    "intOrExpr": {
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/expression"
+        }
+      ]
+    },
+    "numOrExpr": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/expression"
+        }
+      ]
+    },
+    "parcel": {
+      "type": "object",
+      "description": "화물. 무게와 크기 등급으로 적재 가능한 에이전트를 거른다.",
+      "required": [
+        "weightKg",
+        "size"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "weightKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "size": {
+          "enum": [
+            "S",
+            "M",
+            "L"
+          ],
+          "description": "적재함 크기 등급"
+        },
+        "fragile": {
+          "type": "boolean",
+          "default": false
+        },
+        "temperature": {
+          "enum": [
+            "ambient",
+            "chilled",
+            "frozen"
+          ],
+          "default": "ambient"
+        }
+      }
+    }
+  }
+}

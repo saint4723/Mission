@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/route.schema.json",
+  "title": "노선 (Route)",
+  "description": "정기 노선의 정류장 순서, 정차 시간, 경유 지점. 임무 템플릿은 routeRef(노선 id)로 참조한다. 운행 횟수와 투입 차량 수는 노선이 아니라 임무 명세에서 정한다.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "odd",
+    "stops"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "Route"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "version": {
+          "$ref": "common.schema.json#/$defs/semver"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "odd": {
+      "type": "string",
+      "description": "노선 전체가 속하는 ODD 구역 id"
+    },
+    "shape": {
+      "enum": [
+        "one-way",
+        "round-trip",
+        "loop"
+      ],
+      "default": "one-way",
+      "description": "one-way=종점에서 끝나고 다음 회차 전 기점으로 빈 차 회송, round-trip=종점에서 반대 방향으로 승객을 태우고 기점까지 운행(1회차=왕복 1회), loop=마지막 정류장 다음 첫 정류장으로 순환"
+    },
+    "defaultDwellSec": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 30
+    },
+    "stops": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "location"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "common.schema.json#/$defs/location"
+          },
+          "dwellSec": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "없으면 defaultDwellSec"
+          },
+          "via": {
+            "type": "array",
+            "description": "이 정류장에서 다음 정류장까지 반드시 지나는 경유 지점(VDA 5050 노드로 변환)",
+            "items": {
+              "$ref": "common.schema.json#/$defs/location"
+            }
+          }
+        }
+      }
+    },
+    "returnStops": {
+      "type": "array",
+      "minItems": 2,
+      "description": "round-trip의 복편 정류장(종점→기점 순서). 길 건너편 정류장처럼 왕편과 다를 때만 쓰고, 없으면 stops를 역순으로 운행한다.",
+      "items": {
+        "$ref": "#/properties/stops/items"
+      }
+    }
+  }
+}

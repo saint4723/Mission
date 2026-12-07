@@ -1,0 +1,14 @@
+# 실패해야 하는 예시: 화물 크기 등급이 잘못됨, 무게 누락
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata: { id: BAD-003, requestedBy: { role: citizen } }
+template: { name: robot-parcel-delivery, version: "0.2.0" }
+params:
+  pickup: { mapId: demo-map, x: 0, y: 0 }
+  destination: { mapId: demo-map, x: 1, y: 1 }
+  parcel: { size: XL }
+  handoverMethod: face
+  deadline: "2027-03-02T14:00:00+09:00"
+  base: { mapId: demo-map, x: 0, y: 0 }
+  minBatteryPct: 30
+  oddZone: sidewalk-zone

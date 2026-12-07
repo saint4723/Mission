@@ -1,0 +1,144 @@
+# 임무 템플릿: 실외배송로봇 단독 배송 (2번 대상 임무)
+# 임무 한 건 = 화물 1건을 픽업지에서 받아 수령지에 전달하고 거점으로 복귀.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: robot-parcel-delivery
+  version: "0.2.0"
+  title: 실외배송로봇 단독 배송
+  serviceType: parcel-delivery
+  description: >
+    배송로봇 한 대가 픽업지(상점, 거점)에서 화물을 싣고 보도로 이동해 수령지에서 수령인 인증 후 전달한다.
+
+inputs:
+  pickup:
+    type: location
+    description: 화물을 싣는 곳(상점, 물류 거점)
+  destination:
+    type: location
+    description: 화물을 전달하는 곳. 건물 출입구 앞까지만 전달한다(건물 안, 엘리베이터는 범위 밖).
+  parcel:
+    type: parcel
+    description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
+  deadline:
+    type: datetime
+    description: 전달 완료 기한
+  base:
+    type: location
+    description: 배송 후 복귀할 로봇 거점
+  handoverMethod:
+    type: string
+    required: false
+    default: pin
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드). 인증 없이 두고 가는 방식은 허용하지 않는다.
+  handoverWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 수령지에서 수령인을 기다리는 최대 시간(분)
+  minBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 출발 전 필요한 최소 배터리 잔량(%)
+  oddZone:
+    type: zoneRef
+    description: 운행할 보도 ODD 구역 id
+
+sla:
+  onTimeToleranceSec: 0          # 기한(deadline)을 넘길 것으로 예측되면 즉시 deadlineRisk
+
+tasks:
+  - id: go-pickup
+    title: 픽업지로 이동
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pickup}" }
+
+  - id: load
+    title: 화물 적재 (직원이 싣고 확인)
+    after: [go-pickup]
+    assign: { sameAgentAs: go-pickup }
+    requires: [cargo.lock]
+    actions:
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: staff, timeoutMin: 10 }
+
+  - id: deliver
+    title: 수령지로 이동
+    after: [load]
+    assign: { sameAgentAs: go-pickup }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destination}", arriveBy: "${inputs.deadline}" }
+
+  - id: handover
+    title: 수령인 인증 후 전달
+    after: [deliver]
+    assign: { sameAgentAs: go-pickup }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params:
+          auth: "${inputs.handoverMethod}"
+          waitMin: "${inputs.handoverWaitMin}"
+          onNoRecipient: returnToPickup   # waitMin(기본 10분) 동안 수령인이 없으면 픽업지로 반송
+
+  - id: return-to-base
+    title: 거점 복귀
+    after: [handover]
+    assign: { sameAgentAs: go-pickup }
+    requires: [navigate.sidewalk]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.base}" }
+
+exceptions:
+  # 로봇 고장 (추천안): 화물을 싣기 전이면 다른 로봇에 재할당,
+  # 실은 뒤면 화물이 로봇 안에 갇히므로 재할당이 실패하고 운영자가 현장 회수를 지시한다.
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: reassign
+      target: affected
+      params: { onlyIfNotLoaded: true, timeoutMin: 5 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+      params: { reason: parcelRecovery }
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+  deadlineRisk:
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+    - do: notify
+      target: operator
+  oddViolation:                  # 우천, 야간, 보도 혼잡 등
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:                   # 공사, 보도 점유 등 경로 차단
+    - do: replan
+      target: affected
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

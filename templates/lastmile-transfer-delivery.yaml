@@ -1,0 +1,233 @@
+# 임무 템플릿: 라스트마일 환적 배송 (3번 대상 임무, 1차년도 관문 임무)
+# PBV가 허브에서 화물을 싣고 환적 지점까지 운반하고, 배송로봇이 환적 지점에서 넘겨받아
+# 수령지(건물 출입구 앞)까지 보도로 배송한다. 보고서 3.3.3 예시를 실제 문법으로 옮긴 것.
+# 원칙: 태스크 하나 = 에이전트 하나. 환적은 PBV 쪽(transfer-out)과 로봇 쪽(transfer-in) 두 태스크를 sync로 묶는다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: lastmile-transfer-delivery
+  version: "0.2.0"
+  title: 라스트마일 환적 배송
+  serviceType: transfer-delivery
+  description: >
+    PBV(도로) + 실외배송로봇(보도) 2단 배송. 두 에이전트가 환적 지점에서 만나 화물을 주고받는다.
+
+inputs:
+  hub:
+    type: location
+    description: PBV가 화물을 싣는 물류 허브
+  destination:
+    type: location
+    description: 화물을 전달하는 곳. 건물 출입구 앞까지만 전달한다.
+  parcel:
+    type: parcel
+    description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
+  deadline:
+    type: datetime
+    description: 전달 완료 기한
+  transferPoint:
+    type: transferPointRef
+    required: false
+    default: "${transferPoints.nearest(inputs.destination)}"
+    description: >
+      환적 지점 id(transfer-points/ 참조). 비우면 수령지에서 가장 가까운 지점 중
+      사용 가능(enabled, 운영 시간, 화물 크기, 예약 여유)한 곳을 엔진이 고른다.
+  pbvDepot:
+    type: location
+    description: PBV가 배송 후 복귀할 차고지
+  robotBase:
+    type: location
+    description: 로봇이 출발하고 복귀할 거점
+  roadZone:
+    type: zoneRef
+    description: PBV가 운행할 도로 ODD 구역
+  sidewalkZone:
+    type: zoneRef
+    description: 로봇이 운행할 보도 ODD 구역
+  pbvMinBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: PBV 출발 전 최소 배터리 잔량(%)
+  robotMinBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 로봇 출발 전 최소 배터리 잔량(%)
+  handoverMethod:
+    type: string
+    required: false
+    default: pin
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드)
+  handoverWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 수령지에서 수령인을 기다리는 최대 시간(분)
+  transferWaitMin:
+    type: integer
+    required: false
+    default: 5
+    minimum: 1
+    description: 환적 지점에서 상대 에이전트를 기다리는 최대 시간(분)
+
+sla:
+  onTimeToleranceSec: 0
+
+tasks:
+  # --- PBV 구간 (도로) ---
+  - id: pbv-load
+    title: 허브에서 화물 적재
+    requires: [navigate.road, cargo.carry, cargo.lock]
+    constraints:
+      odd: "${inputs.roadZone}"
+      minBatteryPct: "${inputs.pbvMinBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.hub}" }
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: staff, timeoutMin: 10 }
+
+  - id: haul
+    title: 환적 지점으로 운반
+    after: [pbv-load]
+    assign: { sameAgentAs: pbv-load }
+    requires: [navigate.road, cargo.carry]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.transferPoint}" }
+
+  - id: transfer-out
+    title: 로봇에 화물 넘기기
+    after: [haul]
+    assign: { sameAgentAs: pbv-load }
+    sync:
+      with: [transfer-in]        # 로봇이 같은 지점에 도착해야 시작
+      at: "${inputs.transferPoint}"
+      waitMin: "${inputs.transferWaitMin}"
+    requires: [cargo.transfer]
+    actions:
+      - action: handover
+        params: { role: give, parcel: "${inputs.parcel}", counterpart: "${tasks.transfer-in.agent}" }
+
+  - id: pbv-return
+    title: PBV 차고지 복귀
+    after: [transfer-out]
+    assign: { sameAgentAs: pbv-load }
+    requires: [navigate.road]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pbvDepot}" }
+
+  # --- 로봇 구간 (보도) ---
+  - id: robot-approach
+    title: 로봇이 환적 지점으로 이동
+    # after 없음: PBV 운반과 동시에 출발. 엔진이 PBV 도착 예정 시각에 맞춰 출발 시점을 정한다.
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.sidewalkZone}"
+      minBatteryPct: "${inputs.robotMinBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { from: "${inputs.robotBase}", to: "${inputs.transferPoint}", arriveWith: haul }
+
+  - id: transfer-in
+    title: PBV에서 화물 받기
+    after: [robot-approach]
+    assign: { sameAgentAs: robot-approach }
+    sync:
+      with: [transfer-out]
+      at: "${inputs.transferPoint}"
+      waitMin: "${inputs.transferWaitMin}"
+    requires: [cargo.transfer, cargo.lock]
+    actions:
+      - action: handover
+        params: { role: receive, parcel: "${inputs.parcel}", counterpart: "${tasks.transfer-out.agent}" }
+
+  - id: deliver
+    title: 수령지로 배송
+    after: [transfer-in]
+    assign: { sameAgentAs: robot-approach }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.sidewalkZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destination}", arriveBy: "${inputs.deadline}" }
+
+  - id: recipient-handover
+    title: 수령인 인증 후 전달
+    after: [deliver]
+    assign: { sameAgentAs: robot-approach }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params:
+          auth: "${inputs.handoverMethod}"
+          waitMin: "${inputs.handoverWaitMin}"
+          onNoRecipient: returnToBase   # waitMin(기본 10분) 동안 수령인이 없으면 로봇 거점으로 가져가 보관
+
+  - id: robot-return
+    title: 로봇 거점 복귀
+    after: [recipient-handover]
+    assign: { sameAgentAs: robot-approach }
+    requires: [navigate.sidewalk]
+    constraints:
+      odd: "${inputs.sidewalkZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.robotBase}" }
+
+exceptions:
+  # 에이전트 고장 (추천안)
+  # - 화물을 받기 전의 로봇 고장: 다른 로봇에 robot-approach부터 재할당, PBV는 환적 지점에서 대기
+  # - 화물을 실은 PBV나 로봇 고장: 화물이 안에 있으므로 재할당 실패 → 운영자 현장 회수
+  # - PBV가 이미 화물을 넘긴 뒤의 PBV 고장: 로봇 구간은 그대로 진행(영향받은 태스크만 재계획)
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: reassign
+      target: affected
+      params: { onlyIfNotLoaded: true, timeoutMin: 5 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+      params: { reason: parcelRecovery }
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+  deadlineRisk:                  # 기한 초과 예측, 환적 지점에서 상대가 transferWaitMin 안에 안 옴
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+    - do: replan
+      target: affected
+      params: { allowTransferPointChange: true }
+    - do: escalate
+      target: operator
+      when: previousFailed
+  oddViolation:
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:
+    - do: replan
+      target: affected
+      params: { allowTransferPointChange: true }
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected
