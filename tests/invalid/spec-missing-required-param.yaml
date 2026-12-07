@@ -1,10 +1,11 @@
-# 실패해야 하는 예시: 필수 파라미터 departureTime 누락
+# 실패해야 하는 예시: 필수 파라미터(firstDepartureTime 등) 누락
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata:
   id: BAD-001
-  requestedBy: { role: scheduler }
-template: { name: pbv-fixed-route, version: "0.1.0" }
+  requestedBy: { role: operator }
+template: { name: pbv-fixed-route, version: "0.2.0" }
 params:
   route: route-demo-01
-  tripNo: "R01-0900"
+  tripCount: 4
+  vehicleCount: 2

@@ -4,10 +4,12 @@
 1) JSON Schema 검증 (spec/schema/)
 2) 스키마로 표현하기 어려운 의미 검증
    - 템플릿: 태스크 id 중복, after/sync/sameAgentAs 참조, 선후 순환, ${inputs.*} 참조, 예외 규칙 target
-   - 명세: 템플릿(이름+버전) 존재, 필수 파라미터 누락, 정의되지 않은 파라미터
+   - 명세: 템플릿(이름+버전) 존재, 필수 파라미터 누락, 정의되지 않은 파라미터,
+           파라미터 타입과 범위, routeRef가 routes/에 있는지, 반복 횟수 >= 복제 수
+   - 노선: 정류장 id 중복
 
 사용법:
-  python tools/validate.py                      # templates/, examples/ 전체
+  python tools/validate.py                      # routes/, templates/, examples/ 전체
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -26,6 +28,7 @@ SCHEMA_DIR = ROOT / "spec" / "schema"
 KIND_TO_SCHEMA = {
     "MissionTemplate": "mission-template.schema.json",
     "MissionSpec": "mission-spec.schema.json",
+    "Route": "route.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
@@ -48,6 +51,15 @@ def load_templates():
         if isinstance(doc, dict) and doc.get("kind") == "MissionTemplate":
             m = doc.get("metadata", {})
             out[(m.get("name"), str(m.get("version")))] = doc
+    return out
+
+
+def load_routes():
+    out = {}
+    for p in sorted((ROOT / "routes").glob("*.y*ml")):
+        doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and doc.get("kind") == "Route":
+            out[doc.get("metadata", {}).get("id")] = doc
     return out
 
 
@@ -101,7 +113,7 @@ def check_template(doc):
         visit(n, [])
     # ${inputs.X} 참조
     declared = set((doc.get("inputs") or {}).keys())
-    for s in walk_strings(doc.get("tasks", [])):
+    for s in walk_strings([doc.get("tasks", []), doc.get("replicas", {}), doc.get("exceptions", {})]):
         for name in INPUT_REF.findall(s):
             if name not in declared:
                 errs.append(f"정의되지 않은 입력 참조: ${{inputs.{name}}}")
@@ -114,7 +126,37 @@ def check_template(doc):
     return errs
 
 
-def check_spec(doc, templates):
+def check_route(doc):
+    ids = [s["id"] for s in doc.get("stops", [])]
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    return [f"정류장 id 중복: {dup}"] if dup else []
+
+
+def _type_ok(kind, v, routes, validator_for_location):
+    if kind == "integer":
+        return isinstance(v, int) and not isinstance(v, bool)
+    if kind == "number":
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if kind == "boolean":
+        return isinstance(v, bool)
+    if kind in ("string", "zoneRef", "duration"):
+        return isinstance(v, str)
+    if kind == "datetime":
+        return isinstance(v, str) and FormatChecker().conforms(v, "date-time")
+    if kind == "routeRef":
+        return isinstance(v, str) and v in routes
+    if kind == "location":
+        return validator_for_location.is_valid(v)
+    return True
+
+
+def _input_ref(expr):
+    m = re.fullmatch(r"\$\{inputs\.([a-zA-Z0-9]+)\}", expr) if isinstance(expr, str) else None
+    return m.group(1) if m else None
+
+
+def check_spec(doc, templates, routes=None, location_validator=None):
+    routes = routes or {}
     t = doc.get("template", {})
     key = (t.get("name"), str(t.get("version")))
     tpl = templates.get(key)
@@ -126,13 +168,31 @@ def check_spec(doc, templates):
     for name, spec in inputs.items():
         if spec.get("required", True) and "default" not in spec and name not in params:
             errs.append(f"필수 파라미터 누락: {name}")
-    for name in params:
+    for name, v in params.items():
         if name not in inputs:
             errs.append(f"템플릿에 없는 파라미터: {name}")
+            continue
+        spec = inputs[name]
+        if not _type_ok(spec["type"], v, routes, location_validator):
+            what = "routes/에 없는 노선" if spec["type"] == "routeRef" else f"{spec['type']} 타입이 아님"
+            errs.append(f"{name}: {what} ({v!r})")
+            continue
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            if "minimum" in spec and v < spec["minimum"]:
+                errs.append(f"{name}: {v} < 최솟값 {spec['minimum']}")
+            if "maximum" in spec and v > spec["maximum"]:
+                errs.append(f"{name}: {v} > 최댓값 {spec['maximum']}")
+    # 반복 횟수(repeat.count)가 복제 수(replicas.count)보다 작으면 놀게 되는 차량이 생김
+    rep = _input_ref((tpl.get("replicas") or {}).get("count"))
+    for t in tpl.get("tasks", []):
+        cnt = _input_ref((t.get("repeat") or {}).get("count"))
+        if rep and cnt and isinstance(params.get(rep), int) and isinstance(params.get(cnt), int):
+            if params[cnt] < params[rep]:
+                errs.append(f"{cnt}({params[cnt]})가 {rep}({params[rep]})보다 작아 회차를 받지 못하는 차량이 생김")
     return errs
 
 
-def validate_file(path, schemas, registry, templates):
+def validate_file(path, schemas, registry, templates, routes=None):
     try:
         doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except yaml.YAMLError as e:
@@ -147,7 +207,10 @@ def validate_file(path, schemas, registry, templates):
         return errs  # 구조가 틀리면 의미 검증은 생략
     if doc["kind"] == "MissionTemplate":
         return check_template(doc)
-    return check_spec(doc, templates)
+    if doc["kind"] == "Route":
+        return check_route(doc)
+    loc = Draft202012Validator({"$ref": "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/location"}, registry=registry)
+    return check_spec(doc, templates, routes, loc)
 
 
 def main():
@@ -157,19 +220,20 @@ def main():
     args = ap.parse_args()
     schemas, registry = load_schemas()
     templates = load_templates()
+    routes = load_routes()
 
     if args.expect_fail:
         files = sorted(Path(args.expect_fail).glob("*.y*ml"))
-        bad = [f for f in files if not validate_file(f, schemas, registry, templates)]
+        bad = [f for f in files if not validate_file(f, schemas, registry, templates, routes)]
         for f in files:
             print(("FAIL(통과하면 안 됨) " if f in bad else "ok(예상대로 실패) ") + str(f))
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        list((ROOT / "templates").glob("*.y*ml")) + list((ROOT / "examples").glob("*.y*ml")))
+        [f for d in ("routes", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
     failed = 0
     for f in files:
-        errs = validate_file(f, schemas, registry, templates)
+        errs = validate_file(f, schemas, registry, templates, routes)
         print(("FAIL " if errs else "ok   ") + str(f.resolve().relative_to(ROOT)) if f.resolve().is_relative_to(ROOT) else str(f))
         for e in errs:
             print("     - " + e)

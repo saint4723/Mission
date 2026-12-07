@@ -9,11 +9,15 @@
 | 임무 명세 (MissionSpec) | 템플릿 + 요청별 파라미터 (개별 주문) | 시민, 사업자, 운영자, 스케줄러 | `examples/` |
 | 태스크 | 템플릿의 `tasks` 항목. 실행 엔진이 분해·할당 | 실행 엔진 | 템플릿 안 |
 | 액션 | 태스크의 `actions`. VDA 5050 order로 변환 | 상호운용성 계층 | 템플릿 안 |
+| 노선 (Route) | 정류장 순서, 정차 시간, 경유 지점 | 운영자, 지도 담당 | `routes/` |
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
 ## 대상 임무 (작성 순서)
-1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.1.0)
+1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.2.0)
+   - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
+   - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
+   - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `routes/route-demo-01.yaml`
 2. 실외배송로봇 단독 배송 (예정)
 3. 라스트마일 환적 배송 (예정)
 
@@ -24,7 +28,9 @@
   규칙이 없는 이벤트가 오면 엔진은 임무를 보류하고 운영자에게 이관합니다.
   (보고서 예시의 `on:`은 YAML 1.1에서 `true`로 읽히는 문제가 있어 `exceptions`로 바꿨습니다.)
 - `version`은 `"0.1.0"`처럼 따옴표로 감싼 문자열입니다.
-- 값 참조는 `${inputs.route}`처럼 씁니다.
+- 값 참조는 `${inputs.route}`처럼 씁니다. 실행 시점 변수: `${route.*}`(노선 파일), `${stop.*}`(정류장), `${trip.index}`, `${trip.departureTime}`, `${vehicle.index}`.
+- `replicas`는 태스크 흐름 전체를 N개(예: 차량 수) 병렬 복제하고, 태스크의 `repeat`는 회차를 반복하며 복제본에 순서대로 나눠 배정합니다(k번째 회차 → k mod N).
+- 예외 규칙 단계는 위에서부터 실행하고, `when: previousFailed` 단계는 바로 앞 단계가 실패했을 때만 실행합니다.
 
 ## 상태 어휘 (`spec/schema/common.schema.json`)
 - 임무: Created(접수) → Planned(계획) → Running(실행 중) → Completed(완료), 문제 시 Suspended(보류, 안전 대기) → Replanning(재계획) 또는 재개, 그리고 Failed / Cancelled
@@ -33,7 +39,7 @@
 ## 검증
 ```bash
 pip install -r tools/requirements.txt
-python tools/validate.py                         # templates/, examples/ 전체
+python tools/validate.py                         # routes/, templates/, examples/ 전체
 python tools/validate.py --expect-fail tests/invalid   # 잘못된 예시가 모두 걸러지는지
 ```
 PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
