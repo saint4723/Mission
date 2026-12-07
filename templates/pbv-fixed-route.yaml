@@ -1,0 +1,84 @@
+# 임무 템플릿: PBV 정기 노선 운행 (1번 대상 임무)
+# 한 건의 임무 = 정해진 노선의 1회 운행(1편). 하루 시간표는 스케줄러가 편마다 임무 명세를 만든다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: pbv-fixed-route
+  version: "0.1.0"
+  title: PBV 정기 노선 운행
+  serviceType: passenger-transit
+  description: >
+    정해진 노선의 정류장을 순서대로 정차하며 승객을 태우고 내린다.
+    노선(정류장 순서, 구간, 정차 시간)은 지도·노선 레지스트리에서 routeRef로 가져온다.
+
+inputs:
+  route:
+    type: routeRef
+    description: 운행할 노선 id. 정류장 목록과 정류장별 정차 시간을 담는다.
+  departureTime:
+    type: datetime
+    description: 첫 정류장 출발 예정 시각(시간표)
+  tripNo:
+    type: string
+    description: 시간표상의 편 번호
+  depot:
+    type: location
+    required: false
+    description: 차량이 대기하는 차고지. 비우면 할당된 차량의 현재 위치에서 출발한다.
+
+sla:
+  onTimeToleranceSec: 180      # 정류장 도착이 3분 이상 늦을 것으로 예측되면 deadlineRisk
+
+tasks:
+  - id: positioning
+    title: 첫 정류장으로 회송
+    requires: [navigate.road]
+    constraints:
+      odd: road-zone
+      minBatteryPct: 40          # 노선 1회 운행에 필요한 최소 잔량(노선 길이에 따라 조정)
+    actions:
+      - action: navigate
+        params: { to: "${route.stops[0]}", arriveBy: "${inputs.departureTime}" }
+
+  - id: service
+    title: 노선 운행
+    after: [positioning]
+    assign:
+      sameAgentAs: positioning   # 회송한 차량이 그대로 운행
+    requires: [navigate.road, passenger.board, passenger.carry]
+    constraints:
+      odd: road-zone
+      minPassengerCapacity: 8
+    actions:
+      - action: followRoute
+        params:
+          route: "${inputs.route}"
+          departAt: "${inputs.departureTime}"
+          atEachStop:            # 정류장마다 반복. 상호운용성 계층이 VDA 5050 노드 액션으로 변환
+            - action: openDoor
+            - action: dwell
+              params: { seconds: "${stop.dwellSec}" }
+            - action: closeDoor
+
+exceptions:
+  agentFailure:                  # 운행 중 차량 고장
+    - do: holdSafe
+    - do: notify
+      target: passengers
+    - do: reassign
+      target: affected           # 대체 차량이 고장 지점 다음 정류장부터 남은 구간 운행
+    - do: escalate
+      target: operator
+  deadlineRisk:                  # 지연이 허용치를 넘을 것으로 예측
+    - do: notify
+      target: operator
+  oddViolation:                  # 기상, 야간 등으로 ODD 이탈
+    - do: holdSafe
+    - do: escalate
+      target: operator
+  pathBlocked:                   # 이동형 인프라가 통보한 경로 차단
+    - do: replan
+      target: affected
+      params: { keepStops: true } # 우회하되 정류장은 건너뛰지 않음
+  operatorRequest:
+    - do: holdSafe

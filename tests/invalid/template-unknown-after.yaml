@@ -1,0 +1,12 @@
+# 실패해야 하는 예시: after가 없는 태스크를 가리키고, 버전이 숫자
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata: { name: bad-template, version: 1.0, title: bad, serviceType: parcel-delivery }
+inputs: {}
+tasks:
+  - id: deliver
+    after: [haul]
+    requires: [navigate.sidewalk]
+    actions: [{ action: navigate }]
+exceptions:
+  agentFailure: [{ do: reassign, target: affected }]

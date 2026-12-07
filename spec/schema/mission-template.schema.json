@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/mission-template.schema.json",
+  "title": "임무 템플릿 (MissionTemplate)",
+  "description": "서비스 유형별 표준 흐름, 요구 능력, 예외 규칙을 정의한 재사용 가능한 명세. 서비스 설계자가 작성하며 특정 장치를 지정하지 않는다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "inputs", "tasks", "exceptions"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "MissionTemplate" },
+    "metadata": {
+      "type": "object",
+      "required": ["name", "version", "title", "serviceType"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "serviceType": {
+          "enum": ["passenger-transit", "parcel-delivery", "transfer-delivery"],
+          "description": "정기 노선 승객 운송, 단독 배송, 환적 배송"
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "description": "임무 명세(주문)가 채워야 하는 파라미터",
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]*$" },
+      "additionalProperties": { "$ref": "#/$defs/input" }
+    },
+    "sla": {
+      "type": "object",
+      "description": "서비스 수준 기준. 예외 규칙의 발동 기준으로 쓴다.",
+      "additionalProperties": false,
+      "properties": {
+        "onTimeToleranceSec": { "type": "integer", "minimum": 0, "description": "정시로 인정하는 허용 지연(초). 넘을 것으로 예측되면 deadlineRisk 발생" },
+        "maxDurationMin": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/task" }
+    },
+    "exceptions": {
+      "type": "object",
+      "description": "예외 규칙(보고서 예시의 on 절). YAML 1.1에서 on은 true로 읽히므로 exceptions로 이름을 바꿨다. 규칙이 없는 이벤트가 오면 엔진은 임무를 보류(Suspended)하고 운영자에게 이관한다.",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/replanEvent" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "$ref": "#/$defs/ruleStep" }
+      }
+    }
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["string", "integer", "number", "boolean", "datetime", "duration", "location", "zoneRef", "routeRef", "parcel"] },
+        "required": { "type": "boolean", "default": true },
+        "default": {},
+        "description": { "type": "string" }
+      }
+    },
+    "task": {
+      "type": "object",
+      "required": ["id", "requires", "actions"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/name" },
+        "title": { "type": "string" },
+        "after": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/name" },
+          "uniqueItems": true,
+          "description": "이 태스크보다 먼저 완료되어야 하는 태스크 id"
+        },
+        "sync": {
+          "type": "object",
+          "description": "다른 태스크의 에이전트와 같은 장소·시간에 만나야 할 때(예: 환적)",
+          "required": ["with", "at"],
+          "additionalProperties": false,
+          "properties": {
+            "with": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/name" } },
+            "at": { "$ref": "common.schema.json#/$defs/expression" },
+            "toleranceSec": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "assign": {
+          "type": "object",
+          "description": "할당 힌트. 장치 id는 쓸 수 없고 다른 태스크와의 관계만 표현한다.",
+          "additionalProperties": false,
+          "properties": {
+            "sameAgentAs": { "$ref": "common.schema.json#/$defs/name" }
+          }
+        },
+        "requires": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/capability" }
+        },
+        "constraints": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "odd": { "type": "string", "description": "운행 가능해야 하는 ODD 구역 id" },
+            "minBatteryPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "maxWeightKg": { "oneOf": [{ "type": "number", "minimum": 0 }, { "$ref": "common.schema.json#/$defs/expression" }] },
+            "minPassengerCapacity": { "type": "integer", "minimum": 1 },
+            "maxSpeedKph": { "type": "number", "minimum": 0 }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/action" }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            { "enum": ["navigate", "followRoute", "dwell", "openDoor", "closeDoor", "load", "unload", "handover", "waitFor", "charge"] },
+            { "type": "string", "pattern": "^x-[a-z][a-zA-Z0-9]*$", "description": "등록 절차를 거친 확장 액션은 x- 접두어" }
+          ],
+          "description": "상호운용성 계층이 VDA 5050 order의 노드·엣지·액션으로 변환하는 플랫폼 표준 액션"
+        },
+        "params": { "type": "object" }
+      }
+    },
+    "ruleStep": {
+      "type": "object",
+      "required": ["do"],
+      "additionalProperties": false,
+      "properties": {
+        "do": {
+          "enum": ["holdSafe", "reassign", "replan", "resume", "escalate", "notify", "skip", "cancel"],
+          "description": "holdSafe=안전 대기, reassign=다른 에이전트로 재할당, replan=경로·일정 재계획, resume=재개, escalate=운영자 개입 요청, notify=알림, skip=태스크 건너뜀, cancel=임무 취소"
+        },
+        "target": { "type": "string", "description": "태스크 id, 'affected'(영향받은 태스크), 또는 알림 대상(operator, passengers, customer)" },
+        "params": { "type": "object" }
+      }
+    }
+  }
+}

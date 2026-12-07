@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/mission-spec.schema.json",
+  "title": "임무 명세 (MissionSpec)",
+  "description": "임무 템플릿에 요청별 파라미터를 결합한 선언적 문서(개별 주문). 무엇을 어떤 제약 안에서 수행할지만 기술하고 수행 장치는 지정하지 않는다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "template", "params"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "MissionSpec" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "requestedBy"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+        "requestedBy": {
+          "type": "object",
+          "required": ["role"],
+          "additionalProperties": false,
+          "properties": {
+            "role": { "enum": ["citizen", "serviceProvider", "operator", "municipality", "scheduler"] },
+            "id": { "type": "string" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "template": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" }
+      }
+    },
+    "params": {
+      "type": "object",
+      "description": "템플릿 inputs에 대응하는 값. 키와 필수 여부는 검증 도구가 템플릿과 대조한다."
+    },
+    "priority": { "type": "integer", "minimum": 1, "maximum": 9, "default": 5, "description": "1이 가장 높음" },
+    "deadline": { "type": "string", "format": "date-time" }
+  }
+}
