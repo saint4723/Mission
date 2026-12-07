@@ -14,3 +14,15 @@ jobs:
       - run: pip install -r tools/requirements.txt
       - run: python tools/validate.py
       - run: python tools/validate.py --expect-fail tests/invalid
+      # 저작 도구: 브라우저 검증기가 validate.py와 같은 판정을 내는지, 빌드가 되는지
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/editor/package-lock.json
+      - run: npm ci
+        working-directory: tools/editor
+      - run: npm test
+        working-directory: tools/editor
+      - run: npm run build
+        working-directory: tools/editor

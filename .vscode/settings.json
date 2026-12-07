@@ -1,0 +1,10 @@
+{
+  "yaml.schemas": {
+    "./spec/schema/mission-template.schema.json": "templates/*.yaml",
+    "./spec/schema/mission-spec.schema.json": "examples/*.yaml",
+    "./spec/schema/route.schema.json": "routes/*.yaml",
+    "./spec/schema/transfer-points.schema.json": "transfer-points/*.yaml"
+  },
+  "yaml.customTags": [],
+  "files.associations": { "*.yaml": "yaml" }
+}
