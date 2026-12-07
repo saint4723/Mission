@@ -1,0 +1,26 @@
+# 임무 명세 예시: 보고서의 주문 #1024 (물품 2kg, 14시까지). 좌표는 시험용 가상값
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-1024-T
+  requestedBy:
+    role: serviceProvider
+    id: demo-logistics
+  createdAt: "2027-03-02T12:30:00+09:00"
+template:
+  name: lastmile-transfer-delivery
+  version: "0.1.0"
+params:
+  hub: { mapId: demo-map, x: -4000, y: -2500 }
+  destination: { mapId: demo-map, x: 640, y: 410 }
+  parcel: { weightKg: 2, size: S }
+  deadline: "2027-03-02T14:00:00+09:00"
+  pbvDepot: { mapId: demo-map, x: -3800, y: -2600 }
+  robotBase: { mapId: demo-map, x: 100, y: 60 }
+  roadZone: road-zone
+  sidewalkZone: sidewalk-zone
+  pbvMinBatteryPct: 40
+  robotMinBatteryPct: 30
+  handoverMethod: qr
+priority: 5
+deadline: "2027-03-02T14:00:00+09:00"

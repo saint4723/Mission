@@ -2,7 +2,7 @@
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata: { id: BAD-003, requestedBy: { role: citizen } }
-template: { name: robot-parcel-delivery, version: "0.1.0" }
+template: { name: robot-parcel-delivery, version: "0.2.0" }
 params:
   pickup: { mapId: demo-map, x: 0, y: 0 }
   destination: { mapId: demo-map, x: 1, y: 1 }

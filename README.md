@@ -18,10 +18,15 @@
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
    - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
    - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `routes/route-demo-01.yaml`
-2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.1.0)
-   - 픽업지 이동 → 적재 → 수령지 이동 → 수령인 인증 후 전달 → 거점 복귀
+2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.2.0)
+   - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
+   - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
    - 예시 주문: `examples/robot-parcel-delivery.order-1024.yaml`
-3. 라스트마일 환적 배송 (예정)
+3. 라스트마일 환적 배송: `templates/lastmile-transfer-delivery.yaml` (초안 v0.1.0, 1차년도 관문 임무)
+   - PBV: 허브 적재 → 환적 지점 운반 → 로봇에 넘김 → 차고지 복귀
+   - 로봇: 환적 지점 이동 → PBV에서 받음 → 수령지 배송 → 수령인 인증 후 전달 → 거점 복귀
+   - 환적은 PBV 태스크(transfer-out)와 로봇 태스크(transfer-in)를 `sync`로 묶음 (태스크 하나 = 에이전트 하나)
+   - 예시 주문: `examples/lastmile-transfer-delivery.order-1024.yaml`
 
 ## 작성 규칙
 - 태스크에는 장치 id를 쓰지 않습니다. 요구 능력(`requires`)과 제약(`constraints`)만 씁니다.

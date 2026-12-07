@@ -4,7 +4,7 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: robot-parcel-delivery
-  version: "0.1.0"
+  version: "0.2.0"
   title: 실외배송로봇 단독 배송
   serviceType: parcel-delivery
   description: >
@@ -16,7 +16,7 @@ inputs:
     description: 화물을 싣는 곳(상점, 물류 거점)
   destination:
     type: location
-    description: 화물을 전달하는 곳(건물 출입구 앞 등)
+    description: 화물을 전달하는 곳. 건물 출입구 앞까지만 전달한다(건물 안, 엘리베이터는 범위 밖).
   parcel:
     type: parcel
     description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
@@ -30,8 +30,8 @@ inputs:
     type: string
     required: false
     default: pin
-    enum: [pin, qr, none]
-    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드, none=인증 없이 문 앞 두기)
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드). 인증 없이 두고 가는 방식은 허용하지 않는다.
   handoverWaitMin:
     type: integer
     required: false
@@ -93,7 +93,7 @@ tasks:
         params:
           auth: "${inputs.handoverMethod}"
           waitMin: "${inputs.handoverWaitMin}"
-          onNoRecipient: returnToPickup   # 수령인이 없으면 화물을 싣고 픽업지로 반송 (확인 필요)
+          onNoRecipient: returnToPickup   # waitMin(기본 10분) 동안 수령인이 없으면 픽업지로 반송
 
   - id: return-to-base
     title: 거점 복귀

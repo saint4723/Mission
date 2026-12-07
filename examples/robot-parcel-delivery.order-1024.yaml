@@ -9,7 +9,7 @@ metadata:
   createdAt: "2027-03-02T13:10:00+09:00"
 template:
   name: robot-parcel-delivery
-  version: "0.1.0"
+  version: "0.2.0"
 params:
   pickup: { mapId: demo-map, x: 120, y: 80 }
   destination: { mapId: demo-map, x: 640, y: 410 }
