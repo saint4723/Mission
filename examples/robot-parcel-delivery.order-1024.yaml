@@ -1,0 +1,22 @@
+# 임무 명세 예시: 주문 #1024 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-1024
+  requestedBy:
+    role: serviceProvider
+    id: demo-shop
+  createdAt: "2027-03-02T13:10:00+09:00"
+template:
+  name: robot-parcel-delivery
+  version: "0.1.0"
+params:
+  pickup: { mapId: demo-map, x: 120, y: 80 }
+  destination: { mapId: demo-map, x: 640, y: 410 }
+  parcel: { weightKg: 2, size: S }
+  deadline: "2027-03-02T14:00:00+09:00"
+  base: { mapId: demo-map, x: 100, y: 60 }
+  minBatteryPct: 30
+  oddZone: sidewalk-zone
+priority: 5
+deadline: "2027-03-02T14:00:00+09:00"

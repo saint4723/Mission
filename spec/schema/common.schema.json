@@ -114,6 +114,41 @@
           "$ref": "#/$defs/expression"
         }
       ]
+    },
+    "parcel": {
+      "type": "object",
+      "description": "화물. 무게와 크기 등급으로 적재 가능한 에이전트를 거른다.",
+      "required": [
+        "weightKg",
+        "size"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "weightKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "size": {
+          "enum": [
+            "S",
+            "M",
+            "L"
+          ],
+          "description": "적재함 크기 등급"
+        },
+        "fragile": {
+          "type": "boolean",
+          "default": false
+        },
+        "temperature": {
+          "enum": [
+            "ambient",
+            "chilled",
+            "frozen"
+          ],
+          "default": "ambient"
+        }
+      }
     }
   }
 }

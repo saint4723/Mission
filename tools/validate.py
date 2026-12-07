@@ -146,7 +146,9 @@ def _type_ok(kind, v, routes, validator_for_location):
     if kind == "routeRef":
         return isinstance(v, str) and v in routes
     if kind == "location":
-        return validator_for_location.is_valid(v)
+        return validator_for_location["location"].is_valid(v)
+    if kind == "parcel":
+        return validator_for_location["parcel"].is_valid(v)
     return True
 
 
@@ -177,6 +179,8 @@ def check_spec(doc, templates, routes=None, location_validator=None):
             what = "routes/에 없는 노선" if spec["type"] == "routeRef" else f"{spec['type']} 타입이 아님"
             errs.append(f"{name}: {what} ({v!r})")
             continue
+        if "enum" in spec and v not in spec["enum"]:
+            errs.append(f"{name}: {v!r}는 허용 값 {spec['enum']}에 없음")
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             if "minimum" in spec and v < spec["minimum"]:
                 errs.append(f"{name}: {v} < 최솟값 {spec['minimum']}")
@@ -209,7 +213,8 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_template(doc)
     if doc["kind"] == "Route":
         return check_route(doc)
-    loc = Draft202012Validator({"$ref": "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/location"}, registry=registry)
+    base = "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/"
+    loc = {k: Draft202012Validator({"$ref": base + k}, registry=registry) for k in ("location", "parcel")}
     return check_spec(doc, templates, routes, loc)
 
 

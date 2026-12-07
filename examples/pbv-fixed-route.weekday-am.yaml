@@ -9,7 +9,7 @@ metadata:
   createdAt: "2027-03-02T06:00:00+09:00"
 template:
   name: pbv-fixed-route
-  version: "0.2.0"
+  version: "0.3.0"
 params:
   route: route-demo-01
   tripCount: 12

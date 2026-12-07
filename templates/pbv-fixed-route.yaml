@@ -5,7 +5,7 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: pbv-fixed-route
-  version: "0.2.0"
+  version: "0.3.0"
   title: PBV 정기 노선 운행
   serviceType: passenger-transit
   description: >
@@ -88,7 +88,7 @@ tasks:
             - action: dwell
               params: { seconds: "${stop.dwellSec}" }
             - action: closeDoor
-          betweenTrips: returnToFirstStop   # one-way 노선은 다음 회차 전에 기점으로 회송
+          # 회차 사이 처리는 노선 shape에 따름: round-trip/loop는 바로 다음 회차, one-way는 기점으로 빈 차 회송
 
   - id: return-to-depot
     title: 차고지 복귀

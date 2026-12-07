@@ -154,6 +154,11 @@
         },
         "maximum": {
           "type": "number"
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "description": "허용 값 목록"
         }
       }
     },
@@ -301,6 +306,10 @@
             },
             "maxSpeedKph": {
               "$ref": "common.schema.json#/$defs/numOrExpr"
+            },
+            "parcelSize": {
+              "type": "string",
+              "description": "적재함 크기 등급 S/M/L 또는 참조식"
             }
           }
         },

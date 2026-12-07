@@ -5,9 +5,9 @@ metadata:
   id: route-demo-01
   version: "0.1.0"
   title: 시험 노선 01
-  description: 정류장 4개의 편도 노선. 실증 노선이 정해지면 실제 좌표로 교체한다.
+  description: 정류장 4개의 왕복 노선. 실증 노선이 정해지면 실제 좌표로 교체한다.
 odd: road-zone
-shape: one-way
+shape: round-trip            # 종점에서 반대 방향으로 승객 운행, 1회차 = 왕복 1회
 defaultDwellSec: 30
 stops:
   - id: S01
@@ -26,3 +26,4 @@ stops:
     name: 종점
     location: { mapId: demo-map, x: 2300, y: 1500 }
     dwellSec: 60
+# returnStops를 생략했으므로 복편은 S04 → S03 → S02 → S01 순으로 같은 정류장을 거꾸로 운행한다.

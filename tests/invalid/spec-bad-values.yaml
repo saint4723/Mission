@@ -4,7 +4,7 @@ kind: MissionSpec
 metadata:
   id: BAD-002
   requestedBy: { role: operator }
-template: { name: pbv-fixed-route, version: "0.2.0" }
+template: { name: pbv-fixed-route, version: "0.3.0" }
 params:
   route: route-nowhere
   tripCount: 2

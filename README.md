@@ -14,11 +14,13 @@
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
 ## 대상 임무 (작성 순서)
-1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.2.0)
+1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
    - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
    - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `routes/route-demo-01.yaml`
-2. 실외배송로봇 단독 배송 (예정)
+2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.1.0)
+   - 픽업지 이동 → 적재 → 수령지 이동 → 수령인 인증 후 전달 → 거점 복귀
+   - 예시 주문: `examples/robot-parcel-delivery.order-1024.yaml`
 3. 라스트마일 환적 배송 (예정)
 
 ## 작성 규칙
