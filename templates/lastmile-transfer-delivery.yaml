@@ -8,7 +8,7 @@ metadata:
   name: lastmile-transfer-delivery
   version: "0.4.0"
   title: 라스트마일 환적 배송
-  serviceType: pbv-robot-linked
+  serviceType: transfer-delivery
   transferMethod: direct          # 이 템플릿의 환적 방식. 고른 중계거점의 methods에 있어야 한다
   description: >
     PBV(도로) + 실외배송로봇(보도) 2단 배송. 두 에이전트가 중계거점에서 만나 사람 없이 직접(direct) 화물을 주고받는다.

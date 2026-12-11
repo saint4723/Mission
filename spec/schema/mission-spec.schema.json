@@ -94,12 +94,12 @@
           "uniqueItems": true,
           "items": {
             "enum": [
-              "pbv-route",
-              "robot-delivery",
-              "pbv-robot-linked"
+              "passenger-transit",
+              "parcel-delivery",
+              "transfer-delivery"
             ]
           },
-          "description": "후보 서비스 유형. 예: [robot-delivery, pbv-robot-linked]면 단독 배송과 연계 배송 중 엔진이 고른다."
+          "description": "후보 서비스 유형. 예: [parcel-delivery, transfer-delivery]면 단독 배송과 연계 배송 중 엔진이 고른다."
         },
         "transferMethods": {
           "type": "array",
@@ -108,7 +108,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/transferMethod"
           },
-          "description": "연계(pbv-robot-linked) 템플릿 가운데 허용할 환적 방식. 생략하면 전부 허용. types에 pbv-robot-linked가 있어야 한다."
+          "description": "연계(transfer-delivery) 템플릿 가운데 허용할 환적 방식. 생략하면 전부 허용. types에 transfer-delivery가 있어야 한다."
         }
       }
     },

@@ -2,7 +2,7 @@
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata: { id: BAD-SV2, requestedBy: { role: operator } }
-service: { types: [robot-delivery, pbv-robot-linked] }
+service: { types: [parcel-delivery, transfer-delivery] }
 params:
   pickup: { mapId: demo-map, x: 120, y: 80 }
   destination: { mapId: demo-map, x: 640, y: 410 }

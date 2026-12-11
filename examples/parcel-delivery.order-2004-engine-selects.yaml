@@ -11,7 +11,7 @@ metadata:
     id: demo-shop
   createdAt: "2027-03-02T13:10:00+09:00"
 service:
-  types: [robot-delivery, pbv-robot-linked]
+  types: [parcel-delivery, transfer-delivery]
 params:
   pickup: { mapId: demo-map, x: 120, y: 80 }
   destination: { mapId: demo-map, x: -3700, y: -2300 }

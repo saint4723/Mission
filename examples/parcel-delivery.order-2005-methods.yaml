@@ -7,7 +7,7 @@ metadata:
     role: operator
   createdAt: "2027-03-02T09:00:00+09:00"
 service:
-  types: [pbv-robot-linked]
+  types: [transfer-delivery]
   transferMethods: [staffManual, lockerVia]
 params:
   pickup: { mapId: demo-map, x: 420, y: 260 }

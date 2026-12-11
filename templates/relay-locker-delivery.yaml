@@ -8,7 +8,7 @@ metadata:
   name: relay-locker-delivery
   version: "0.1.0"
   title: 연계 배송 (무인보관함 경유 환적)
-  serviceType: pbv-robot-linked
+  serviceType: transfer-delivery
   transferMethod: lockerVia
   description: >
     배송로봇1이 출발지 중계거점의 무인보관함에 넣으면 현장요원이 꺼내 PBV에 싣고, 도착지 중계거점에서는

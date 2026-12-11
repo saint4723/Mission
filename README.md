@@ -20,9 +20,9 @@
 
 | serviceType | 서비스 유형 | 템플릿 |
 |---|---|---|
-| `pbv-route` | 1. PBV 단독 노선형 | `pbv-fixed-route` |
-| `robot-delivery` | 2. 실외배송로봇 단독 | `robot-parcel-delivery` |
-| `pbv-robot-linked` | 3. PBV와 실외배송로봇 연계 | `relay-staff-delivery`, `relay-locker-delivery`, `relay-robot-boarding-delivery`, `lastmile-transfer-delivery` |
+| `passenger-transit` | 1. PBV 단독 노선형 | `pbv-fixed-route` |
+| `parcel-delivery` | 2. 실외배송로봇 단독 | `robot-parcel-delivery` |
+| `transfer-delivery` | 3. PBV와 실외배송로봇 연계 | `relay-staff-delivery`, `relay-locker-delivery`, `relay-robot-boarding-delivery`, `lastmile-transfer-delivery` |
 
 1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
@@ -69,7 +69,7 @@ template: { name: relay-staff-delivery, version: "0.1.0" }
 
 # 2) 엔진이 고름: 서비스 유형(과 환적 방식)만 지정
 service:
-  types: [robot-delivery, pbv-robot-linked]   # 단독 배송과 연계 배송 중에서
+  types: [parcel-delivery, transfer-delivery]   # 단독 배송과 연계 배송 중에서
   transferMethods: [staffManual, lockerVia]   # 연계면 이 방식만 (생략하면 전부)
 ```
 

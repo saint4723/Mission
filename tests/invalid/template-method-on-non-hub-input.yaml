@@ -1,7 +1,7 @@
 # 입력의 transferMethod는 relayHubRef 입력에만 쓸 수 있음
 apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
-metadata: { name: bad-method-input, version: "0.1.0", title: bad, serviceType: pbv-robot-linked, transferMethod: staffManual }
+metadata: { name: bad-method-input, version: "0.1.0", title: bad, serviceType: transfer-delivery, transferMethod: staffManual }
 inputs:
   hub: { type: relayHubRef }
   dest: { type: location, transferMethod: staffManual }

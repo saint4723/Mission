@@ -243,7 +243,7 @@ def service_candidates(service, templates):
         m = tpl.get("metadata") or {}
         if m.get("serviceType") not in types:
             continue
-        if methods and m.get("serviceType") == "pbv-robot-linked" and m.get("transferMethod") not in methods:
+        if methods and m.get("serviceType") == "transfer-delivery" and m.get("transferMethod") not in methods:
             continue
         out[name] = tpl
     return out
@@ -252,8 +252,8 @@ def service_candidates(service, templates):
 def check_service_spec(doc, templates, routes=None, location_validator=None):
     service = doc["service"]
     params = doc.get("params") or {}
-    if service.get("transferMethods") and "pbv-robot-linked" not in service.get("types", []):
-        return ["service.transferMethods는 types에 pbv-robot-linked가 있을 때만 쓸 수 있음"]
+    if service.get("transferMethods") and "transfer-delivery" not in service.get("types", []):
+        return ["service.transferMethods는 types에 transfer-delivery가 있을 때만 쓸 수 있음"]
     cands = service_candidates(service, templates)
     if not cands:
         return [f"service 조건에 맞는 템플릿이 없음 (types={service.get('types')}, transferMethods={service.get('transferMethods')})"]

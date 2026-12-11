@@ -45,11 +45,11 @@
         },
         "serviceType": {
           "enum": [
-            "pbv-route",
-            "robot-delivery",
-            "pbv-robot-linked"
+            "passenger-transit",
+            "parcel-delivery",
+            "transfer-delivery"
           ],
-          "description": "서비스 유형. pbv-route=PBV 단독 노선형, robot-delivery=실외배송로봇 단독, pbv-robot-linked=PBV와 실외배송로봇 연계"
+          "description": "서비스 유형. passenger-transit=PBV 단독 노선형, parcel-delivery=실외배송로봇 단독, transfer-delivery=PBV와 실외배송로봇 연계"
         },
         "transferMethod": {
           "$ref": "common.schema.json#/$defs/transferMethod",

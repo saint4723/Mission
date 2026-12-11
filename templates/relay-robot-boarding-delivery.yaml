@@ -10,7 +10,7 @@ metadata:
   name: relay-robot-boarding-delivery
   version: "0.1.0"
   title: 연계 배송 (로봇 탑승 환적)
-  serviceType: pbv-robot-linked
+  serviceType: transfer-delivery
   transferMethod: robotBoarding
   description: >
     배송로봇 한 대가 화물을 실은 채 PBV에 타고 간선을 건너, 도착지 중계거점에서 내려 수령지까지 배송한다.

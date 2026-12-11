@@ -8,7 +8,7 @@ metadata:
   name: relay-staff-delivery
   version: "0.1.0"
   title: 연계 배송 (현장요원 수작업 환적)
-  serviceType: pbv-robot-linked
+  serviceType: transfer-delivery
   transferMethod: staffManual
   description: >
     배송로봇 두 대와 PBV 한 대가 출발지·도착지 중계거점에서 현장요원을 거쳐 화물을 넘긴다.

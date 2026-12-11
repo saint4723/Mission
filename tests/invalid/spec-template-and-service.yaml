@@ -3,5 +3,5 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata: { id: BAD-TS, requestedBy: { role: operator } }
 template: { name: relay-staff-delivery, version: "0.1.0" }
-service: { types: [pbv-robot-linked] }
+service: { types: [transfer-delivery] }
 params: {}

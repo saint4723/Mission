@@ -47,9 +47,9 @@ export const TRANSFER_METHOD_LABEL = {
 };
 
 export const SERVICE_TYPE_LABEL = {
-  'pbv-route': 'pbv-route — PBV 단독 노선형',
-  'robot-delivery': 'robot-delivery — 실외배송로봇 단독',
-  'pbv-robot-linked': 'pbv-robot-linked — PBV와 배송로봇 연계',
+  'passenger-transit': 'passenger-transit — PBV 단독 노선형',
+  'parcel-delivery': 'parcel-delivery — 실외배송로봇 단독',
+  'transfer-delivery': 'transfer-delivery — PBV와 배송로봇 연계',
 };
 
 export { agentKind, AGENT_LABEL } from './agent.js';
@@ -283,7 +283,7 @@ function ModeSwitch({ fx, mode }) {
       const t = fx.data.template || {};
       const tpl = fx.ctx.templates.get(templateKey(t.name, String(t.version)));
       setAt(doc, ['template'], undefined);
-      setAt(doc, ['service'], { types: [tpl?.metadata?.serviceType || 'pbv-robot-linked'] });
+      setAt(doc, ['service'], { types: [tpl?.metadata?.serviceType || 'transfer-delivery'] });
     });
   return (
     <div class="addbar">
@@ -343,7 +343,7 @@ function CheckList({ options, value, onChange }) {
 
 function ServicePicker({ fx, path, value }) {
   const svc = value && typeof value === 'object' ? value : {};
-  const linked = (svc.types || []).includes('pbv-robot-linked');
+  const linked = (svc.types || []).includes('transfer-delivery');
   const cands = serviceCandidates(svc, fx.ctx.templates);
   return (
     <>
@@ -360,7 +360,7 @@ function ServicePicker({ fx, path, value }) {
             onChange={(v) =>
               fx.edit((doc) => {
                 setAt(doc, [...path, 'types'], v);
-                if (!v.includes('pbv-robot-linked')) setAt(doc, [...path, 'transferMethods'], undefined);
+                if (!v.includes('transfer-delivery')) setAt(doc, [...path, 'transferMethods'], undefined);
               })
             }
           />

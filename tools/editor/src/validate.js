@@ -274,7 +274,7 @@ export function templateKey(name, version) {
   return `${name}@${version}`;
 }
 
-export const SERVICE_TYPES = ['pbv-route', 'robot-delivery', 'pbv-robot-linked'];
+export const SERVICE_TYPES = ['passenger-transit', 'parcel-delivery', 'transfer-delivery'];
 
 export function checkSpec(doc, ctx, sub) {
   if (doc.service) return checkServiceSpec(doc, ctx, sub);
@@ -309,7 +309,7 @@ export function serviceCandidates(service, templates) {
   for (const [name, tpl] of latestTemplates(templates)) {
     const m = tpl.metadata || {};
     if (!types.includes(m.serviceType)) continue;
-    if (methods && methods.length && m.serviceType === 'pbv-robot-linked' && !methods.includes(m.transferMethod)) continue;
+    if (methods && methods.length && m.serviceType === 'transfer-delivery' && !methods.includes(m.transferMethod)) continue;
     out.set(name, tpl);
   }
   return out;
@@ -318,8 +318,8 @@ export function serviceCandidates(service, templates) {
 function checkServiceSpec(doc, ctx, sub) {
   const service = doc.service;
   const params = doc.params || {};
-  if (service.transferMethods && service.transferMethods.length && !(service.types || []).includes('pbv-robot-linked')) {
-    return [err(['service', 'transferMethods'], 'service.transferMethods는 types에 pbv-robot-linked가 있을 때만 쓸 수 있음')];
+  if (service.transferMethods && service.transferMethods.length && !(service.types || []).includes('transfer-delivery')) {
+    return [err(['service', 'transferMethods'], 'service.transferMethods는 types에 transfer-delivery가 있을 때만 쓸 수 있음')];
   }
   const cands = serviceCandidates(service, ctx.templates);
   if (!cands.size) return [err(['service'], `service 조건에 맞는 템플릿이 없음 (types=${JSON.stringify(service.types)}, transferMethods=${JSON.stringify(service.transferMethods)})`)];

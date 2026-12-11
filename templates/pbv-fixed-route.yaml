@@ -7,7 +7,7 @@ metadata:
   name: pbv-fixed-route
   version: "0.3.0"
   title: PBV 정기 노선 운행
-  serviceType: pbv-route
+  serviceType: passenger-transit
   description: >
     정해진 노선의 정류장을 순서대로 정차하며 승객을 태우고 내린다.
     노선(정류장 순서, 정차 시간, 경유 지점)은 routes/의 노선 파일을 routeRef로 참조한다.
