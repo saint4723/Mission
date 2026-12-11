@@ -49,7 +49,11 @@
             "parcel-delivery",
             "transfer-delivery"
           ],
-          "description": "정기 노선 승객 운송, 단독 배송, 환적 배송"
+          "description": "서비스 유형. passenger-transit=PBV 단독 노선형, parcel-delivery=실외배송로봇 단독, transfer-delivery=PBV와 실외배송로봇 연계"
+        },
+        "transferMethod": {
+          "$ref": "common.schema.json#/$defs/transferMethod",
+          "description": "중계 템플릿의 환적 방식. 이 템플릿의 relayHubRef 입력으로 고른 중계거점은 methods에 이 방식이 있어야 한다. 단독 임무 템플릿은 쓰지 않는다."
         }
       }
     },
@@ -139,7 +143,9 @@
             "zoneRef",
             "routeRef",
             "parcel",
-            "transferPointRef"
+            "relayHubRef",
+            "lockerRef",
+            "transferMethod"
           ]
         },
         "required": {
@@ -160,6 +166,10 @@
           "type": "array",
           "minItems": 1,
           "description": "허용 값 목록"
+        },
+        "transferMethod": {
+          "$ref": "common.schema.json#/$defs/transferMethod",
+          "description": "relayHubRef 입력에만 쓴다. 이 거점이 지원해야 하는 환적 방식. 생략하면 metadata.transferMethod"
         }
       }
     },
@@ -343,7 +353,9 @@
                 "unload",
                 "handover",
                 "waitFor",
-                "charge"
+                "charge",
+                "board",
+                "alight"
               ]
             },
             {

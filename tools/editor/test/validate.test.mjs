@@ -16,7 +16,7 @@ const schemas = Object.fromEntries(
   readdirSync(join(ROOT, 'spec/schema')).filter((f) => f.endsWith('.schema.json')).map((f) => [f, JSON.parse(readFileSync(join(ROOT, 'spec/schema', f), 'utf8'))]),
 );
 const { validate } = createValidator(schemas);
-const good = ['routes', 'transfer-points', 'templates', 'examples'].flatMap(ls);
+const good = ['routes', 'lockers', 'relay-hubs', 'templates', 'examples'].flatMap(ls);
 const ctx = buildContext(good.map((p) => ({ path: p, data: load(p) })));
 const bad = ls('tests/invalid');
 

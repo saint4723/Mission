@@ -1,0 +1,22 @@
+# 임무 명세 예시: 연계 배송, 무인보관함 경유 환적 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-2002
+  requestedBy:
+    role: citizen
+  createdAt: "2027-03-02T19:30:00+09:00"
+template:
+  name: relay-locker-delivery
+  version: "0.1.0"
+params:
+  pickup: { mapId: demo-map, x: 430, y: 250 }
+  destination: { mapId: demo-map, x: -3700, y: -2300 }
+  parcel: { weightKg: 1.5, size: S }
+  deadline: "2027-03-02T22:00:00+09:00"
+  originHub: HUB01                # 현장요원 퇴근 뒤라도 보관함에 넣어 두면 다음 근무 때 PBV에 싣는다
+  originLocker: LK01              # HUB01에 연결된 보관함
+  destHub: HUB03                  # 도착지는 현장요원 수작업
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
+  handoverMethod: qr

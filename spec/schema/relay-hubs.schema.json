@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/relay-hubs.schema.json",
+  "title": "중계거점 목록 (RelayHubSet)",
+  "description": "배송로봇과 PBV 사이에서 물품을 옮기는 중계거점. 거점마다 쓸 수 있는 환적 방식, 현장요원 근무 시간, 연결된 무인보관함, 거점 보관 가능 여부를 둔다. 임무 명세는 relayHubRef(거점 id)로 지정하고, 비우면 실행 엔진이 고른다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "hubs"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "RelayHubSet" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "version", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "hubs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "location", "roadZone", "sidewalkZone", "methods"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/registryId" },
+          "name": { "type": "string" },
+          "location": { "$ref": "common.schema.json#/$defs/location", "description": "PBV가 정차하는 위치(간선 차량의 정차 지점)" },
+          "stop": { "type": "string", "description": "고정노선 정류장과 겹치면 그 정류장 id(routes/의 stops[].id)" },
+          "roadZone": { "type": "string", "description": "PBV 쪽 접근 ODD 구역" },
+          "sidewalkZone": { "type": "string", "description": "배송로봇 쪽 접근 ODD 구역" },
+          "methods": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "common.schema.json#/$defs/transferMethod" },
+            "description": "이 거점에서 쓸 수 있는 환적 방식"
+          },
+          "staffHours": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "common.schema.json#/$defs/timeRange" },
+            "description": "현장요원 근무 시간(HH:MM-HH:MM). staffManual, lockerVia 방식이 있으면 필요하다"
+          },
+          "lockers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "common.schema.json#/$defs/registryId" },
+            "description": "이 거점에 연결된 무인보관함 id(lockers/ 참조). lockerVia 방식이 있으면 필요하다"
+          },
+          "storage": { "type": "boolean", "default": false, "description": "도착지 배송로봇이 늦게 올 때 현장요원이 물품을 거점에 보관할 수 있는지" },
+          "capacity": { "type": "integer", "minimum": 1, "default": 1, "description": "동시에 진행할 수 있는 환적 수(정차면 수)" },
+          "operatingHours": {
+            "type": "array",
+            "description": "거점 사용 가능 시간대. 없으면 상시",
+            "items": { "$ref": "common.schema.json#/$defs/timeRange" }
+          },
+          "maxParcelSize": { "enum": ["S", "M", "L"], "description": "이 거점에서 옮길 수 있는 최대 화물 크기 등급" },
+          "enabled": { "type": "boolean", "default": true, "description": "공사 등으로 임시 폐쇄하면 false" }
+        },
+        "allOf": [
+          {
+            "if": { "required": ["methods"], "properties": { "methods": { "contains": { "enum": ["staffManual", "lockerVia"] } } } },
+            "then": { "required": ["staffHours"] }
+          },
+          {
+            "if": { "required": ["methods"], "properties": { "methods": { "contains": { "const": "lockerVia" } } } },
+            "then": { "required": ["lockers"] }
+          }
+        ]
+      }
+    }
+  }
+}

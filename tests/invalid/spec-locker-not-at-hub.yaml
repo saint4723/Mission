@@ -1,0 +1,15 @@
+# 보관함 LK02는 HUB01에 연결되어 있지 않음
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata: { id: BAD-LK, requestedBy: { role: operator } }
+template: { name: relay-locker-delivery, version: "0.1.0" }
+params:
+  pickup: { mapId: demo-map, x: 430, y: 250 }
+  destination: { mapId: demo-map, x: -3700, y: -2300 }
+  parcel: { weightKg: 1.5, size: S }
+  deadline: "2027-03-02T22:00:00+09:00"
+  originHub: HUB01
+  originLocker: LK02
+  destHub: HUB03
+  oddZone: sidewalk-zone
+  minBatteryPct: 30

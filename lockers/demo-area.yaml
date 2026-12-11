@@ -1,0 +1,30 @@
+# 무인보관함 목록 예시 (좌표와 이름은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: LockerSet
+metadata:
+  id: demo-area
+  version: "0.1.0"
+  title: 시험 구역 무인보관함
+  description: 실증 구역이 정해지면 실제 보관함으로 교체한다.
+lockers:
+  - id: LK01
+    name: 중계거점 1 무인보관함
+    location: { mapId: demo-map, x: 505, y: 310 }
+    stopPoint: { mapId: demo-map, x: 505, y: 306, theta: 1.57 }   # 보관함 정면, 북쪽을 보고 선다
+    handoverModes: [solutionLed]
+    compartments:
+      - { size: S, count: 12 }
+      - { size: M, count: 6 }
+      - { size: L, count: 2 }
+    zone: sidewalk-zone
+  - id: LK02
+    name: 아파트 단지 무인보관함
+    location: { mapId: demo-map, x: 660, y: 420 }
+    stopPoint: { mapId: demo-map, x: 655, y: 420, theta: 0 }
+    handoverModes: [solutionLed, robotLed]
+    compartments:
+      - { size: S, count: 20 }
+      - { size: M, count: 10 }
+      - { size: L, count: 4, temperature: chilled }
+    zone: sidewalk-zone
+    operatingHours: ["06:00-23:00"]

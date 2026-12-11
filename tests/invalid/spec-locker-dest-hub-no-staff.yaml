@@ -1,0 +1,14 @@
+# 무인보관함 경유 템플릿의 도착지 거점은 현장요원 수작업을 지원해야 함 (HUB02는 미지원)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata: { id: BAD-LK2, requestedBy: { role: operator } }
+template: { name: relay-locker-delivery, version: "0.1.0" }
+params:
+  pickup: { mapId: demo-map, x: 430, y: 250 }
+  destination: { mapId: demo-map, x: 1500, y: 1100 }
+  parcel: { weightKg: 1.5, size: S }
+  deadline: "2027-03-02T22:00:00+09:00"
+  originHub: HUB01
+  destHub: HUB02
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
