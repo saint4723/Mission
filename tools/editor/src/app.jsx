@@ -10,7 +10,7 @@ import { newDocText } from './newfiles.js';
 
 const ACTIONS = ['navigate', 'followRoute', 'dwell', 'openDoor', 'closeDoor', 'load', 'unload', 'handover', 'waitFor', 'charge'];
 const RUNTIME_VARS = ['${route.odd}', '${route.stops[0]}', '${stop.dwellSec}', '${trip.index}', '${trip.departureTime}', '${vehicle.index}'];
-const DIR_LABEL = { templates: '임무 템플릿', examples: '임무 명세(주문)', routes: '노선', 'transfer-points': '환적 지점', '': '불러온 파일' };
+const DIR_LABEL = { templates: '임무 템플릿', examples: '임무 명세(주문)', routes: '노선', 'relay-hubs': '중계거점', lockers: '무인보관함', '': '불러온 파일' };
 
 function useTick() {
   const [, set] = useState(0);
@@ -95,7 +95,7 @@ function createNew(kind) {
   const dir = KIND_DIR[kind];
   let n = 1;
   let name;
-  do name = `${dir}/new-${kind === 'MissionSpec' ? 'order' : kind === 'MissionTemplate' ? 'template' : kind === 'Route' ? 'route' : 'points'}${n > 1 ? '-' + n : ''}.yaml`;
+  do name = `${dir}/new-${kind === 'MissionSpec' ? 'order' : kind === 'MissionTemplate' ? 'template' : kind === 'Route' ? 'route' : kind === 'LockerSet' ? 'lockers' : 'hubs'}${n > 1 ? '-' + n : ''}.yaml`;
   while (ws.files.some((x) => x.path === name) && ++n);
   addFile(name, text, 'new');
 }
@@ -173,7 +173,7 @@ function FileList() {
     const d = f.path.includes('/') ? f.path.split('/')[0] : '';
     (groups[d] ||= []).push(f);
   }
-  const order = ['templates', 'examples', 'routes', 'transfer-points', ''];
+  const order = ['templates', 'examples', 'routes', 'relay-hubs', 'lockers', ''];
   return (
     <nav class="files">
       {!ws.dir && ws.files.some((f) => f.source === 'bundled') && <div class="note">내장 예시를 보여 주고 있습니다. 저장소 폴더를 열면 실제 파일을 편집합니다.</div>}
@@ -203,7 +203,7 @@ function Welcome({ lastDir }) {
   return (
     <main class="welcome">
       <h2>임무 정의 파일 저작 도구</h2>
-      <p>임무 템플릿, 임무 명세(주문), 노선, 환적 지점 파일을 폼과 흐름 그래프로 편집하고 바로 검증합니다.</p>
+      <p>임무 템플릿, 임무 명세(주문), 노선, 중계거점, 무인보관함 파일을 폼과 흐름 그래프로 편집하고 바로 검증합니다.</p>
       <ol>
         <li>{canUseFolder ? '위의 "저장소 폴더 열기"로 Mission 저장소 폴더를 고르세요. 바로 읽고 저장합니다.' : 'Chrome이나 Edge에서 열면 저장소 폴더를 바로 열고 저장할 수 있습니다.'}</li>
         <li>또는 "파일 불러오기"로 YAML 파일을 열고, 고친 뒤 "내보내기"로 내려받으세요.</li>
@@ -297,7 +297,7 @@ function Editor({ f }) {
     setTimeout(() => setFocusKey(pathKey(path)), 30);
   };
 
-  const schemaName = kind && ws.validator.schemas[{ MissionTemplate: 'mission-template.schema.json', MissionSpec: 'mission-spec.schema.json', Route: 'route.schema.json', TransferPointSet: 'transfer-points.schema.json' }[kind]];
+  const schemaName = kind && ws.validator.schemas[{ MissionTemplate: 'mission-template.schema.json', MissionSpec: 'mission-spec.schema.json', Route: 'route.schema.json', RelayHubSet: 'relay-hubs.schema.json', LockerSet: 'lockers.schema.json' }[kind]];
   const tabs = [kind === 'MissionTemplate' && ['graph', '흐름 그래프'], ['yaml', 'YAML'], ['errors', `검증 ${errs.length ? `(${errs.length})` : '✓'}`]].filter(Boolean);
   const curTab = tabs.some((t) => t[0] === tab) ? tab : tabs[0][0];
 
@@ -345,7 +345,7 @@ function Editor({ f }) {
               <Datalists fx={fx} kind={kind} />
             </>
           ) : (
-            <p class="pad muted">kind가 MissionTemplate, MissionSpec, Route, TransferPointSet 중 하나가 아니어서 폼을 만들 수 없습니다. YAML 칸에서 확인하세요.</p>
+            <p class="pad muted">kind가 MissionTemplate, MissionSpec, Route, RelayHubSet, LockerSet 중 하나가 아니어서 폼을 만들 수 없습니다. YAML 칸에서 확인하세요.</p>
           )}
         </section>
         <section class="side">
@@ -415,6 +415,7 @@ function Datalists({ fx, kind }) {
       <datalist id="dl-actions">{ACTIONS.map((x) => <option value={x} />)}</datalist>
       <datalist id="dl-targets">{[...NOTIFY_TARGETS, ...(fx.data.tasks || []).map((t) => t?.id)].map((x) => <option value={x} />)}</datalist>
       <datalist id="dl-zones">{[...ctx.zones].map((x) => <option value={x} />)}</datalist>
+      <datalist id="dl-lockers">{[...ctx.lockers.keys()].map((x) => <option value={x} />)}</datalist>
       <datalist id="dl-maps">{[...maps].map((x) => <option value={x} />)}</datalist>
     </>
   );

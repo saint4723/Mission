@@ -9,14 +9,17 @@ export const KIND_TO_SCHEMA = {
   MissionTemplate: 'mission-template.schema.json',
   MissionSpec: 'mission-spec.schema.json',
   Route: 'route.schema.json',
-  TransferPointSet: 'transfer-points.schema.json',
+  RelayHubSet: 'relay-hubs.schema.json',
+  LockerSet: 'lockers.schema.json',
 };
 export const KIND_LABEL = {
   MissionTemplate: '임무 템플릿',
   MissionSpec: '임무 명세(주문)',
   Route: '노선',
-  TransferPointSet: '환적 지점 목록',
+  RelayHubSet: '중계거점 목록',
+  LockerSet: '무인보관함 목록',
 };
+export const TRANSFER_METHODS = ['staffManual', 'lockerVia', 'robotBoarding', 'direct'];
 export const NOTIFY_TARGETS = ['affected', 'operator', 'passengers', 'customer'];
 const INPUT_REF = /\$\{inputs\.([a-zA-Z0-9]+)/g;
 const COMMON_ID = 'https://github.com/saint4723/Mission/spec/schema/common.schema.json';
@@ -38,7 +41,7 @@ export function createValidator(schemas) {
     parcel: ajv.getSchema(COMMON_ID + '#/$defs/parcel'),
   };
 
-  // doc: YAML을 JS로 읽은 값. ctx: { templates: Map('name@ver' → doc), routes: Map(id → doc), transferPoints: Set }
+  // doc: YAML을 JS로 읽은 값. ctx: { templates: Map('name@ver' → doc), routes: Map(id → doc), relayHubs: Map(id → hub), lockers: Map(id → locker) }
   function validate(doc, ctx = {}) {
     if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !KIND_TO_SCHEMA[doc.kind]) {
       return [err([], `kind는 ${Object.keys(KIND_TO_SCHEMA).sort().join(', ')} 중 하나여야 함`)];
@@ -47,7 +50,8 @@ export function createValidator(schemas) {
     if (!v(doc)) return schemaErrors(v.errors); // 구조가 틀리면 의미 검증은 생략 (validate.py와 같음)
     if (doc.kind === 'MissionTemplate') return checkTemplate(doc);
     if (doc.kind === 'Route') return checkRoute(doc);
-    if (doc.kind === 'TransferPointSet') return dupIds(doc.points, 'points', '환적 지점 id 중복');
+    if (doc.kind === 'RelayHubSet') return checkRelayHubs(doc, ctx);
+    if (doc.kind === 'LockerSet') return dupIds(doc.lockers, 'lockers', '무인보관함 id 중복');
     return checkSpec(doc, ctx, sub);
   }
   return { validate, ajv, schemas: byName };
@@ -177,6 +181,9 @@ export function checkTemplate(doc) {
       }
     }
   }
+  if ((doc.metadata || {}).transferMethod && !Object.values(doc.inputs || {}).some((v) => v && v.type === 'relayHubRef')) {
+    errs.push(err(['metadata', 'transferMethod'], 'metadata.transferMethod가 있는 중계 템플릿에 relayHubRef 입력이 없음'));
+  }
   for (const [ev, steps] of Object.entries(doc.exceptions || {})) {
     steps.forEach((st, i) => {
       const tg = st.target;
@@ -207,6 +214,21 @@ export function checkRoute(doc) {
   return dupIds(doc.stops, 'stops', '정류장 id 중복');
 }
 
+export function checkRelayHubs(doc, ctx = {}) {
+  const hubs = doc.hubs || [];
+  const errs = dupIds(hubs, 'hubs', '중계거점 id 중복');
+  const lockers = ctx.lockers || new Map();
+  const stops = new Set();
+  for (const r of (ctx.routes || new Map()).values()) for (const s of [...(r.stops || []), ...(r.returnStops || [])]) if (s && s.id) stops.add(s.id);
+  hubs.forEach((h, i) => {
+    (h.lockers || []).forEach((lk, j) => {
+      if (!lockers.has(lk)) errs.push(err(['hubs', i, 'lockers', j], `${h.id}.lockers: lockers/에 없는 무인보관함 '${lk}'`));
+    });
+    if (h.stop && !stops.has(h.stop)) errs.push(err(['hubs', i, 'stop'], `${h.id}.stop: routes/에 없는 정류장 '${h.stop}'`));
+  });
+  return errs;
+}
+
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
 
 function typeOk(kind, v, ctx, sub) {
@@ -225,8 +247,12 @@ function typeOk(kind, v, ctx, sub) {
       return typeof v === 'string' && DATE_TIME.test(v) && !Number.isNaN(Date.parse(v.replace(' ', 'T')));
     case 'routeRef':
       return typeof v === 'string' && (ctx.routes || new Map()).has(v);
-    case 'transferPointRef':
-      return typeof v === 'string' && (ctx.transferPoints || new Set()).has(v);
+    case 'relayHubRef':
+      return typeof v === 'string' && (ctx.relayHubs || new Map()).has(v);
+    case 'lockerRef':
+      return typeof v === 'string' && (ctx.lockers || new Map()).has(v);
+    case 'transferMethod':
+      return typeof v === 'string' && TRANSFER_METHODS.includes(v);
     case 'location':
       return sub.location(v);
     case 'parcel':
@@ -260,7 +286,12 @@ export function checkSpec(doc, ctx, sub) {
     }
     const spec = inputs[name];
     if (!typeOk(spec.type, v, ctx, sub)) {
-      const what = { routeRef: 'routes/에 없는 노선', transferPointRef: 'transfer-points/에 없는 환적 지점' }[spec.type] || `${spec.type} 타입이 아님`;
+      const what = {
+        routeRef: 'routes/에 없는 노선',
+        relayHubRef: 'relay-hubs/에 없는 중계거점',
+        lockerRef: 'lockers/에 없는 무인보관함',
+        transferMethod: '환적 방식(staffManual, lockerVia, robotBoarding, direct)이 아님',
+      }[spec.type] || `${spec.type} 타입이 아님`;
       errs.push(err(p, `${name}: ${what} (${JSON.stringify(v)})`));
       continue;
     }
@@ -268,6 +299,15 @@ export function checkSpec(doc, ctx, sub) {
     if (typeof v === 'number') {
       if (spec.minimum !== undefined && v < spec.minimum) errs.push(err(p, `${name}: ${v} < 최솟값 ${spec.minimum}`));
       if (spec.maximum !== undefined && v > spec.maximum) errs.push(err(p, `${name}: ${v} > 최댓값 ${spec.maximum}`));
+    }
+  }
+  const method = (tpl.metadata || {}).transferMethod;
+  if (method) {
+    for (const [name, spec] of Object.entries(inputs)) {
+      const hub = spec && spec.type === 'relayHubRef' ? (ctx.relayHubs || new Map()).get(params[name]) : undefined;
+      if (hub && !(hub.methods || []).includes(method)) {
+        errs.push(err(['params', name], `${name}: 중계거점 ${params[name]}은 이 템플릿의 환적 방식 ${method}를 지원하지 않음 (지원: ${(hub.methods || []).join(', ')})`));
+      }
     }
   }
   const rep = inputRef((tpl.replicas || {}).count);
@@ -280,12 +320,12 @@ export function checkSpec(doc, ctx, sub) {
   return errs;
 }
 
-// 저장소 파일 묶음에서 검증 문맥(템플릿·노선·환적 지점)을 만든다. docs: [{ path, data }]
+// 저장소 파일 묶음에서 검증 문맥(템플릿·노선·중계거점·무인보관함)을 만든다. docs: [{ path, data }]
 export function buildContext(docs) {
   const templates = new Map();
   const routes = new Map();
-  const transferPoints = new Set();
-  const transferPointList = [];
+  const relayHubs = new Map();
+  const lockers = new Map();
   const zones = new Set();
   for (const { data, path } of docs) {
     if (!data || typeof data !== 'object') continue;
@@ -294,16 +334,23 @@ export function buildContext(docs) {
       routes.set(data.metadata.id, data);
       if (typeof data.odd === 'string') zones.add(data.odd);
     }
-    if (data.kind === 'TransferPointSet') {
-      for (const pt of data.points || []) {
-        if (pt && pt.id) {
-          transferPoints.add(pt.id);
-          transferPointList.push({ ...pt, file: path });
-          if (pt.roadZone) zones.add(pt.roadZone);
-          if (pt.sidewalkZone) zones.add(pt.sidewalkZone);
+    if (data.kind === 'RelayHubSet') {
+      for (const h of data.hubs || []) {
+        if (h && h.id) {
+          relayHubs.set(h.id, { ...h, file: path });
+          if (h.roadZone) zones.add(h.roadZone);
+          if (h.sidewalkZone) zones.add(h.sidewalkZone);
+        }
+      }
+    }
+    if (data.kind === 'LockerSet') {
+      for (const lk of data.lockers || []) {
+        if (lk && lk.id) {
+          lockers.set(lk.id, { ...lk, file: path });
+          if (lk.zone) zones.add(lk.zone);
         }
       }
     }
   }
-  return { templates, routes, transferPoints, transferPointList, zones };
+  return { templates, routes, relayHubs, lockers, zones };
 }

@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { Field, ObjectField, ScalarField, Select, TextInput, Errors, Help, match, LocationField } from './form.jsx';
 import { setAt } from './yamlio.js';
 import { pathKey } from './schema.js';
-import { templateKey, NOTIFY_TARGETS } from './validate.js';
+import { templateKey, NOTIFY_TARGETS, TRANSFER_METHODS } from './validate.js';
 import * as ops from './ops.js';
 
 export const EVENT_LABEL = {
@@ -34,7 +34,16 @@ export const INPUT_TYPE_LABEL = {
   zoneRef: 'ODD 구역',
   routeRef: '노선',
   parcel: '화물',
-  transferPointRef: '환적 지점',
+  relayHubRef: '중계거점',
+  lockerRef: '무인보관함',
+  transferMethod: '환적 방식',
+};
+
+export const TRANSFER_METHOD_LABEL = {
+  staffManual: 'staffManual — 현장요원 수작업',
+  lockerVia: 'lockerVia — 무인보관함 경유',
+  robotBoarding: 'robotBoarding — 로봇 탑승',
+  direct: 'direct — PBV·로봇 직접 환적',
 };
 
 export { agentKind, AGENT_LABEL } from './agent.js';
@@ -90,10 +99,16 @@ export function makeHints(kind, data, fx) {
       if (match(path, 'stops') || match(path, 'returnStops')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 } }) };
       if (match(path, 'odd')) return { list: 'dl-zones' };
     }
-    if (kind === 'TransferPointSet') {
-      if (match(path, 'points')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, roadZone: '', sidewalkZone: '' }) };
-      if (match(path, 'points.*.roadZone') || match(path, 'points.*.sidewalkZone')) return { list: 'dl-zones' };
-      if (match(path, 'points.*.operatingHours.*')) return { placeholder: '07:00-21:00' };
+    if (kind === 'RelayHubSet') {
+      if (match(path, 'hubs')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name} {(v?.methods || []).join(' · ')}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, roadZone: '', sidewalkZone: '', methods: ['staffManual'], staffHours: ['08:00-20:00'] }) };
+      if (match(path, 'hubs.*.roadZone') || match(path, 'hubs.*.sidewalkZone')) return { list: 'dl-zones' };
+      if (match(path, 'hubs.*.operatingHours.*') || match(path, 'hubs.*.staffHours.*')) return { placeholder: '07:00-21:00' };
+      if (match(path, 'hubs.*.lockers.*')) return { list: 'dl-lockers' };
+    }
+    if (kind === 'LockerSet') {
+      if (match(path, 'lockers')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, stopPoint: { mapId: guessMap(data), x: 0, y: 0 }, handoverModes: ['solutionLed'], compartments: [{ size: 'S', count: 1 }] }) };
+      if (match(path, 'lockers.*.zone')) return { list: 'dl-zones' };
+      if (match(path, 'lockers.*.operatingHours.*')) return { placeholder: '07:00-21:00' };
     }
     return null;
   };
@@ -346,16 +361,30 @@ function ParamField({ fx, name, spec, value, present }) {
     case 'routeRef':
       ctl = <Select value={value} options={[...ctx.routes.entries()].map(([id, r]) => ({ value: id, label: `${id} — ${r.metadata?.title || ''} (${r.shape || 'one-way'}, 정류장 ${(r.stops || []).length}곳)` }))} onChange={(v) => set(v, false)} allowEmpty={!req} />;
       break;
-    case 'transferPointRef':
+    case 'relayHubRef':
       ctl = (
         <Select
           value={value}
-          options={ctx.transferPointList.map((p) => ({ value: p.id, label: `${p.id} — ${p.name || ''}${p.maxParcelSize ? ` (최대 ${p.maxParcelSize})` : ''}${p.enabled === false ? ' [폐쇄]' : ''}` }))}
+          options={[...ctx.relayHubs.values()].map((h) => ({ value: h.id, label: `${h.id} — ${h.name || ''} [${(h.methods || []).join(', ')}]${h.maxParcelSize ? ` (최대 ${h.maxParcelSize})` : ''}${h.enabled === false ? ' [폐쇄]' : ''}` }))}
           onChange={(v) => set(v, false)}
-          allowEmpty
-          emptyLabel={spec.default !== undefined ? '(비움: 수령지에서 가장 가까운 지점 자동 선택)' : '(선택)'}
+          allowEmpty={!req || spec.default !== undefined}
+          emptyLabel={spec.default !== undefined ? '(비움: 수령지에서 가장 가까운 거점 자동 선택)' : '(선택)'}
         />
       );
+      break;
+    case 'lockerRef':
+      ctl = (
+        <Select
+          value={value}
+          options={[...ctx.lockers.values()].map((l) => ({ value: l.id, label: `${l.id} — ${l.name || ''} (${(l.compartments || []).map((c) => `${c.size}×${c.count}`).join(' ')})${l.enabled === false ? ' [폐쇄]' : ''}` }))}
+          onChange={(v) => set(v, false)}
+          allowEmpty={!req || spec.default !== undefined}
+          emptyLabel={spec.default !== undefined ? '(비움: 엔진이 자동 선택)' : '(선택)'}
+        />
+      );
+      break;
+    case 'transferMethod':
+      ctl = <Select value={value} options={TRANSFER_METHODS.map((m) => ({ value: m, label: TRANSFER_METHOD_LABEL[m] }))} onChange={(v) => set(v, false)} allowEmpty={!req || spec.default !== undefined} />;
       break;
     case 'boolean':
       ctl = <input type="checkbox" checked={value === true} onChange={(e) => set(e.currentTarget.checked, false)} />;

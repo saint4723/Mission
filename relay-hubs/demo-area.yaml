@@ -1,0 +1,40 @@
+# 중계거점 목록 예시 (좌표와 이름은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: RelayHubSet
+metadata:
+  id: demo-area
+  version: "0.2.0"
+  title: 시험 구역 중계거점
+  description: 실증 구역이 정해지면 실제 거점으로 교체한다.
+hubs:
+  - id: HUB01
+    name: 중계거점 1 (상가 앞 정차면)
+    location: { mapId: demo-map, x: 500, y: 300 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [staffManual, lockerVia, direct]
+    staffHours: ["08:00-20:00"]
+    lockers: [LK01]
+    storage: true
+    capacity: 2
+    maxParcelSize: L
+  - id: HUB02
+    name: 중계거점 2 (공원 입구 정류장)
+    location: { mapId: demo-map, x: 1500, y: 1100 }
+    stop: S03
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [robotBoarding, direct]
+    capacity: 1
+    operatingHours: ["07:00-21:00"]
+    maxParcelSize: M
+  - id: HUB03
+    name: 중계거점 3 (물류센터 하역장, 현장요원 상주)
+    location: { mapId: demo-map, x: -3900, y: -2450 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [staffManual]
+    staffHours: ["06:00-22:00"]
+    storage: true
+    capacity: 4
+    maxParcelSize: L

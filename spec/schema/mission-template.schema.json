@@ -50,6 +50,10 @@
             "transfer-delivery"
           ],
           "description": "정기 노선 승객 운송, 단독 배송, 환적 배송"
+        },
+        "transferMethod": {
+          "$ref": "common.schema.json#/$defs/transferMethod",
+          "description": "중계 템플릿의 환적 방식. 이 템플릿의 relayHubRef 입력으로 고른 중계거점은 methods에 이 방식이 있어야 한다. 단독 임무 템플릿은 쓰지 않는다."
         }
       }
     },
@@ -139,7 +143,9 @@
             "zoneRef",
             "routeRef",
             "parcel",
-            "transferPointRef"
+            "relayHubRef",
+            "lockerRef",
+            "transferMethod"
           ]
         },
         "required": {

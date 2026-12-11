@@ -5,11 +5,14 @@
 2) 스키마로 표현하기 어려운 의미 검증
    - 템플릿: 태스크 id 중복, after/sync/sameAgentAs 참조, 선후 순환, ${inputs.*} 참조, 예외 규칙 target
    - 명세: 템플릿(이름+버전) 존재, 필수 파라미터 누락, 정의되지 않은 파라미터,
-           파라미터 타입과 범위, routeRef·transferPointRef가 실제로 있는지, 반복 횟수 >= 복제 수
+           파라미터 타입과 범위, routeRef·relayHubRef·lockerRef가 실제로 있는지, 반복 횟수 >= 복제 수,
+           중계 템플릿의 환적 방식(metadata.transferMethod)을 고른 중계거점이 지원하는지
    - 노선: 정류장 id 중복
+   - 중계거점: id 중복, 연결된 무인보관함(lockers/)과 정류장(routes/)이 있는지
+   - 무인보관함: id 중복
 
 사용법:
-  python tools/validate.py                      # routes/, transfer-points/, templates/, examples/ 전체
+  python tools/validate.py                      # routes/, lockers/, relay-hubs/, templates/, examples/ 전체
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -29,7 +32,8 @@ KIND_TO_SCHEMA = {
     "MissionTemplate": "mission-template.schema.json",
     "MissionSpec": "mission-spec.schema.json",
     "Route": "route.schema.json",
-    "TransferPointSet": "transfer-points.schema.json",
+    "RelayHubSet": "relay-hubs.schema.json",
+    "LockerSet": "lockers.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
@@ -64,16 +68,20 @@ def load_routes():
     return out
 
 
-def load_transfer_points():
-    out = set()
-    for p in sorted((ROOT / "transfer-points").glob("*.y*ml")):
+def _load_registry(folder, kind, key):
+    out = {}
+    for p in sorted((ROOT / folder).glob("*.y*ml")):
         doc = yaml.safe_load(p.read_text(encoding="utf-8"))
-        if isinstance(doc, dict) and doc.get("kind") == "TransferPointSet":
-            out |= {pt.get("id") for pt in doc.get("points", []) if isinstance(pt, dict)}
+        if isinstance(doc, dict) and doc.get("kind") == kind:
+            for item in doc.get(key) or []:
+                if isinstance(item, dict) and item.get("id"):
+                    out[item["id"]] = item
     return out
 
 
-TRANSFER_POINTS = set()
+RELAY_HUBS = {}   # 중계거점 id → 항목 (relay-hubs/)
+LOCKERS = {}      # 무인보관함 id → 항목 (lockers/)
+TRANSFER_METHODS = {"staffManual", "lockerVia", "robotBoarding", "direct"}
 
 
 def walk_strings(node):
@@ -130,12 +138,34 @@ def check_template(doc):
         for name in INPUT_REF.findall(s):
             if name not in declared:
                 errs.append(f"정의되지 않은 입력 참조: ${{inputs.{name}}}")
+    # 중계 템플릿은 중계거점을 고르는 입력이 있어야 함
+    if (doc.get("metadata") or {}).get("transferMethod"):
+        if not any((v or {}).get("type") == "relayHubRef" for v in (doc.get("inputs") or {}).values()):
+            errs.append("metadata.transferMethod가 있는 중계 템플릿에 relayHubRef 입력이 없음")
     # 예외 규칙 target
     for ev, steps in (doc.get("exceptions") or {}).items():
         for st in steps:
             tg = st.get("target")
             if tg and tg not in idset and tg not in NOTIFY_TARGETS:
                 errs.append(f"exceptions.{ev}: 알 수 없는 target '{tg}'")
+    return errs
+
+
+def _dup(ids, what):
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    return [f"{what} id 중복: {dup}"] if dup else []
+
+
+def check_relay_hubs(doc, routes=None):
+    hubs = doc.get("hubs", [])
+    errs = _dup([h["id"] for h in hubs], "중계거점")
+    stops = {s.get("id") for r in (routes or {}).values() for s in (r.get("stops") or []) + (r.get("returnStops") or [])}
+    for h in hubs:
+        for lk in h.get("lockers", []):
+            if lk not in LOCKERS:
+                errs.append(f"{h['id']}.lockers: lockers/에 없는 무인보관함 '{lk}'")
+        if h.get("stop") and h["stop"] not in stops:
+            errs.append(f"{h['id']}.stop: routes/에 없는 정류장 '{h['stop']}'")
     return errs
 
 
@@ -158,8 +188,12 @@ def _type_ok(kind, v, routes, validator_for_location):
         return isinstance(v, str) and FormatChecker().conforms(v, "date-time")
     if kind == "routeRef":
         return isinstance(v, str) and v in routes
-    if kind == "transferPointRef":
-        return isinstance(v, str) and v in TRANSFER_POINTS
+    if kind == "relayHubRef":
+        return isinstance(v, str) and v in RELAY_HUBS
+    if kind == "lockerRef":
+        return isinstance(v, str) and v in LOCKERS
+    if kind == "transferMethod":
+        return isinstance(v, str) and v in TRANSFER_METHODS
     if kind == "location":
         return validator_for_location["location"].is_valid(v)
     if kind == "parcel":
@@ -192,7 +226,9 @@ def check_spec(doc, templates, routes=None, location_validator=None):
         spec = inputs[name]
         if not _type_ok(spec["type"], v, routes, location_validator):
             what = {"routeRef": "routes/에 없는 노선",
-                    "transferPointRef": "transfer-points/에 없는 환적 지점"}.get(spec["type"], f"{spec['type']} 타입이 아님")
+                    "relayHubRef": "relay-hubs/에 없는 중계거점",
+                    "lockerRef": "lockers/에 없는 무인보관함",
+                    "transferMethod": "환적 방식(staffManual, lockerVia, robotBoarding, direct)이 아님"}.get(spec["type"], f"{spec['type']} 타입이 아님")
             errs.append(f"{name}: {what} ({v!r})")
             continue
         if "enum" in spec and v not in spec["enum"]:
@@ -202,6 +238,13 @@ def check_spec(doc, templates, routes=None, location_validator=None):
                 errs.append(f"{name}: {v} < 최솟값 {spec['minimum']}")
             if "maximum" in spec and v > spec["maximum"]:
                 errs.append(f"{name}: {v} > 최댓값 {spec['maximum']}")
+    # 중계 템플릿의 환적 방식을 고른 중계거점이 지원하는지
+    method = (tpl.get("metadata") or {}).get("transferMethod")
+    if method:
+        for name, spec in inputs.items():
+            hub = RELAY_HUBS.get(params.get(name)) if spec.get("type") == "relayHubRef" else None
+            if hub is not None and method not in hub.get("methods", []):
+                errs.append(f"{name}: 중계거점 {params[name]}은 이 템플릿의 환적 방식 {method}를 지원하지 않음 (지원: {hub.get('methods')})")
     # 반복 횟수(repeat.count)가 복제 수(replicas.count)보다 작으면 놀게 되는 차량이 생김
     rep = _input_ref((tpl.get("replicas") or {}).get("count"))
     for t in tpl.get("tasks", []):
@@ -229,10 +272,10 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_template(doc)
     if doc["kind"] == "Route":
         return check_route(doc)
-    if doc["kind"] == "TransferPointSet":
-        ids = [pt["id"] for pt in doc["points"]]
-        dup = sorted({i for i in ids if ids.count(i) > 1})
-        return [f"환적 지점 id 중복: {dup}"] if dup else []
+    if doc["kind"] == "RelayHubSet":
+        return check_relay_hubs(doc, routes)
+    if doc["kind"] == "LockerSet":
+        return _dup([lk["id"] for lk in doc["lockers"]], "무인보관함")
     base = "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/"
     loc = {k: Draft202012Validator({"$ref": base + k}, registry=registry) for k in ("location", "parcel")}
     return check_spec(doc, templates, routes, loc)
@@ -246,7 +289,8 @@ def main():
     schemas, registry = load_schemas()
     templates = load_templates()
     routes = load_routes()
-    TRANSFER_POINTS.update(load_transfer_points())
+    LOCKERS.update(_load_registry("lockers", "LockerSet", "lockers"))
+    RELAY_HUBS.update(_load_registry("relay-hubs", "RelayHubSet", "hubs"))
 
     if args.expect_fail:
         files = sorted(Path(args.expect_fail).glob("*.y*ml"))
@@ -256,7 +300,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "transfer-points", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "lockers", "relay-hubs", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)

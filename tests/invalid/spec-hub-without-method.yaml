@@ -1,8 +1,8 @@
-# 실패해야 하는 예시: 등록되지 않은 환적 지점
+# 실패해야 하는 예시: 직접 환적(direct) 템플릿인데 현장요원 수작업만 되는 거점(HUB03)을 지정
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
-metadata: { id: BAD-004, requestedBy: { role: serviceProvider } }
-template: { name: lastmile-transfer-delivery, version: "0.2.0" }
+metadata: { id: BAD-005, requestedBy: { role: serviceProvider } }
+template: { name: lastmile-transfer-delivery, version: "0.3.0" }
 params:
   hub: { mapId: demo-map, x: 0, y: 0 }
   destination: { mapId: demo-map, x: 1, y: 1 }
@@ -14,4 +14,4 @@ params:
   sidewalkZone: sidewalk-zone
   pbvMinBatteryPct: 40
   robotMinBatteryPct: 30
-  transferPoint: TP99
+  relayHub: HUB03

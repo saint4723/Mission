@@ -1,16 +1,17 @@
 # 임무 템플릿: 라스트마일 환적 배송 (3번 대상 임무, 1차년도 관문 임무)
-# PBV가 허브에서 화물을 싣고 환적 지점까지 운반하고, 배송로봇이 환적 지점에서 넘겨받아
+# PBV가 허브에서 화물을 싣고 중계거점까지 운반하고, 배송로봇이 중계거점에서 넘겨받아
 # 수령지(건물 출입구 앞)까지 보도로 배송한다. 보고서 3.3.3 예시를 실제 문법으로 옮긴 것.
 # 원칙: 태스크 하나 = 에이전트 하나. 환적은 PBV 쪽(transfer-out)과 로봇 쪽(transfer-in) 두 태스크를 sync로 묶는다.
 apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: lastmile-transfer-delivery
-  version: "0.2.0"
+  version: "0.3.0"
   title: 라스트마일 환적 배송
   serviceType: transfer-delivery
+  transferMethod: direct          # 이 템플릿의 환적 방식. 고른 중계거점의 methods에 있어야 한다
   description: >
-    PBV(도로) + 실외배송로봇(보도) 2단 배송. 두 에이전트가 환적 지점에서 만나 화물을 주고받는다.
+    PBV(도로) + 실외배송로봇(보도) 2단 배송. 두 에이전트가 중계거점에서 만나 사람 없이 직접(direct) 화물을 주고받는다.
 
 inputs:
   hub:
@@ -25,13 +26,13 @@ inputs:
   deadline:
     type: datetime
     description: 전달 완료 기한
-  transferPoint:
-    type: transferPointRef
+  relayHub:
+    type: relayHubRef
     required: false
-    default: "${transferPoints.nearest(inputs.destination)}"
+    default: "${relayHubs.nearest(inputs.destination)}"
     description: >
-      환적 지점 id(transfer-points/ 참조). 비우면 수령지에서 가장 가까운 지점 중
-      사용 가능(enabled, 운영 시간, 화물 크기, 예약 여유)한 곳을 엔진이 고른다.
+      중계거점 id(relay-hubs/ 참조). 직접 환적(direct)을 지원하는 거점이어야 한다. 비우면 수령지에서
+      가장 가까운 거점 중 사용 가능(enabled, 운영 시간, 화물 크기, 예약 여유, direct 지원)한 곳을 엔진이 고른다.
   pbvDepot:
     type: location
     description: PBV가 배송 후 복귀할 차고지
@@ -71,7 +72,7 @@ inputs:
     required: false
     default: 5
     minimum: 1
-    description: 환적 지점에서 상대 에이전트를 기다리는 최대 시간(분)
+    description: 중계거점에서 상대 에이전트를 기다리는 최대 시간(분)
 
 sla:
   onTimeToleranceSec: 0
@@ -93,7 +94,7 @@ tasks:
         params: { parcel: "${inputs.parcel}", confirmBy: staff, timeoutMin: 10 }
 
   - id: haul
-    title: 환적 지점으로 운반
+    title: 중계거점으로 운반
     after: [pbv-load]
     assign: { sameAgentAs: pbv-load }
     requires: [navigate.road, cargo.carry]
@@ -101,7 +102,7 @@ tasks:
       odd: "${inputs.roadZone}"
     actions:
       - action: navigate
-        params: { to: "${inputs.transferPoint}" }
+        params: { to: "${inputs.relayHub}" }
 
   - id: transfer-out
     title: 로봇에 화물 넘기기
@@ -109,7 +110,7 @@ tasks:
     assign: { sameAgentAs: pbv-load }
     sync:
       with: [transfer-in]        # 로봇이 같은 지점에 도착해야 시작
-      at: "${inputs.transferPoint}"
+      at: "${inputs.relayHub}"
       waitMin: "${inputs.transferWaitMin}"
     requires: [cargo.transfer]
     actions:
@@ -129,7 +130,7 @@ tasks:
 
   # --- 로봇 구간 (보도) ---
   - id: robot-approach
-    title: 로봇이 환적 지점으로 이동
+    title: 로봇이 중계거점으로 이동
     # after 없음: PBV 운반과 동시에 출발. 엔진이 PBV 도착 예정 시각에 맞춰 출발 시점을 정한다.
     requires: [navigate.sidewalk, cargo.carry]
     constraints:
@@ -139,7 +140,7 @@ tasks:
       parcelSize: "${inputs.parcel.size}"
     actions:
       - action: navigate
-        params: { from: "${inputs.robotBase}", to: "${inputs.transferPoint}", arriveWith: haul }
+        params: { from: "${inputs.robotBase}", to: "${inputs.relayHub}", arriveWith: haul }
 
   - id: transfer-in
     title: PBV에서 화물 받기
@@ -147,7 +148,7 @@ tasks:
     assign: { sameAgentAs: robot-approach }
     sync:
       with: [transfer-out]
-      at: "${inputs.transferPoint}"
+      at: "${inputs.relayHub}"
       waitMin: "${inputs.transferWaitMin}"
     requires: [cargo.transfer, cargo.lock]
     actions:
@@ -190,7 +191,7 @@ tasks:
 
 exceptions:
   # 에이전트 고장 (추천안)
-  # - 화물을 받기 전의 로봇 고장: 다른 로봇에 robot-approach부터 재할당, PBV는 환적 지점에서 대기
+  # - 화물을 받기 전의 로봇 고장: 다른 로봇에 robot-approach부터 재할당, PBV는 중계거점에서 대기
   # - 화물을 실은 PBV나 로봇 고장: 화물이 안에 있으므로 재할당 실패 → 운영자 현장 회수
   # - PBV가 이미 화물을 넘긴 뒤의 PBV 고장: 로봇 구간은 그대로 진행(영향받은 태스크만 재계획)
   agentFailure:
@@ -206,13 +207,13 @@ exceptions:
     - do: notify
       target: customer
       params: { includeEta: true }
-  deadlineRisk:                  # 기한 초과 예측, 환적 지점에서 상대가 transferWaitMin 안에 안 옴
+  deadlineRisk:                  # 기한 초과 예측, 중계거점에서 상대가 transferWaitMin 안에 안 옴
     - do: notify
       target: customer
       params: { includeEta: true }
     - do: replan
       target: affected
-      params: { allowTransferPointChange: true }
+      params: { allowRelayHubChange: true }
     - do: escalate
       target: operator
       when: previousFailed
@@ -224,7 +225,7 @@ exceptions:
   pathBlocked:
     - do: replan
       target: affected
-      params: { allowTransferPointChange: true }
+      params: { allowRelayHubChange: true }
     - do: escalate
       target: operator
       when: previousFailed
