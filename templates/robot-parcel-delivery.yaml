@@ -6,7 +6,7 @@ metadata:
   name: robot-parcel-delivery
   version: "0.2.0"
   title: 실외배송로봇 단독 배송
-  serviceType: parcel-delivery
+  serviceType: robot-delivery
   description: >
     배송로봇 한 대가 픽업지(상점, 거점)에서 화물을 싣고 보도로 이동해 수령지에서 수령인 인증 후 전달한다.
 

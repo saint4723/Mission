@@ -71,6 +71,7 @@ function pointerToPath(p) {
 
 function describeBranch(b) {
   if (!b) return '?';
+  if (b.required && !b.type && !b.$ref) return `'${b.required.join("', '")}' 항목 하나만`;
   if (b.$ref) return /expression$/.test(b.$ref) ? '${…} 참조식' : b.$ref.split('/').pop();
   if (b.enum) return b.enum.join('/');
   const t = { integer: '정수', number: '숫자', string: '문자열', boolean: '참/거짓', object: '객체', array: '목록' }[b.type] || b.type;
@@ -184,6 +185,11 @@ export function checkTemplate(doc) {
   if ((doc.metadata || {}).transferMethod && !Object.values(doc.inputs || {}).some((v) => v && v.type === 'relayHubRef')) {
     errs.push(err(['metadata', 'transferMethod'], 'metadata.transferMethod가 있는 중계 템플릿에 relayHubRef 입력이 없음'));
   }
+  for (const [name, spec] of Object.entries(doc.inputs || {})) {
+    if (spec && spec.transferMethod && spec.type !== 'relayHubRef') {
+      errs.push(err(['inputs', name, 'transferMethod'], `inputs.${name}.transferMethod: relayHubRef 입력에만 쓸 수 있음`));
+    }
+  }
   for (const [ev, steps] of Object.entries(doc.exceptions || {})) {
     steps.forEach((st, i) => {
       const tg = st.target;
@@ -268,13 +274,73 @@ export function templateKey(name, version) {
   return `${name}@${version}`;
 }
 
+export const SERVICE_TYPES = ['pbv-route', 'robot-delivery', 'pbv-robot-linked'];
+
 export function checkSpec(doc, ctx, sub) {
+  if (doc.service) return checkServiceSpec(doc, ctx, sub);
   const t = doc.template || {};
   const tpl = (ctx.templates || new Map()).get(templateKey(t.name, String(t.version)));
   if (!tpl) return [err(['template'], `템플릿을 찾을 수 없음: ${t.name}@${t.version} (templates/ 확인)`)];
+  return checkParams(tpl, doc.params || {}, ctx, sub);
+}
+
+const verTuple = (v) => String(v).split('.').map(Number);
+const verGt = (a, b) => {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+};
+
+// 이름마다 가장 높은 버전의 템플릿 (validate.py latest_templates와 같음)
+export function latestTemplates(templates) {
+  const best = new Map();
+  for (const tpl of (templates || new Map()).values()) {
+    const name = tpl.metadata && tpl.metadata.name;
+    const v = verTuple(tpl.metadata && tpl.metadata.version);
+    if (!name || v.length !== 3 || v.some(Number.isNaN)) continue;
+    if (!best.has(name) || verGt(v, best.get(name)[0])) best.set(name, [v, tpl]);
+  }
+  return new Map([...best.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([n, [, t]]) => [n, t]));
+}
+
+export function serviceCandidates(service, templates) {
+  const types = (service && service.types) || [];
+  const methods = service && service.transferMethods;
+  const out = new Map();
+  for (const [name, tpl] of latestTemplates(templates)) {
+    const m = tpl.metadata || {};
+    if (!types.includes(m.serviceType)) continue;
+    if (methods && methods.length && m.serviceType === 'pbv-robot-linked' && !methods.includes(m.transferMethod)) continue;
+    out.set(name, tpl);
+  }
+  return out;
+}
+
+function checkServiceSpec(doc, ctx, sub) {
+  const service = doc.service;
+  const params = doc.params || {};
+  if (service.transferMethods && service.transferMethods.length && !(service.types || []).includes('pbv-robot-linked')) {
+    return [err(['service', 'transferMethods'], 'service.transferMethods는 types에 pbv-robot-linked가 있을 때만 쓸 수 있음')];
+  }
+  const cands = serviceCandidates(service, ctx.templates);
+  if (!cands.size) return [err(['service'], `service 조건에 맞는 템플릿이 없음 (types=${JSON.stringify(service.types)}, transferMethods=${JSON.stringify(service.transferMethods)})`)];
+  const known = new Set([...cands.values()].flatMap((t) => Object.keys(t.inputs || {})));
+  const errs = Object.keys(params).filter((k) => !known.has(k)).map((k) => err(['params', k], `어느 후보 템플릿에도 없는 파라미터: ${k}`));
+  const results = [];
+  for (const [name, tpl] of cands) {
+    const inputs = tpl.inputs || {};
+    const subParams = Object.fromEntries(Object.entries(params).filter(([k]) => k in inputs));
+    results.push([name, checkParams(tpl, subParams, ctx, sub)]);
+  }
+  if (!results.some(([, e]) => e.length === 0)) {
+    errs.push(err(['service'], '이 params로 수행할 수 있는 후보 템플릿이 없음'));
+    for (const [name, e] of results) for (const x of e) errs.push(err(x.path, `${name}: ${x.msg}`));
+  }
+  return errs;
+}
+
+export function checkParams(tpl, params, ctx, sub) {
   const errs = [];
   const inputs = tpl.inputs || {};
-  const params = doc.params || {};
   for (const [name, spec] of Object.entries(inputs)) {
     if ((spec.required ?? true) && !('default' in spec) && !(name in params)) errs.push(err(['params', name], `필수 파라미터 누락: ${name}`));
   }
@@ -301,12 +367,26 @@ export function checkSpec(doc, ctx, sub) {
       if (spec.maximum !== undefined && v > spec.maximum) errs.push(err(p, `${name}: ${v} > 최댓값 ${spec.maximum}`));
     }
   }
-  const method = (tpl.metadata || {}).transferMethod;
-  if (method) {
-    for (const [name, spec] of Object.entries(inputs)) {
-      const hub = spec && spec.type === 'relayHubRef' ? (ctx.relayHubs || new Map()).get(params[name]) : undefined;
-      if (hub && !(hub.methods || []).includes(method)) {
-        errs.push(err(['params', name], `${name}: 중계거점 ${params[name]}은 이 템플릿의 환적 방식 ${method}를 지원하지 않음 (지원: ${(hub.methods || []).join(', ')})`));
+  if (errs.length) return errs;
+  // 중계 템플릿의 환적 방식을 고른 중계거점이 지원하는지 (입력의 transferMethod가 있으면 그것)
+  const hubs = ctx.relayHubs || new Map();
+  const tmethod = (tpl.metadata || {}).transferMethod;
+  const lockerHubs = [];
+  for (const [name, spec] of Object.entries(inputs)) {
+    if (!spec || spec.type !== 'relayHubRef') continue;
+    const method = spec.transferMethod || tmethod;
+    const hub = hubs.get(params[name]);
+    if (!hub || !method) continue;
+    if (!(hub.methods || []).includes(method)) {
+      errs.push(err(['params', name], `${name}: 중계거점 ${params[name]}은 환적 방식 ${method}를 지원하지 않음 (지원: ${(hub.methods || []).join(', ')})`));
+    }
+    if (method === 'lockerVia') lockerHubs.push(params[name]);
+  }
+  // 무인보관함 경유: 고른 보관함이 그 중계거점에 연결되어 있는지
+  for (const [name, spec] of Object.entries(inputs)) {
+    if (spec && spec.type === 'lockerRef' && name in params && lockerHubs.length) {
+      if (!lockerHubs.some((h) => (hubs.get(h).lockers || []).includes(params[name]))) {
+        errs.push(err(['params', name], `${name}: 무인보관함 ${params[name]}은 중계거점 ${lockerHubs.join(', ')}에 연결되어 있지 않음`));
       }
     }
   }

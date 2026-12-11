@@ -2,16 +2,12 @@
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata: { id: BAD-004, requestedBy: { role: serviceProvider } }
-template: { name: lastmile-transfer-delivery, version: "0.3.0" }
+template: { name: lastmile-transfer-delivery, version: "0.4.0" }
 params:
-  hub: { mapId: demo-map, x: 0, y: 0 }
+  pickup: { mapId: demo-map, x: 0, y: 0 }
   destination: { mapId: demo-map, x: 1, y: 1 }
   parcel: { weightKg: 1, size: S }
   deadline: "2027-03-02T14:00:00+09:00"
-  pbvDepot: { mapId: demo-map, x: 0, y: 0 }
-  robotBase: { mapId: demo-map, x: 0, y: 0 }
-  roadZone: road-zone
-  sidewalkZone: sidewalk-zone
-  pbvMinBatteryPct: 40
-  robotMinBatteryPct: 30
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
   relayHub: HUB99

@@ -45,11 +45,11 @@
         },
         "serviceType": {
           "enum": [
-            "passenger-transit",
-            "parcel-delivery",
-            "transfer-delivery"
+            "pbv-route",
+            "robot-delivery",
+            "pbv-robot-linked"
           ],
-          "description": "정기 노선 승객 운송, 단독 배송, 환적 배송"
+          "description": "서비스 유형. pbv-route=PBV 단독 노선형, robot-delivery=실외배송로봇 단독, pbv-robot-linked=PBV와 실외배송로봇 연계"
         },
         "transferMethod": {
           "$ref": "common.schema.json#/$defs/transferMethod",
@@ -166,6 +166,10 @@
           "type": "array",
           "minItems": 1,
           "description": "허용 값 목록"
+        },
+        "transferMethod": {
+          "$ref": "common.schema.json#/$defs/transferMethod",
+          "description": "relayHubRef 입력에만 쓴다. 이 거점이 지원해야 하는 환적 방식. 생략하면 metadata.transferMethod"
         }
       }
     },
@@ -349,7 +353,9 @@
                 "unload",
                 "handover",
                 "waitFor",
-                "charge"
+                "charge",
+                "board",
+                "alight"
               ]
             },
             {

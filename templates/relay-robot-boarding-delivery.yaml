@@ -1,0 +1,276 @@
+# 임무 템플릿: 연계 배송, 로봇 탑승 환적 (서비스 유형 3: PBV와 실외배송로봇 연계)
+# 흐름: 배송로봇(픽업지 → 출발지 중계거점) → 화물을 실은 채 PBV에 탑승 → PBV 간선 → 도착지 중계거점에서 하차
+#       → 같은 배송로봇이 수령지로 배송
+# 시나리오 CB-TR, RL-TS ③. 화물은 배송로봇 적재함에 그대로 있어 인계가 없다. 탑승·고정과 하차는 배송로봇이 스스로 한다.
+# 탑승·하차는 PBV와 배송로봇이 같은 곳에 있어야 하므로 sync로 묶는다. 간선은 이 임무에 배차된 PBV(수요응답형)를 가정한다.
+# 고정노선 운행편에 태우는 경우(PBV는 기다리지 않음, 시각표 운행편 지정)는 다음 단계(G4/G5)에서 다룬다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: relay-robot-boarding-delivery
+  version: "0.1.0"
+  title: 연계 배송 (로봇 탑승 환적)
+  serviceType: pbv-robot-linked
+  transferMethod: robotBoarding
+  description: >
+    배송로봇 한 대가 화물을 실은 채 PBV에 타고 간선을 건너, 도착지 중계거점에서 내려 수령지까지 배송한다.
+
+inputs:
+  pickup:
+    type: location
+    description: 화물을 싣는 곳(상점, 발송인 문 앞). 단독 배송 템플릿과 같은 이름이라 한 주문으로 둘 다 후보가 될 수 있다.
+  destination:
+    type: location
+    description: 화물을 전달하는 곳. 건물 출입구 앞까지만 전달한다.
+  parcel:
+    type: parcel
+    description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
+  deadline:
+    type: datetime
+    description: 전달 완료 기한
+  originHub:
+    type: relayHubRef
+    required: false
+    default: "${relayHubs.nearest(inputs.pickup)}"
+    description: >
+      출발지 중계거점 id(relay-hubs/). 이 템플릿의 환적 방식을 지원해야 한다. 비우면 픽업지에서 가장 가까운
+      사용 가능 거점을 엔진이 고른다.
+  destHub:
+    type: relayHubRef
+    required: false
+    default: "${relayHubs.nearest(inputs.destination)}"
+    description: 도착지 중계거점 id. 비우면 수령지에서 가장 가까운 사용 가능 거점을 엔진이 고른다.
+  oddZone:
+    type: zoneRef
+    description: 배송로봇이 운행할 보도 ODD 구역 id(단독 배송 템플릿과 같은 이름)
+  roadZone:
+    type: zoneRef
+    required: false
+    default: "${relayHubs[inputs.originHub].roadZone}"
+    description: PBV가 운행할 도로 ODD 구역 id. 비우면 출발지 중계거점의 roadZone
+  minBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 배송로봇 출발 전 최소 배터리 잔량(%)(단독 배송 템플릿과 같은 이름)
+  pbvMinBatteryPct:
+    type: integer
+    required: false
+    default: 40
+    minimum: 0
+    maximum: 100
+    description: PBV 출발 전 최소 배터리 잔량(%)
+  handoverMethod:
+    type: string
+    required: false
+    default: pin
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드)
+  handoverWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 수령지에서 수령인을 기다리는 최대 시간(분)
+  boardWaitMin:
+    type: integer
+    required: false
+    default: 5
+    minimum: 1
+    description: 탑승·하차 지점에서 상대(PBV 또는 배송로봇)를 기다리는 최대 시간(분). 넘으면 deadlineRisk
+
+sla:
+  onTimeToleranceSec: 0
+
+tasks:
+  # --- 첫 구간: 배송로봇1 (보도) ---
+  - id: first-pickup
+    title: 픽업지에서 화물 받기
+    requires: [navigate.sidewalk, cargo.carry, cargo.lock]
+    constraints:
+      odd: "${inputs.oddZone}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pickup}" }
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: sender, timeoutMin: 10 }
+
+  - id: first-to-hub
+    title: 출발지 중계거점으로 이동
+    after: [first-pickup]
+    assign: { sameAgentAs: first-pickup }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.originHub}" }
+
+  - id: board
+    title: 배송로봇이 PBV에 탑승·고정
+    after: [first-to-hub]
+    assign: { sameAgentAs: first-pickup }
+    sync:
+      with: [trunk-board]
+      at: "${inputs.originHub}"
+      waitMin: "${inputs.boardWaitMin}"
+    requires: [transit.board]
+    actions:
+      - action: board
+        params: { vehicle: "${tasks.trunk-board.agent}" }
+
+  - id: alight
+    title: 도착지 중계거점에서 하차
+    after: [board]
+    assign: { sameAgentAs: first-pickup }
+    sync:
+      with: [trunk-alight]
+      at: "${inputs.destHub}"
+      waitMin: "${inputs.boardWaitMin}"
+    requires: [transit.board]
+    actions:
+      - action: alight
+        params: { vehicle: "${tasks.trunk-alight.agent}" }
+
+  # --- 간선: PBV (도로) ---
+  - id: trunk-approach
+    title: PBV가 출발지 중계거점으로 이동
+    requires: [navigate.road, robot.carry]
+    constraints:
+      odd: "${inputs.roadZone}"
+      minBatteryPct: "${inputs.pbvMinBatteryPct}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.originHub}", arriveWith: first-to-hub }
+
+  - id: trunk-board
+    title: 배송로봇 태우기
+    after: [trunk-approach]
+    assign: { sameAgentAs: trunk-approach }
+    sync:
+      with: [board]
+      at: "${inputs.originHub}"
+      waitMin: "${inputs.boardWaitMin}"
+    requires: [robot.carry]
+    actions:
+      - action: openDoor
+      - action: waitFor
+        params: { event: robotBoarded, timeoutMin: "${inputs.boardWaitMin}" }   # PBV가 감지하지 못하면 배송로봇 결과로 정한다
+      - action: closeDoor
+
+  - id: trunk-haul
+    title: 배송로봇을 싣고 도착지 중계거점으로 운반
+    after: [trunk-board]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [navigate.road, robot.carry]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destHub}" }
+
+  - id: trunk-alight
+    title: 배송로봇 내리기
+    after: [trunk-haul]
+    assign: { sameAgentAs: trunk-approach }
+    sync:
+      with: [alight]
+      at: "${inputs.destHub}"
+      waitMin: "${inputs.boardWaitMin}"
+    requires: [robot.carry]
+    actions:
+      - action: openDoor
+      - action: waitFor
+        params: { event: robotAlighted, timeoutMin: "${inputs.boardWaitMin}" }
+      - action: closeDoor
+
+  - id: trunk-return
+    title: PBV 차고지 복귀
+    after: [trunk-alight]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [navigate.road]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${agent.home}" }
+
+  - id: deliver
+    title: 수령지로 배송
+    after: [alight]
+    assign: { sameAgentAs: first-pickup }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destination}", arriveBy: "${inputs.deadline}" }
+
+  - id: recipient-handover
+    title: 수령인 인증 후 전달
+    after: [deliver]
+    assign: { sameAgentAs: first-pickup }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params:
+          auth: "${inputs.handoverMethod}"
+          waitMin: "${inputs.handoverWaitMin}"
+          onNoRecipient: returnToBase   # 수령인이 없으면 배송로봇 거점으로 가져가 보관
+
+  - id: last-return
+    title: 배송로봇 거점 복귀
+    after: [recipient-handover]
+    assign: { sameAgentAs: first-pickup }
+    requires: [navigate.sidewalk]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${agent.home}" }
+
+exceptions:
+  # 에이전트 고장 (추천안, 사용자가 추후 수정)
+  # - 탑승 전 배송로봇 고장: 화물이 실려 있으므로 운영자 회수
+  # - 탑승 전 PBV 고장: 다른 PBV 재할당, 배송로봇은 거점에서 대기
+  # - 탑승 중 고장: 운영자 개입(배송로봇과 화물이 PBV 안에 있음)
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: reassign
+      target: affected
+      params: { onlyIfNotLoaded: true, timeoutMin: 5 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+      params: { reason: parcelRecovery }
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+  deadlineRisk:                  # 기한 초과 예측, 탑승·하차 상대가 boardWaitMin 안에 안 옴, 탑승·고정 실패
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+    - do: replan
+      target: affected
+      params: { allowRelayHubChange: true }   # 탑승 전이면 다른 거점·다른 PBV로
+    - do: escalate
+      target: operator
+      when: previousFailed
+  oddViolation:
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:
+    - do: replan
+      target: affected
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

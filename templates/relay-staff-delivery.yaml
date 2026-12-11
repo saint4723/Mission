@@ -1,0 +1,284 @@
+# 임무 템플릿: 연계 배송, 현장요원 수작업 환적 (서비스 유형 3: PBV와 실외배송로봇 연계)
+# 흐름: 배송로봇1(픽업지 → 출발지 중계거점) → 현장요원 → PBV 간선(출발지 → 도착지 중계거점) → 현장요원 → 배송로봇2(→ 수령지)
+# 시나리오 CB-TM, RL-TS ①. 중계거점에서 현장요원이 받아 두므로 에이전트끼리 sync로 만날 필요가 없고 after로만 잇는다.
+# 상대가 늦으면 현장요원이 보관한다(중계거점 storage: true일 때). 거점은 staffHours 안이어야 한다(엔진이 확인).
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: relay-staff-delivery
+  version: "0.1.0"
+  title: 연계 배송 (현장요원 수작업 환적)
+  serviceType: pbv-robot-linked
+  transferMethod: staffManual
+  description: >
+    배송로봇 두 대와 PBV 한 대가 출발지·도착지 중계거점에서 현장요원을 거쳐 화물을 넘긴다.
+
+inputs:
+  pickup:
+    type: location
+    description: 화물을 싣는 곳(상점, 발송인 문 앞). 단독 배송 템플릿과 같은 이름이라 한 주문으로 둘 다 후보가 될 수 있다.
+  destination:
+    type: location
+    description: 화물을 전달하는 곳. 건물 출입구 앞까지만 전달한다.
+  parcel:
+    type: parcel
+    description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
+  deadline:
+    type: datetime
+    description: 전달 완료 기한
+  originHub:
+    type: relayHubRef
+    required: false
+    default: "${relayHubs.nearest(inputs.pickup)}"
+    description: >
+      출발지 중계거점 id(relay-hubs/). 이 템플릿의 환적 방식을 지원해야 한다. 비우면 픽업지에서 가장 가까운
+      사용 가능 거점을 엔진이 고른다.
+  destHub:
+    type: relayHubRef
+    required: false
+    default: "${relayHubs.nearest(inputs.destination)}"
+    description: 도착지 중계거점 id. 비우면 수령지에서 가장 가까운 사용 가능 거점을 엔진이 고른다.
+  oddZone:
+    type: zoneRef
+    description: 배송로봇이 운행할 보도 ODD 구역 id(단독 배송 템플릿과 같은 이름)
+  roadZone:
+    type: zoneRef
+    required: false
+    default: "${relayHubs[inputs.originHub].roadZone}"
+    description: PBV가 운행할 도로 ODD 구역 id. 비우면 출발지 중계거점의 roadZone
+  minBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 배송로봇 출발 전 최소 배터리 잔량(%)(단독 배송 템플릿과 같은 이름)
+  pbvMinBatteryPct:
+    type: integer
+    required: false
+    default: 40
+    minimum: 0
+    maximum: 100
+    description: PBV 출발 전 최소 배터리 잔량(%)
+  handoverMethod:
+    type: string
+    required: false
+    default: pin
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드)
+  handoverWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 수령지에서 수령인을 기다리는 최대 시간(분)
+  staffWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 중계거점에서 현장요원의 인계 확인을 기다리는 최대 시간(분). 넘으면 deadlineRisk
+
+sla:
+  onTimeToleranceSec: 0
+
+tasks:
+  # --- 첫 구간: 배송로봇1 (보도) ---
+  - id: first-pickup
+    title: 픽업지에서 화물 받기
+    requires: [navigate.sidewalk, cargo.carry, cargo.lock]
+    constraints:
+      odd: "${inputs.oddZone}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pickup}" }
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: sender, timeoutMin: 10 }
+
+  - id: first-to-hub
+    title: 출발지 중계거점으로 이동
+    after: [first-pickup]
+    assign: { sameAgentAs: first-pickup }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.originHub}" }
+
+  - id: first-drop
+    title: 현장요원에게 화물 넘기기
+    after: [first-to-hub]
+    assign: { sameAgentAs: first-pickup }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params: { to: staff, at: "${inputs.originHub}", auth: staff, timeoutMin: "${inputs.staffWaitMin}" }
+
+  - id: first-return
+    title: 배송로봇1 거점 복귀
+    after: [first-drop]
+    assign: { sameAgentAs: first-pickup }
+    requires: [navigate.sidewalk]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${agent.home}" }
+
+  # --- 간선: PBV (도로) ---
+  - id: trunk-approach
+    title: PBV가 출발지 중계거점으로 이동
+    # after 없음: 배송로봇1과 동시에 출발. 엔진이 화물 도착 예정 시각에 맞춰 출발 시점을 정한다.
+    requires: [navigate.road, cargo.carry]
+    constraints:
+      odd: "${inputs.roadZone}"
+      minBatteryPct: "${inputs.pbvMinBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.originHub}", arriveWith: first-to-hub }
+
+  - id: trunk-load
+    title: 현장요원이 PBV에 적재
+    after: [trunk-approach, first-drop]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [cargo.lock]
+    actions:
+      - action: openDoor
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: staff, timeoutMin: "${inputs.staffWaitMin}" }
+      - action: closeDoor
+
+  - id: trunk-haul
+    title: 도착지 중계거점으로 운반
+    after: [trunk-load]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [navigate.road, cargo.carry]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destHub}" }
+
+  - id: trunk-unload
+    title: 현장요원이 PBV에서 반출
+    after: [trunk-haul]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [cargo.unload]
+    actions:
+      - action: openDoor
+      - action: unload
+        params: { to: staff, at: "${inputs.destHub}", auth: staff, timeoutMin: "${inputs.staffWaitMin}" }
+      - action: closeDoor
+
+  - id: trunk-return
+    title: PBV 차고지 복귀
+    after: [trunk-unload]
+    assign: { sameAgentAs: trunk-approach }
+    requires: [navigate.road]
+    constraints:
+      odd: "${inputs.roadZone}"
+    actions:
+      - action: navigate
+        params: { to: "${agent.home}" }
+
+  # --- 마지막 구간: 배송로봇2 (보도) ---
+  - id: last-approach
+    title: 배송로봇2가 도착지 중계거점으로 이동
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destHub}", arriveWith: trunk-haul }
+
+  - id: last-load
+    title: 현장요원이 배송로봇2에 적재
+    after: [last-approach, trunk-unload]   # 배송로봇2가 늦으면 현장요원이 거점에 보관했다가 싣는다
+    assign: { sameAgentAs: last-approach }
+    requires: [cargo.lock]
+    actions:
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: staff, timeoutMin: "${inputs.staffWaitMin}" }
+
+  - id: deliver
+    title: 수령지로 배송
+    after: [last-load]
+    assign: { sameAgentAs: last-approach }
+    requires: [navigate.sidewalk, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destination}", arriveBy: "${inputs.deadline}" }
+
+  - id: recipient-handover
+    title: 수령인 인증 후 전달
+    after: [deliver]
+    assign: { sameAgentAs: last-approach }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params:
+          auth: "${inputs.handoverMethod}"
+          waitMin: "${inputs.handoverWaitMin}"
+          onNoRecipient: returnToBase   # 수령인이 없으면 배송로봇 거점으로 가져가 보관
+
+  - id: last-return
+    title: 배송로봇 거점 복귀
+    after: [recipient-handover]
+    assign: { sameAgentAs: last-approach }
+    requires: [navigate.sidewalk]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${agent.home}" }
+
+exceptions:
+  # 에이전트 고장 (추천안, 사용자가 추후 수정)
+  # - 화물을 싣기 전 고장: 다른 에이전트에 같은 구간을 재할당. 화물은 현장요원이 거점에 보관
+  # - 화물을 실은 뒤 고장: 운영자 현장 회수
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: reassign
+      target: affected
+      params: { onlyIfNotLoaded: true, timeoutMin: 5 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+      params: { reason: parcelRecovery }
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+  deadlineRisk:                  # 기한 초과 예측, 현장요원 인계가 staffWaitMin 안에 안 끝남
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+    - do: replan
+      target: affected
+      params: { allowRelayHubChange: false }   # 화물이 거점에 있으면 거점은 바꾸지 않는다
+    - do: escalate
+      target: operator
+      when: previousFailed
+  oddViolation:
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:
+    - do: replan
+      target: affected
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

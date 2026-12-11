@@ -8,7 +8,7 @@ import { Graph } from './graph.jsx';
 import { pathKey } from './schema.js';
 import { newDocText } from './newfiles.js';
 
-const ACTIONS = ['navigate', 'followRoute', 'dwell', 'openDoor', 'closeDoor', 'load', 'unload', 'handover', 'waitFor', 'charge'];
+const ACTIONS = ['navigate', 'followRoute', 'dwell', 'openDoor', 'closeDoor', 'load', 'unload', 'handover', 'waitFor', 'charge', 'board', 'alight'];
 const RUNTIME_VARS = ['${route.odd}', '${route.stops[0]}', '${stop.dwellSec}', '${trip.index}', '${trip.departureTime}', '${vehicle.index}'];
 const DIR_LABEL = { templates: '임무 템플릿', examples: '임무 명세(주문)', routes: '노선', 'relay-hubs': '중계거점', lockers: '무인보관함', '': '불러온 파일' };
 

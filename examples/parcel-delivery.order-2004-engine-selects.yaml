@@ -1,0 +1,24 @@
+# 임무 명세 예시: 템플릿을 엔진에 맡기는 주문 (좌표는 시험용 가상값)
+# service.types의 서비스 유형에 속한 템플릿(이름마다 최신 버전) 가운데 이 params로 수행할 수 있는 것에서
+# 엔진이 거리, 기한, 가용 장치, 중계거점 상태를 보고 고른다. 여기서는 단독 배송과 연계 배송(모든 환적 방식)이 후보.
+# 어떤 후보 템플릿에만 있는 파라미터(예: 단독 배송의 base)는 다른 후보에서는 무시한다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-2004
+  requestedBy:
+    role: serviceProvider
+    id: demo-shop
+  createdAt: "2027-03-02T13:10:00+09:00"
+service:
+  types: [robot-delivery, pbv-robot-linked]
+params:
+  pickup: { mapId: demo-map, x: 120, y: 80 }
+  destination: { mapId: demo-map, x: -3700, y: -2300 }
+  parcel: { weightKg: 2, size: S }
+  deadline: "2027-03-02T15:00:00+09:00"
+  base: { mapId: demo-map, x: 100, y: 60 }     # 단독 배송일 때 복귀할 거점
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
+priority: 5
+deadline: "2027-03-02T15:00:00+09:00"

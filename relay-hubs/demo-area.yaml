@@ -3,7 +3,7 @@ apiVersion: mission.platform/v1alpha1
 kind: RelayHubSet
 metadata:
   id: demo-area
-  version: "0.2.0"
+  version: "0.3.0"
   title: 시험 구역 중계거점
   description: 실증 구역이 정해지면 실제 거점으로 교체한다.
 hubs:
@@ -38,3 +38,13 @@ hubs:
     storage: true
     capacity: 4
     maxParcelSize: L
+  - id: HUB04
+    name: 중계거점 4 (종점 정류장, 로봇 탑승장)
+    location: { mapId: demo-map, x: 2300, y: 1500 }
+    stop: S04
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [robotBoarding]
+    capacity: 1
+    operatingHours: ["07:00-21:00"]
+    maxParcelSize: M

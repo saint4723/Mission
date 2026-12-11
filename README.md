@@ -15,7 +15,15 @@
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
-## 대상 임무 (작성 순서)
+## 서비스 유형과 템플릿
+템플릿의 `metadata.serviceType`은 서비스 유형 3가지 중 하나입니다.
+
+| serviceType | 서비스 유형 | 템플릿 |
+|---|---|---|
+| `pbv-route` | 1. PBV 단독 노선형 | `pbv-fixed-route` |
+| `robot-delivery` | 2. 실외배송로봇 단독 | `robot-parcel-delivery` |
+| `pbv-robot-linked` | 3. PBV와 실외배송로봇 연계 | `relay-staff-delivery`, `relay-locker-delivery`, `relay-robot-boarding-delivery`, `lastmile-transfer-delivery` |
+
 1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
    - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
@@ -24,14 +32,18 @@
    - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
    - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
    - 예시 주문: `examples/robot-parcel-delivery.order-1024.yaml`
-3. 라스트마일 환적 배송: `templates/lastmile-transfer-delivery.yaml` (초안 v0.3.0, 1차년도 관문 임무, 환적 방식 `direct`)
-   - PBV: 허브 적재 → 중계거점 운반 → 로봇에 넘김 → 차고지 복귀
-   - 로봇: 중계거점 이동 → PBV에서 받음 → 수령지 배송 → 수령인 인증 후 전달 → 거점 복귀
-   - 환적은 PBV 태스크(transfer-out)와 로봇 태스크(transfer-in)를 `sync`로 묶음 (태스크 하나 = 에이전트 하나)
-   - 중계거점은 주문에서 id로 지정, 비우면 수령지에서 가장 가까운 사용 가능 거점 자동 선택 (`relay-hubs/demo-area.yaml`). 지정한 거점은 직접 환적(`direct`)을 지원해야 함
-   - 상대가 5분 안에 안 오면 재계획 후 운영자 이관, 수령인이 안 나오면 로봇 거점에 보관
-   - 고장: 싣기 전이면 다른 차량에 재할당, 실은 뒤면 운영자 현장 회수
-   - 예시 주문: `examples/lastmile-transfer-delivery.order-1024.yaml`
+3. PBV와 실외배송로봇 연계 배송: 환적 방식마다 템플릿 하나
+   - `relay-staff-delivery` (v0.1.0, `staffManual`): 배송로봇1 → 출발지 거점 현장요원 → PBV 간선 → 도착지 거점 현장요원 → 배송로봇2.
+     거점에서 현장요원이 받아 두므로 에이전트끼리 `sync` 없이 `after`로만 잇고, 상대가 늦으면 현장요원이 보관
+   - `relay-locker-delivery` (v0.1.0, `lockerVia`): 배송로봇1이 출발지 거점의 무인보관함(`originLocker`)에 넣고 현장요원이 꺼내 PBV에 적재. 도착지는 현장요원 수작업
+   - `relay-robot-boarding-delivery` (v0.1.0, `robotBoarding`): 배송로봇 한 대가 화물을 실은 채 PBV에 탑승(`board`)하고 도착지 거점에서 하차(`alight`). 탑승·하차는 PBV 태스크와 `sync`.
+     간선은 이 임무에 배차된 PBV를 가정하고, 고정노선 운행편에 태우는 경우는 다음 단계에서 다룸
+   - `lastmile-transfer-delivery` (v0.4.0, `direct`, 1차년도 관문 임무): PBV가 물류 허브(`pickup`)에서 싣고 중계거점에서 배송로봇에 직접 넘김(`transfer-out`과 `transfer-in`을 `sync`)
+   - 공통 입력 이름: `pickup`, `destination`, `parcel`, `deadline`, `oddZone`, `minBatteryPct`(배송로봇), `pbvMinBatteryPct`, `handoverMethod`. 단독 배송과 이름을 맞춰 한 주문으로 모두 후보가 될 수 있음
+   - 중계거점은 `originHub`·`destHub`(직접 환적은 `relayHub`)로 지정, 비우면 엔진이 가까운 사용 가능 거점을 고름. PBV 도로 구역(`roadZone`)은 비우면 거점의 값
+   - 복귀는 임무 안 태스크로 두고 목적지는 `${agent.home}`(그 에이전트의 소속 거점·차고지)
+   - 고장: 싣기 전이면 재할당, 실은 뒤면 운영자 현장 회수 (추천안)
+   - 예시 주문: `examples/relay-*.order-200*.yaml`, `examples/lastmile-transfer-delivery.order-1024.yaml`
 
 ## 중계 운행과 환적 방식
 중계 운행은 배송로봇 → 중계거점 → PBV 간선 → 중계거점 → 배송로봇처럼 거점에서 물품을 넘겨 여러 이동체가 이어 나르는 운행입니다.
@@ -45,8 +57,25 @@
 | `direct` | 직접 환적: PBV와 배송로봇이 사람 없이 주고받음 | — |
 
 - 중계거점마다 쓸 수 있는 방식을 `methods`에 적습니다. 무인보관함은 `lockers/`에 따로 두고 거점의 `lockers`로 연결합니다.
-- 중계 템플릿은 `metadata.transferMethod`에 자기 환적 방식을 적고, 중계거점을 고르는 `relayHubRef` 입력을 둡니다. 주문이 고른 거점이 그 방식을 지원하지 않으면 검증에서 걸립니다.
-- 단독/중계와 환적 방식은 기본적으로 실행 엔진이 고르고, 주문이 템플릿이나 환적 방식을 지정하면 그것을 따릅니다(주문 쪽 문법은 다음 단계에서 정함).
+- 중계 템플릿은 `metadata.transferMethod`에 자기 환적 방식을 적고, 중계거점을 고르는 `relayHubRef` 입력을 둡니다. 거점마다 방식이 다르면 입력에 `transferMethod`를 따로 적습니다(무인보관함 경유의 도착지 거점은 `staffManual`).
+  주문이 고른 거점이 그 방식을 지원하지 않거나, 고른 무인보관함이 그 거점에 연결되어 있지 않으면 검증에서 걸립니다.
+
+## 주문에서 템플릿 정하기
+주문(MissionSpec)은 다음 둘 중 하나를 씁니다.
+
+```yaml
+# 1) 템플릿 직접 지정: 엔진은 이 템플릿대로만 수행
+template: { name: relay-staff-delivery, version: "0.1.0" }
+
+# 2) 엔진이 고름: 서비스 유형(과 환적 방식)만 지정
+service:
+  types: [robot-delivery, pbv-robot-linked]   # 단독 배송과 연계 배송 중에서
+  transferMethods: [staffManual, lockerVia]   # 연계면 이 방식만 (생략하면 전부)
+```
+
+- `service`를 쓰면 `types`에 속한 템플릿(이름마다 최신 버전) 가운데 `params`로 수행할 수 있는 것이 후보가 되고, 엔진이 거리, 기한, 가용 장치, 거점 상태를 보고 고릅니다.
+- 검증은 후보가 하나 이상 있는지, 각 파라미터가 어느 후보 템플릿에든 있는지, 하나 이상의 후보가 그 `params`로 통과하는지 봅니다. 일부 후보에만 있는 파라미터(예: 단독 배송의 `base`)는 다른 후보에서 무시됩니다.
+- 예시: `examples/parcel-delivery.order-2004-engine-selects.yaml`, `examples/parcel-delivery.order-2005-methods.yaml`
 
 ## 작성 규칙
 - 태스크에는 장치 id를 쓰지 않습니다. 요구 능력(`requires`)과 제약(`constraints`)만 씁니다.
@@ -55,7 +84,7 @@
   규칙이 없는 이벤트가 오면 엔진은 임무를 보류하고 운영자에게 이관합니다.
   (보고서 예시의 `on:`은 YAML 1.1에서 `true`로 읽히는 문제가 있어 `exceptions`로 바꿨습니다.)
 - `version`은 `"0.1.0"`처럼 따옴표로 감싼 문자열입니다.
-- 값 참조는 `${inputs.route}`처럼 씁니다. 실행 시점 변수: `${route.*}`(노선 파일), `${stop.*}`(정류장), `${trip.index}`, `${trip.departureTime}`, `${vehicle.index}`.
+- 값 참조는 `${inputs.route}`처럼 씁니다. 실행 시점 변수: `${route.*}`(노선 파일), `${stop.*}`(정류장), `${trip.index}`, `${trip.departureTime}`, `${vehicle.index}`, `${agent.home}`(에이전트 소속 거점·차고지), `${relayHubs.*}`·`${lockers.*}`(엔진의 거점·보관함 선택).
 - `replicas`는 태스크 흐름 전체를 N개(예: 차량 수) 병렬 복제하고, 태스크의 `repeat`는 회차를 반복하며 복제본에 순서대로 나눠 배정합니다(k번째 회차 → k mod N).
 - 예외 규칙 단계는 위에서부터 실행하고, `when: previousFailed` 단계는 바로 앞 단계가 실패했을 때만 실행합니다.
 
@@ -72,7 +101,7 @@ python tools/validate.py --expect-fail tests/invalid   # 잘못된 예시가 모
 PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 
 ## 저작 도구
-`tools/editor/mission-editor.html`을 Chrome이나 Edge에서 열면 템플릿, 주문, 노선, 환적 지점 파일을 폼과 태스크 흐름 그래프로 편집하고 바로 검증할 수 있습니다.
+`tools/editor/mission-editor.html`을 Chrome이나 Edge에서 열면 템플릿, 주문, 노선, 중계거점, 무인보관함 파일을 폼과 태스크 흐름 그래프로 편집하고 바로 검증할 수 있습니다.
 저장소 폴더를 열면 파일을 그 자리에 저장합니다. 자세한 사용법은 [tools/editor/README.md](tools/editor/README.md)에 있습니다.
 
 VS Code에서는 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치하면 `.vscode/settings.json`의 스키마 연결로 자동완성과 오류 표시가 됩니다.

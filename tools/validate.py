@@ -6,7 +6,9 @@
    - 템플릿: 태스크 id 중복, after/sync/sameAgentAs 참조, 선후 순환, ${inputs.*} 참조, 예외 규칙 target
    - 명세: 템플릿(이름+버전) 존재, 필수 파라미터 누락, 정의되지 않은 파라미터,
            파라미터 타입과 범위, routeRef·relayHubRef·lockerRef가 실제로 있는지, 반복 횟수 >= 복제 수,
-           중계 템플릿의 환적 방식(metadata.transferMethod)을 고른 중계거점이 지원하는지
+           중계 템플릿의 환적 방식(입력의 transferMethod, 없으면 metadata.transferMethod)을 고른 중계거점이 지원하는지,
+           무인보관함 경유일 때 고른 보관함이 그 중계거점에 연결되어 있는지,
+           service로 엔진에 맡긴 주문은 후보 템플릿이 있고 그 가운데 하나 이상이 params로 수행 가능한지
    - 노선: 정류장 id 중복
    - 중계거점: id 중복, 연결된 무인보관함(lockers/)과 정류장(routes/)이 있는지
    - 무인보관함: id 중복
@@ -142,6 +144,9 @@ def check_template(doc):
     if (doc.get("metadata") or {}).get("transferMethod"):
         if not any((v or {}).get("type") == "relayHubRef" for v in (doc.get("inputs") or {}).values()):
             errs.append("metadata.transferMethod가 있는 중계 템플릿에 relayHubRef 입력이 없음")
+    for name, spec in (doc.get("inputs") or {}).items():
+        if (spec or {}).get("transferMethod") and spec.get("type") != "relayHubRef":
+            errs.append(f"inputs.{name}.transferMethod: relayHubRef 입력에만 쓸 수 있음")
     # 예외 규칙 target
     for ev, steps in (doc.get("exceptions") or {}).items():
         for st in steps:
@@ -207,15 +212,68 @@ def _input_ref(expr):
 
 
 def check_spec(doc, templates, routes=None, location_validator=None):
-    routes = routes or {}
+    if "service" in doc:
+        return check_service_spec(doc, templates, routes, location_validator)
     t = doc.get("template", {})
     key = (t.get("name"), str(t.get("version")))
     tpl = templates.get(key)
     if tpl is None:
         return [f"템플릿을 찾을 수 없음: {key[0]}@{key[1]} (templates/ 확인)"]
+    return check_params(tpl, doc.get("params") or {}, routes or {}, location_validator)
+
+
+def latest_templates(templates):
+    """이름마다 가장 높은 버전의 템플릿."""
+    best = {}
+    for (name, ver), tpl in templates.items():
+        try:
+            v = tuple(int(x) for x in ver.split("."))
+        except ValueError:
+            continue
+        if name not in best or v > best[name][0]:
+            best[name] = (v, tpl)
+    return {name: tpl for name, (_, tpl) in sorted(best.items())}
+
+
+def service_candidates(service, templates):
+    types = service.get("types") or []
+    methods = service.get("transferMethods")
+    out = {}
+    for name, tpl in latest_templates(templates).items():
+        m = tpl.get("metadata") or {}
+        if m.get("serviceType") not in types:
+            continue
+        if methods and m.get("serviceType") == "pbv-robot-linked" and m.get("transferMethod") not in methods:
+            continue
+        out[name] = tpl
+    return out
+
+
+def check_service_spec(doc, templates, routes=None, location_validator=None):
+    service = doc["service"]
+    params = doc.get("params") or {}
+    if service.get("transferMethods") and "pbv-robot-linked" not in service.get("types", []):
+        return ["service.transferMethods는 types에 pbv-robot-linked가 있을 때만 쓸 수 있음"]
+    cands = service_candidates(service, templates)
+    if not cands:
+        return [f"service 조건에 맞는 템플릿이 없음 (types={service.get('types')}, transferMethods={service.get('transferMethods')})"]
+    known = {k for tpl in cands.values() for k in (tpl.get("inputs") or {})}
+    errs = [f"어느 후보 템플릿에도 없는 파라미터: {k}" for k in params if k not in known]
+    results = {}
+    for name, tpl in cands.items():
+        inputs = tpl.get("inputs") or {}
+        sub = {k: v for k, v in params.items() if k in inputs}   # 다른 후보의 입력은 이 템플릿에서 무시
+        results[name] = check_params(tpl, sub, routes or {}, location_validator)
+    if not any(not e for e in results.values()):
+        errs.append("이 params로 수행할 수 있는 후보 템플릿이 없음")
+        for name, e in results.items():
+            errs.extend(f"  {name}: {x}" for x in e)
+    return errs
+
+
+def check_params(tpl, params, routes, location_validator):
     errs = []
     inputs = tpl.get("inputs") or {}
-    params = doc.get("params") or {}
     for name, spec in inputs.items():
         if spec.get("required", True) and "default" not in spec and name not in params:
             errs.append(f"필수 파라미터 누락: {name}")
@@ -238,13 +296,27 @@ def check_spec(doc, templates, routes=None, location_validator=None):
                 errs.append(f"{name}: {v} < 최솟값 {spec['minimum']}")
             if "maximum" in spec and v > spec["maximum"]:
                 errs.append(f"{name}: {v} > 최댓값 {spec['maximum']}")
-    # 중계 템플릿의 환적 방식을 고른 중계거점이 지원하는지
-    method = (tpl.get("metadata") or {}).get("transferMethod")
-    if method:
-        for name, spec in inputs.items():
-            hub = RELAY_HUBS.get(params.get(name)) if spec.get("type") == "relayHubRef" else None
-            if hub is not None and method not in hub.get("methods", []):
-                errs.append(f"{name}: 중계거점 {params[name]}은 이 템플릿의 환적 방식 {method}를 지원하지 않음 (지원: {hub.get('methods')})")
+    if errs:
+        return errs
+    # 중계 템플릿의 환적 방식을 고른 중계거점이 지원하는지 (입력의 transferMethod가 있으면 그것)
+    tmethod = (tpl.get("metadata") or {}).get("transferMethod")
+    locker_hubs = []
+    for name, spec in inputs.items():
+        if spec.get("type") != "relayHubRef":
+            continue
+        method = spec.get("transferMethod") or tmethod
+        hub = RELAY_HUBS.get(params.get(name))
+        if hub is None or not method:
+            continue
+        if method not in hub.get("methods", []):
+            errs.append(f"{name}: 중계거점 {params[name]}은 환적 방식 {method}를 지원하지 않음 (지원: {hub.get('methods')})")
+        if method == "lockerVia":
+            locker_hubs.append(params[name])
+    # 무인보관함 경유: 고른 보관함이 그 중계거점에 연결되어 있는지
+    for name, spec in inputs.items():
+        if spec.get("type") == "lockerRef" and name in params and locker_hubs:
+            if not any(params[name] in (RELAY_HUBS[h].get("lockers") or []) for h in locker_hubs):
+                errs.append(f"{name}: 무인보관함 {params[name]}은 중계거점 {', '.join(locker_hubs)}에 연결되어 있지 않음")
     # 반복 횟수(repeat.count)가 복제 수(replicas.count)보다 작으면 놀게 되는 차량이 생김
     rep = _input_ref((tpl.get("replicas") or {}).get("count"))
     for t in tpl.get("tasks", []):

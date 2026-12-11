@@ -11,7 +11,7 @@ metadata:
   name: new-template
   version: "0.1.0"
   title: 새 임무 템플릿
-  serviceType: parcel-delivery
+  serviceType: robot-delivery
 
 inputs:
   destination:

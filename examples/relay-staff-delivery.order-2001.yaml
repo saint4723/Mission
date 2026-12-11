@@ -1,0 +1,23 @@
+# 임무 명세 예시: 연계 배송, 현장요원 수작업 환적을 주문에서 직접 지정 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-2001
+  requestedBy:
+    role: serviceProvider
+    id: demo-shop
+  createdAt: "2027-03-02T10:00:00+09:00"
+template:                         # 템플릿을 지정하면 엔진은 이 방식으로만 수행한다
+  name: relay-staff-delivery
+  version: "0.1.0"
+params:
+  pickup: { mapId: demo-map, x: 420, y: 260 }
+  destination: { mapId: demo-map, x: -3700, y: -2300 }
+  parcel: { weightKg: 3, size: M }
+  deadline: "2027-03-02T12:00:00+09:00"
+  originHub: HUB01                # 현장요원 수작업(staffManual)을 지원하는 거점
+  destHub: HUB03
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
+priority: 5
+deadline: "2027-03-02T12:00:00+09:00"

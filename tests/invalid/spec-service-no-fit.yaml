@@ -1,0 +1,13 @@
+# 로봇 탑승만 허용했는데 고정한 거점 HUB01은 로봇 탑승을 지원하지 않음
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata: { id: BAD-SV3, requestedBy: { role: operator } }
+service: { types: [pbv-robot-linked], transferMethods: [robotBoarding] }
+params:
+  pickup: { mapId: demo-map, x: 120, y: 80 }
+  destination: { mapId: demo-map, x: 640, y: 410 }
+  parcel: { weightKg: 2, size: S }
+  deadline: "2027-03-02T14:00:00+09:00"
+  originHub: HUB01
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
