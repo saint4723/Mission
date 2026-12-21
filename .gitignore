@@ -1,3 +1,10 @@
 __pycache__/
 node_modules/
 tools/editor/dist/
+scenario-editor/.gradle/
+scenario-editor/**/build/
+scenario-editor/.idea/
+scenario-editor/**/out/
+scenario-editor/web/node_modules/
+scenario-editor/web/dist/
+scenario-editor/**/.gradle/

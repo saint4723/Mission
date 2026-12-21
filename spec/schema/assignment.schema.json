@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/assignment.schema.json",
+  "title": "할당 (Assignment)",
+  "description": "등록된 차량·로봇을 기간·요일·시간대별로 서비스(PBV 노선, DRT, 배송로봇 배송)에 배치한다. 그 안에서 실제로 어느 차량을 보낼지는 플랫폼이 실시간으로 정한다.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "validFrom",
+    "validTo",
+    "entries"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "Assignment"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "validFrom": {
+      "type": "string",
+      "format": "date"
+    },
+    "validTo": {
+      "type": "string",
+      "format": "date"
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "service",
+          "agents"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "type": "object",
+            "required": [
+              "kind",
+              "ref"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pbvRoute",
+                  "drt",
+                  "robotDelivery"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "description": "pbvRoute=노선 id(routes/), drt·robotDelivery=서비스 설정 id(services/)"
+              }
+            }
+          },
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "차량·로봇 id (fleet/)"
+          },
+          "days": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "description": "요일"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          }
+        },
+        "dependentRequired": {
+          "from": [
+            "to"
+          ],
+          "to": [
+            "from"
+          ]
+        }
+      }
+    }
+  }
+}

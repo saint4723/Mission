@@ -1,0 +1,91 @@
+package io.github.saint4723.mission.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** 저장소 사본을 열어 REST API를 실제 HTTP로 부른다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ApiControllerTest {
+    static Path repo;
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) throws IOException {
+        repo = Files.createTempDirectory("mission-repo");
+        Path src = Path.of(System.getProperty("mission.repo"));
+        for (String d : new String[] {"spec/schema", "routes", "templates", "fleet", "services", "assignments", "examples"}) {
+            Path from = src.resolve(d);
+            if (!Files.isDirectory(from)) continue;
+            Files.createDirectories(repo.resolve(d));
+            try (Stream<Path> s = Files.list(from)) {
+                for (Path p : s.toList()) Files.copy(p, repo.resolve(d).resolve(p.getFileName()));
+            }
+        }
+        r.add("editor.repo", repo::toString);
+        r.add("editor.open-browser", () -> "false");
+        r.add("server.port", () -> "0");
+    }
+
+    @AfterAll
+    static void clean() throws IOException {
+        try (Stream<Path> s = Files.walk(repo)) {
+            s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    @Value("${local.server.port}")
+    int port;
+
+    final HttpClient http = HttpClient.newHttpClient();
+
+    HttpResponse<String> send(String method, String path, String body) throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Content-Type", "application/json");
+        b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void capabilitiesAndFiles() throws Exception {
+        var c = send("GET", "/api/capabilities", null);
+        assertEquals(200, c.statusCode());
+        assertTrue(c.body().contains("\"server\":\"mission-service-editor\""));
+        var f = send("GET", "/api/files", null);
+        assertTrue(f.body().contains("fleet/sejong-fleet.yaml"), f.body());
+        var s = send("GET", "/api/schemas", null);
+        assertTrue(s.body().contains("\"fleet.schema.json\":{"));
+    }
+
+    @Test
+    void savesOnlyInsideAllowedFolders() throws Exception {
+        var ok = send("PUT", "/api/files", "{\"path\":\"services/new-svc.yaml\",\"text\":\"# 시험\\n\"}");
+        assertEquals(200, ok.statusCode(), ok.body());
+        assertEquals("# 시험\n", Files.readString(repo.resolve("services/new-svc.yaml")));
+        for (String bad : new String[] {"../evil.yaml", "templates/x.yaml", "services/../../x.yaml", "spec/schema/a.json"}) {
+            var r = send("PUT", "/api/files", "{\"path\":\"" + bad + "\",\"text\":\"x\"}");
+            assertEquals(400, r.statusCode(), bad);
+        }
+    }
+
+    @Test
+    void generateNeedsDescription() throws Exception {
+        var r = send("POST", "/api/generate", "{\"description\":\"\"}");
+        assertEquals(400, r.statusCode());
+        assertTrue(r.body().contains("서술이 비어"));
+    }
+}

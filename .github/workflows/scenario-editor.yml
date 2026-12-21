@@ -1,0 +1,34 @@
+name: scenario-editor
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
+  pull_request:
+    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tools/requirements.txt
+      # 웹 화면: 브라우저 검증기가 validate.py와 같은 판정을 내는지
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: scenario-editor/web/package-lock.json
+      - run: npm ci && npm test
+        working-directory: scenario-editor/web
+      # Java: 공통 모듈, 서술 생성, 로컬 서버(웹 화면 빌드 포함)
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test :server:bootJar
+        working-directory: scenario-editor

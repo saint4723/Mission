@@ -59,4 +59,11 @@ PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 `tools/editor/mission-editor.html`을 Chrome이나 Edge에서 열면 템플릿, 주문, 노선, 환적 지점 파일을 폼과 태스크 흐름 그래프로 편집하고 바로 검증할 수 있습니다.
 저장소 폴더를 열면 파일을 그 자리에 저장합니다. 자세한 사용법은 [tools/editor/README.md](tools/editor/README.md)에 있습니다.
 
+## 서비스 에디터 (PBV·DRT·배송로봇)
+`scenario-editor/`는 PBV 노선형 서비스를 지도에서 설계하고, DRT·배송로봇 같은 요청형 서비스를 설정하고, 차량·로봇을 등록해 서비스에 할당하는 웹 에디터입니다.
+- 바로 열기: https://saint4723.github.io/Mission/service-editor/ (서버 없이 브라우저에서 동작, 저장은 내려받기 또는 Chrome·Edge의 폴더 열기)
+- 로컬 실행: IntelliJ에서 `scenario-editor` 폴더를 열어 `server > Tasks > application > bootRun` (저장소 폴더에 바로 저장, 서술로 PBV 노선 만들기)
+
+자세한 사용법은 [scenario-editor/README.md](scenario-editor/README.md)에 있습니다. 차량 등록(`fleet/`), 서비스 설정(`services/`), 할당(`assignments/`) 파일 형식도 거기에 정리했습니다.
+
 VS Code에서는 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치하면 `.vscode/settings.json`의 스키마 연결로 자동완성과 오류 표시가 됩니다.

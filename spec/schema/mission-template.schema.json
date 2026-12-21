@@ -47,9 +47,10 @@
           "enum": [
             "passenger-transit",
             "parcel-delivery",
-            "transfer-delivery"
+            "transfer-delivery",
+            "demand-responsive"
           ],
-          "description": "정기 노선 승객 운송, 단독 배송, 환적 배송"
+          "description": "정기 노선 승객 운송, 단독 배송, 환적 배송, 수요응답형 승객 운송(DRT)"
         }
       }
     },

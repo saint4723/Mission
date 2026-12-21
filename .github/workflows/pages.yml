@@ -1,4 +1,5 @@
-# 저작 도구를 GitHub Pages에 올린다 (main에 push할 때마다 새로 빌드)
+# 저작 도구와 서비스 에디터를 GitHub Pages에 올린다 (main에 push할 때마다 새로 빌드)
+# 저작 도구: https://saint4723.github.io/Mission/  서비스 에디터: https://saint4723.github.io/Mission/service-editor/
 name: deploy-editor-pages
 on:
   push:
@@ -23,9 +24,14 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: tools/editor/package-lock.json
+          cache-dependency-path: |
+            tools/editor/package-lock.json
+            scenario-editor/web/package-lock.json
       - run: npm ci && npm run build
         working-directory: tools/editor
+      # 서비스 에디터(서버 없이 브라우저에서 동작)를 하위 경로에 넣는다
+      - run: npm ci && npm run build && cp -r dist ../../tools/editor/dist/service-editor
+        working-directory: scenario-editor/web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

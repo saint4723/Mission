@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/service-config.schema.json",
+  "title": "서비스 설정 (ServiceConfig)",
+  "description": "요청형 서비스(DRT, 배송로봇 배송) 하나의 운영 조건. 승객 요청·배송 주문이 들어오면 플랫폼이 이 조건 안에서 임무를 만들고 할당된 차량 중에서 배차한다.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "serviceType",
+    "hours",
+    "area"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "ServiceConfig"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "serviceType": {
+      "enum": [
+        "drt",
+        "robot-delivery"
+      ],
+      "description": "drt=수요응답형 승객 운송, robot-delivery=실외 배송로봇 배송"
+    },
+    "hours": {
+      "type": "array",
+      "minItems": 1,
+      "description": "운영 시간 (요일별)",
+      "items": {
+        "type": "object",
+        "required": [
+          "days",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "description": "요일"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          }
+        }
+      }
+    },
+    "area": {
+      "type": "array",
+      "minItems": 3,
+      "description": "운행 구역 다각형 꼭짓점 (순서대로)",
+      "items": {
+        "$ref": "common.schema.json#/$defs/location"
+      }
+    },
+    "odd": {
+      "type": "string",
+      "description": "서비스가 속한 ODD 구역 id"
+    },
+    "drt": {
+      "type": "object",
+      "required": [
+        "pickupMode",
+        "maxWaitMin",
+        "maxDetourMin"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pickupMode": {
+          "enum": [
+            "virtualStops",
+            "doorToDoor"
+          ],
+          "description": "virtualStops=가상 정류장에서만 승하차, doorToDoor=구역 안 어디서나"
+        },
+        "virtualStops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "location"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "location": {
+                "$ref": "common.schema.json#/$defs/location"
+              }
+            }
+          }
+        },
+        "maxWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "요청 후 탑승까지 최대 대기(분)"
+        },
+        "maxDetourMin": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "직행 대비 최대 우회 시간(분)"
+        },
+        "advanceBookingMin": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "사전 예약 가능 범위(분). 0이면 즉시 호출만"
+        },
+        "maxPartySize": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "요청 1건의 최대 인원"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "요청마다 임무를 만들 템플릿 (기본 drt-trip)"
+        }
+      }
+    },
+    "robotDelivery": {
+      "type": "object",
+      "required": [
+        "hubs",
+        "maxWeightKg",
+        "sizes",
+        "handoverMethods"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hubs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "픽업·복귀 거점 (fleet의 sites id)"
+        },
+        "maxWeightKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sizes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        },
+        "temperatures": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ambient",
+              "chilled",
+              "frozen"
+            ]
+          }
+        },
+        "handoverMethods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "pin",
+              "qr"
+            ]
+          },
+          "description": "허용 수령인 인증 방식"
+        },
+        "handoverWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "수령인 대기 시간(분)"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "주문마다 임무를 만들 템플릿 (기본 robot-parcel-delivery)"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "drt"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "drt"
+        ],
+        "not": {
+          "required": [
+            "robotDelivery"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "robot-delivery"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "robotDelivery"
+        ],
+        "not": {
+          "required": [
+            "drt"
+          ]
+        }
+      }
+    }
+  ]
+}

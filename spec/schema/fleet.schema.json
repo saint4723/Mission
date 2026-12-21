@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/fleet.schema.json",
+  "title": "차량·로봇 등록 (Fleet)",
+  "description": "운영 단위별 차량(PBV)과 배송로봇의 고정 정보와 차고지·거점. 위치·배터리·상태 같은 실시간 값은 플랫폼이 받는다. 능력(capabilities)은 템플릿 requires와 같은 어휘를 쓴다.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "agents"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "Fleet"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "sites": {
+      "type": "array",
+      "description": "차고지·로봇 거점. 차량의 home, 서비스 설정의 hubs가 id로 가리킨다.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "depot",
+              "robotBase"
+            ],
+            "description": "depot=PBV 차고지, robotBase=배송로봇 거점"
+          },
+          "location": {
+            "$ref": "common.schema.json#/$defs/location"
+          }
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/agent"
+      }
+    }
+  },
+  "$defs": {
+    "agent": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "name",
+        "capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "type": {
+          "enum": [
+            "pbv",
+            "robot"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/capability"
+          }
+        },
+        "passengerCapacity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "승객 정원 (PBV)"
+        },
+        "cargo": {
+          "type": "object",
+          "required": [
+            "maxWeightKg",
+            "sizes"
+          ],
+          "additionalProperties": false,
+          "description": "적재 능력 (배송로봇, 화물 PBV)",
+          "properties": {
+            "maxWeightKg": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sizes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "S",
+                  "M",
+                  "L"
+                ]
+              }
+            },
+            "temperatures": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "ambient",
+                  "chilled",
+                  "frozen"
+                ]
+              }
+            }
+          }
+        },
+        "home": {
+          "type": "string",
+          "description": "소속 차고지·거점 (sites의 id)"
+        },
+        "odd": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "운행할 수 있는 ODD 구역 id"
+        },
+        "vda5050": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "manufacturer",
+            "serialNumber"
+          ],
+          "properties": {
+            "manufacturer": {
+              "type": "string"
+            },
+            "serialNumber": {
+              "type": "string"
+            }
+          },
+          "description": "VDA 5050 식별자 (선택)"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "pbv"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "passengerCapacity"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "robot"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "cargo"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
