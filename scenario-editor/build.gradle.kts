@@ -1,7 +1,7 @@
-// PBV·배송로봇 시나리오 에디터 (JavaFX, JDK 25)
+// PBV·DRT·배송로봇 서비스 에디터 (JDK 25)
 // mission-core: 임무 정의 파일 읽기·쓰기·검증 (플랫폼에서도 재사용)
-// scenario-ai : 서술 → 시나리오 초안 생성 (Claude API)
-// app         : JavaFX 데스크톱 앱
+// scenario-ai : 서술 → PBV 노선형 초안 생성 (Claude API)
+// server      : Spring Boot 로컬 서버. 웹 화면(web/)을 띄우고 저장소 폴더 저장과 서술 생성을 맡는다
 
 subprojects {
     apply(plugin = "java")

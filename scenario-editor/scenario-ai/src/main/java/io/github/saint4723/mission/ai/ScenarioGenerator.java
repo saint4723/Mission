@@ -74,9 +74,9 @@ public final class ScenarioGenerator implements AutoCloseable {
                     .findFirst()
                     .orElseThrow(() -> new GenerationException("응답에 시나리오가 없습니다.", null));
         } catch (NoCredentialsException | CredentialResolutionException e) {
-            throw new GenerationException("Claude API 인증 정보가 없습니다. 설정에 API 키를 넣거나, 터미널에서 `ant auth login`으로 로그인하거나, ANTHROPIC_API_KEY 환경 변수를 설정해 주세요.", e);
+            throw new GenerationException("Claude API 인증 정보가 없습니다. 터미널에서 `ant auth login`으로 로그인하거나, ANTHROPIC_API_KEY 환경 변수를 설정한 뒤 서버를 다시 실행해 주세요.", e);
         } catch (UnauthorizedException | PermissionDeniedException e) {
-            throw new GenerationException("Claude API 인증에 실패했습니다. 설정의 API 키나 `ant auth login` 로그인을 확인해 주세요.", e);
+            throw new GenerationException("Claude API 인증에 실패했습니다. ANTHROPIC_API_KEY 환경 변수(또는 editor.anthropic-api-key 설정)나 `ant auth login` 로그인을 확인해 주세요.", e);
         } catch (RateLimitException | OverloadedException e) {
             throw new GenerationException("요청이 몰려 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", e);
         } catch (AnthropicServiceException e) {
