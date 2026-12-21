@@ -1,0 +1,17 @@
+# 실패해야 함: 배송로봇 서비스인데 DRT 설정 블록이 있음
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-mixed-service
+  title: 실패 시험
+serviceType: robot-delivery
+hours:
+  - days: [mon]
+    from: "10:00"
+    to: "18:00"
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+drt:
+  pickupMode: doorToDoor

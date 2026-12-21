@@ -1,0 +1,31 @@
+# 서비스 설정 예시: 수요응답형(DRT) 승객 운송 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: drt-sejong-north
+  title: 세종 북부 DRT
+serviceType: drt
+hours:
+  - days: [mon, tue, wed, thu, fri]
+    from: "07:00"
+    to: "22:00"
+  - days: [sat, sun]
+    from: "09:00"
+    to: "20:00"
+area:
+  - { mapId: demo-map, x: -600, y: -500 }
+  - { mapId: demo-map, x: 2600, y: -500 }
+  - { mapId: demo-map, x: 2600, y: 1900 }
+  - { mapId: demo-map, x: -600, y: 1900 }
+odd: road-zone
+drt:
+  pickupMode: virtualStops
+  virtualStops:
+    - { id: V01, name: 세종시청 앞, location: { mapId: demo-map, x: 0, y: 0 } }
+    - { id: V02, name: 중앙공원 입구, location: { mapId: demo-map, x: 900, y: 600 } }
+    - { id: V03, name: 정부청사 북문, location: { mapId: demo-map, x: 2100, y: 1400 } }
+  maxWaitMin: 15
+  maxDetourMin: 10
+  advanceBookingMin: 1440
+  maxPartySize: 4
+  template: drt-trip

@@ -8,6 +8,9 @@ public enum DocKind {
     PBV_SPEC("PBV 운행", "examples"),
     ROBOT_SPEC("배송로봇 배송", "examples"),
     TEMPLATE("임무 템플릿", "templates"),
+    FLEET("차량 등록", "fleet"),
+    SERVICE("서비스 설정", "services"),
+    ASSIGNMENT("할당", "assignments"),
     OTHER("기타", "");
 
     public static final String PBV_TEMPLATE = "pbv-fixed-route";
@@ -25,6 +28,9 @@ public enum DocKind {
         Object kind = doc.get("kind");
         if ("Route".equals(kind)) return ROUTE;
         if ("MissionTemplate".equals(kind)) return TEMPLATE;
+        if ("Fleet".equals(kind)) return FLEET;
+        if ("ServiceConfig".equals(kind)) return SERVICE;
+        if ("Assignment".equals(kind)) return ASSIGNMENT;
         if ("MissionSpec".equals(kind)) {
             Object t = doc.get("template") instanceof Map<?, ?> m ? m.get("name") : null;
             if (PBV_TEMPLATE.equals(t)) return PBV_SPEC;

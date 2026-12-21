@@ -23,6 +23,8 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
+import service_rules
+
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIR = ROOT / "spec" / "schema"
 KIND_TO_SCHEMA = {
@@ -30,9 +32,15 @@ KIND_TO_SCHEMA = {
     "MissionSpec": "mission-spec.schema.json",
     "Route": "route.schema.json",
     "TransferPointSet": "transfer-points.schema.json",
+    "Fleet": "fleet.schema.json",
+    "ServiceConfig": "service-config.schema.json",
+    "Assignment": "assignment.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
+
+
+SERVICES = {}    # 차량 등록·서비스 설정 참조 (fleet/, services/): service_rules.load_registry
 
 
 def load_schemas():
@@ -229,6 +237,12 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_template(doc)
     if doc["kind"] == "Route":
         return check_route(doc)
+    if doc["kind"] == "Fleet":
+        return service_rules.check_fleet(doc)
+    if doc["kind"] == "ServiceConfig":
+        return service_rules.check_service(doc, SERVICES, templates)
+    if doc["kind"] == "Assignment":
+        return service_rules.check_assignment(doc, SERVICES, routes or {})
     if doc["kind"] == "TransferPointSet":
         ids = [pt["id"] for pt in doc["points"]]
         dup = sorted({i for i in ids if ids.count(i) > 1})
@@ -247,6 +261,7 @@ def main():
     templates = load_templates()
     routes = load_routes()
     TRANSFER_POINTS.update(load_transfer_points())
+    SERVICES.update(service_rules.load_registry(ROOT))
 
     if args.expect_fail:
         files = sorted(Path(args.expect_fail).glob("*.y*ml"))
@@ -256,7 +271,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "transfer-points", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "transfer-points", "templates", "examples", "fleet", "services", "assignments") for f in (ROOT / d).glob("*.y*ml")])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)
