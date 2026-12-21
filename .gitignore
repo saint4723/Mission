@@ -5,3 +5,5 @@ scenario-editor/.gradle/
 scenario-editor/**/build/
 scenario-editor/.idea/
 scenario-editor/**/out/
+scenario-editor/web/node_modules/
+scenario-editor/web/dist/
