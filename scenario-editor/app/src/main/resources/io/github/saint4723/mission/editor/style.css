@@ -1,0 +1,47 @@
+.root {
+    -fx-font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "WenQuanYi Zen Hei", sans-serif;
+    -fx-font-size: 13px;
+}
+.section {
+    -fx-font-weight: bold;
+    -fx-font-size: 14px;
+    -fx-text-fill: #1e3a5f;
+    -fx-padding: 10 0 2 0;
+}
+.hint {
+    -fx-text-fill: #5b6270;
+    -fx-font-size: 12px;
+    -fx-padding: 2 6 2 6;
+}
+.map-tools {
+    -fx-padding: 6;
+    -fx-background-color: #f4f5f7;
+}
+.form > .viewport {
+    -fx-background-color: white;
+}
+.form {
+    -fx-padding: 4 12 4 12;
+    -fx-background-color: white;
+}
+.yaml {
+    -fx-font-family: "Consolas", "D2Coding", "Menlo", monospace;
+    -fx-font-size: 12px;
+}
+.status {
+    -fx-padding: 4 10 4 10;
+    -fx-background-color: #eef0f3;
+    -fx-text-fill: #333;
+}
+.accent {
+    -fx-base: #3b6fd8;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+.tab.has-issues .tab-label {
+    -fx-text-fill: #c62828;
+    -fx-font-weight: bold;
+}
+.toggle-button:selected {
+    -fx-base: #ffd54f;
+}

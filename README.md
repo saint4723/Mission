@@ -59,4 +59,8 @@ PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 `tools/editor/mission-editor.html`을 Chrome이나 Edge에서 열면 템플릿, 주문, 노선, 환적 지점 파일을 폼과 태스크 흐름 그래프로 편집하고 바로 검증할 수 있습니다.
 저장소 폴더를 열면 파일을 그 자리에 저장합니다. 자세한 사용법은 [tools/editor/README.md](tools/editor/README.md)에 있습니다.
 
+## 시나리오 에디터 (데스크톱)
+`scenario-editor/`는 PBV 정기 노선 운행과 배송로봇 배송 시나리오를 지도 위에서 만들고, 서술(자연어)로 초안을 자동으로 만드는 JavaFX 앱(JDK 25)입니다.
+IntelliJ에서 `scenario-editor` 폴더를 열어 `app > run`으로 실행합니다. 자세한 사용법은 [scenario-editor/README.md](scenario-editor/README.md)에 있습니다.
+
 VS Code에서는 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치하면 `.vscode/settings.json`의 스키마 연결로 자동완성과 오류 표시가 됩니다.
