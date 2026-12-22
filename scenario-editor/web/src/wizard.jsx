@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks';
 import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
 import { state, edit, addDoc, frameFor, mapIdOf, context } from './store.js';
-import { ServiceMap, HoursEditor, oddPolygons, DAY_OPTS } from './service.jsx';
+import { ServiceMap, HoursEditor, oddPolygons, DAY_OPTS, useDraw } from './service.jsx';
 import { OddNeedFields, oddText } from './odd.jsx';
 import { pathOf } from './pbv.jsx';
 import { MapOrigin } from './common.jsx';
@@ -96,6 +96,12 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onSho
   if (assignmentIssues(doc).length) badSteps.add(3);
   const last = info.steps.length - 1;
   const related = relatedPaths(f);
+  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
+}
+
+function WizardBody({ f, step, setStep, onClose, onOpenRoute, onShowFile, info, badSteps, last, related }) {
+  const doc = f.doc;
+  const draw = useDraw(doc);
   return (
     <div class="wizard">
       <div class="wiz-head">
@@ -115,12 +121,12 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onSho
         </ol>
       </div>
       <div class="wiz-body two-col">
-        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} /> : <ServiceMap file={f} editable={step === 0} key={`${f.path}:${step === 0}`} />}
+        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} /> : <ServiceMap file={f} editable={step === 0} draw={draw} key={`${f.path}:${step === 0}`} />}
         <div class="col-form wiz-panel">
           <h2 class="step-title">
             {step + 1}. {info.steps[step]}
           </h2>
-          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onShowFile={onShowFile} />
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onShowFile={onShowFile} draw={draw} />
           <div class="wiz-foot">
             <button disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
@@ -177,7 +183,7 @@ function RouteMap({ svc }) {
   );
 }
 
-function StepBody({ f, step, onOpenRoute, onShowFile }) {
+function StepBody({ f, step, onOpenRoute, onShowFile, draw }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const issues = f.issues;
@@ -216,7 +222,7 @@ function StepBody({ f, step, onOpenRoute, onShowFile }) {
           <Text value={doc.metadata?.title} onChange={(v) => up((d) => (d.metadata.title = v))} />
         </Field>
         {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
-        {t === 'drt' && <DrtAreaStep f={f} />}
+        {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
         {t === 'robot-delivery' && <RobotAreaStep f={f} />}
         <h3 class="sub">서비스 ODD</h3>
         <OddNeedFields odd={doc.odd} issues={issuesAt(issues, 'odd')} onChange={(v) => up((d) => setOrDelete(d, 'odd', v))} />
@@ -264,15 +270,23 @@ function PbvRouteStep({ f, onOpenRoute }) {
   );
 }
 
-function DrtAreaStep({ f }) {
+function DrtAreaStep({ f, draw }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const zones = doc.drt.noStopZones || [];
+  const drawing = draw.mode === 'nostop';
+  const startNew = () => (draw.setMode('nostop'), draw.setSelZ(null));
   return (
     <>
-      <p class="muted small">
-        왼쪽 지도에서 ‘운행 구역 그리기’로 구역을 그립니다. 승객은 이 구역 안 어디서나 호출하고 내릴 수 있습니다. 교차로, 버스 정류장처럼 세울 수 없는 곳은 ‘정차 금지 구역 그리기’로 표시하면, 플랫폼이 가장 가까운 정차 가능 지점으로 안내합니다.
-      </p>
+      <div class="btn-row">
+        <button class={draw.mode === 'area' ? 'on' : ''} onClick={() => draw.setMode(draw.mode === 'area' ? null : 'area')}>
+          {(doc.area || []).length >= 3 ? '운행 구역 고치기' : '운행 구역 그리기'}
+        </button>
+        <span class="muted small">{(doc.area || []).length >= 3 ? `꼭짓점 ${(doc.area || []).length}개` : '지도에서 꼭짓점을 3개 이상 찍으세요'}</span>
+      </div>
+      <p class="muted small">승객은 운행 구역 안 어디서나 호출하고 내릴 수 있습니다.</p>
+      <h3 class="sub">정차 금지 구역</h3>
+      <p class="muted small">교차로, 버스 정류장, 공사 구간처럼 차를 세우면 안 되는 곳입니다. 요청 지점이 이 안이면 플랫폼이 가장 가까운 정차 가능 지점으로 안내합니다.</p>
       {issuesAt(f.issues, 'drt', 'noStopZones').map((i) => (
         <div class="err">{i.msg}</div>
       ))}
@@ -280,20 +294,23 @@ function DrtAreaStep({ f }) {
         <table class="tbl">
           <thead>
             <tr>
-              <th>정차 금지 구역</th>
+              <th>이름</th>
               <th>꼭짓점</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {zones.map((z, i) => (
-              <tr>
+              <tr class={drawing && draw.selZ === i ? 'sel' : ''}>
                 <td>
                   <Text value={z.name} onChange={(v) => up((d) => (d.drt.noStopZones[i].name = v))} />
                 </td>
                 <td class={`c${(z.area || []).length < 3 ? ' err' : ''}`}>{(z.area || []).length}</td>
                 <td class="row-btns">
-                  <button class="icon danger" aria-label="정차 금지 구역 삭제" onClick={() => up((d) => (d.drt.noStopZones.splice(i, 1), !d.drt.noStopZones.length && delete d.drt.noStopZones))}>
+                  <button class="small" onClick={() => (draw.setMode('nostop'), draw.setSelZ(i))}>
+                    고치기
+                  </button>
+                  <button class="icon danger" aria-label="정차 금지 구역 삭제" onClick={() => (up((d) => (d.drt.noStopZones.splice(i, 1), !d.drt.noStopZones.length && delete d.drt.noStopZones)), draw.setSelZ(null))}>
                     ✕
                   </button>
                 </td>
@@ -301,6 +318,19 @@ function DrtAreaStep({ f }) {
             ))}
           </tbody>
         </table>
+      )}
+      {drawing ? (
+        <div class="draw-box">
+          <b>{draw.selZ === null || !zones[draw.selZ] ? '왼쪽 지도를 눌러 첫 꼭짓점을 찍으세요' : `‘${zones[draw.selZ].name}’: 지도를 눌러 꼭짓점을 더 찍으세요 (3개 이상)`}</b>
+          <span class="btn-row">
+            {draw.selZ !== null && zones[draw.selZ] && <button onClick={startNew}>다른 구역 새로 그리기</button>}
+            <button class="accent" onClick={() => (draw.setMode(null), draw.setSelZ(null))}>
+              그리기 끝
+            </button>
+          </span>
+        </div>
+      ) : (
+        <button onClick={startNew}>+ 정차 금지 구역 추가</button>
       )}
     </>
   );

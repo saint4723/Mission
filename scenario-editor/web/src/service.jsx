@@ -10,14 +10,15 @@ import { DAYS, DAY_LABEL } from './rules.js';
 export const DAY_OPTS = DAYS.map((d) => [d, DAY_LABEL[d]]);
 
 // 지도: 호출형 DRT·배송로봇 운행 구역, DRT 정차 금지 구역, 배송 거점. editable이 아니면 보기만 한다
-export function ServiceMap({ file, editable = true }) {
+// mode·selZ를 주면 바깥(단계별 설정의 오른쪽 입력 칸)과 그리기 상태를 함께 쓴다
+export function ServiceMap({ file, editable = true, draw }) {
   const doc = file.doc;
   const up = (fn) => edit(fn, file.path);
   const ctx = context();
   const isDrt = doc.serviceType === 'drt';
-  const [mode, setMode] = useState(doc.area?.length >= 3 ? null : 'area');
+  const own = useDraw(doc);
+  const { mode, setMode, selZ, setSelZ } = draw || own;
   const [selV, setSelV] = useState(null);
-  const [selZ, setSelZ] = useState(null); // 그리는 정차 금지 구역 번호
   const hubSites = [...ctx.registry.sites.values()];
   const mapId = mapIdOf(doc, hubSites[0]?.location?.mapId || 'demo-map');
   const frame = frameFor(mapId);
@@ -111,6 +112,13 @@ export function ServiceMap({ file, editable = true }) {
       <MapOrigin mapId={mapId} />
     </div>
   );
+}
+
+// 지도 그리기 상태: mode(area | nostop | null), selZ(그리는 정차 금지 구역 번호)
+export function useDraw(doc) {
+  const [mode, setMode] = useState(doc.area?.length >= 3 ? null : 'area');
+  const [selZ, setSelZ] = useState(null);
+  return { mode, setMode, selZ, setSelZ };
 }
 
 // 서비스가 요구하는 ODD 구역을 지도에 옅게 그린다

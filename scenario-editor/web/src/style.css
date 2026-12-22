@@ -274,3 +274,5 @@ h3.sub { font-size: 14px; margin: 14px 0 0; padding-top: 12px; border-top: 1px s
 .zone-item .muted.small { grid-column: 2 / 4; }
 .zone-item.on { border-color: #1d4ed8; background: #eff6ff; }
 .zone-item.bad { border-color: #fca5a5; }
+
+.draw-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
