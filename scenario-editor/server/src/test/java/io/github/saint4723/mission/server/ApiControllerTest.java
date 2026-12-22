@@ -29,7 +29,7 @@ class ApiControllerTest {
     static void props(DynamicPropertyRegistry r) throws IOException {
         repo = Files.createTempDirectory("mission-repo");
         Path src = Path.of(System.getProperty("mission.repo"));
-        for (String d : new String[] {"spec/schema", "routes", "templates", "fleet", "services", "assignments", "examples"}) {
+        for (String d : new String[] {"spec/schema", "routes", "templates", "odd", "fleet", "services", "assignments", "examples"}) {
             Path from = src.resolve(d);
             if (!Files.isDirectory(from)) continue;
             Files.createDirectories(repo.resolve(d));

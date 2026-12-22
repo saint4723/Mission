@@ -3,9 +3,9 @@ name: scenario-editor
 on:
   push:
     branches: [main, master]
-    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
+    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "odd/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
   pull_request:
-    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
+    paths: ["scenario-editor/**", "spec/**", "routes/**", "examples/**", "templates/**", "odd/**", "fleet/**", "services/**", "assignments/**", "tests/**", "tools/**"]
 
 jobs:
   test:

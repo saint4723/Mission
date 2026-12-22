@@ -1,4 +1,4 @@
-// 할당 (Assignment): 등록한 차량을 PBV 노선·DRT·배송로봇 서비스에 요일·시간별로 배정한다.
+// 할당 (Assignment): 등록한 차량을 PBV 노선 서비스·DRT·배송로봇 서비스에 요일·시간별로 배정한다.
 // 실시간 배차는 플랫폼이 이 할당 안에서 한다.
 import { useState } from 'preact/hooks';
 import { Field, Text, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
@@ -6,7 +6,7 @@ import { edit, context, setActive, state } from './store.js';
 import { DAYS, DAY_LABEL, SERVICE_NEEDS, SERVICE_TYPE_OF_KIND, slots } from './rules.js';
 
 const KIND_OPTS = [
-  ['pbvRoute', 'PBV 노선'],
+  ['pbvRoute', 'PBV 노선 서비스'],
   ['drt', 'DRT'],
   ['robotDelivery', '배송로봇 배송'],
 ];
@@ -15,12 +15,11 @@ const COLORS = ['#2563eb', '#7c3aed', '#059669', '#d97706', '#db2777', '#0891b2'
 const DAY_OPTS = DAYS.map((d) => [d, DAY_LABEL[d]]);
 
 function serviceOptions(kind, ctx) {
-  if (kind === 'pbvRoute') return [...ctx.routes.values()].map((r) => [r.metadata.id, `${r.metadata.id} · ${r.metadata.title}`]);
   const want = SERVICE_TYPE_OF_KIND[kind];
   return [...ctx.registry.services.values()].filter((s) => s.serviceType === want).map((s) => [s.metadata.id, `${s.metadata.id} · ${s.metadata.title}`]);
 }
 
-export function AssignmentEditor({ file }) {
+export function AssignmentEditor({ file, onOpenService }) {
   const doc = file.doc;
   const up = (fn) => edit(fn, file.path);
   const ctx = context();
@@ -34,8 +33,8 @@ export function AssignmentEditor({ file }) {
     up((d) => (d.entries ||= []).push({ service: { kind, ref: opts[0]?.[0] || '' }, agents: [], days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '09:00', to: '18:00' }));
   };
   const openRef = (kind, ref) => {
-    const f = state.files.find((x) => (kind === 'pbvRoute' ? x.doc?.kind === 'Route' : x.doc?.kind === 'ServiceConfig') && x.doc.metadata?.id === ref);
-    if (f) setActive(f.path);
+    const f = state.files.find((x) => x.doc?.kind === 'ServiceConfig' && x.doc.metadata?.id === ref);
+    if (f) (onOpenService || setActive)(f.path);
   };
 
   return (

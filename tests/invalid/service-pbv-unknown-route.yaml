@@ -1,0 +1,13 @@
+# 실패해야 함: PBV 노선 서비스가 routes/에 없는 노선과 차고지가 아닌 거점을 가리킴
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-pbv-route
+  title: 실패 시험
+serviceType: pbv-route
+hours:
+  - { days: [mon, tue], from: "07:00", to: "09:00" }
+pbvRoute:
+  route: route-nowhere
+  headwayMin: 10
+  depot: base-naseong

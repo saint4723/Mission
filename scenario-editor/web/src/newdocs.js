@@ -59,19 +59,34 @@ export function newFleet(taken) {
   return { apiVersion: API, kind: 'Fleet', metadata: { id: unique('fleet-new', taken), title: '새 차량 등록' }, sites: [], agents: [] };
 }
 
-export function newService(taken, type) {
+const SERVICE_BASE = {
+  'pbv-route': { id: 'pbv-new', title: '새 PBV 노선 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
+  drt: { id: 'drt-new', title: '새 DRT 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
+  'robot-delivery': { id: 'robot-new', title: '새 배송로봇 서비스', odd: { zones: ['sidewalk-zone'], timeOfDay: ['day'], weather: ['clear'] } },
+};
+
+// zones: 있는 ODD 구역 id 목록 (기본값 중 없는 구역은 뺀다)
+export function newService(taken, type, { routeId, zones } = {}) {
+  const b = SERVICE_BASE[type];
+  const odd = structuredClone(b.odd);
+  if (zones) odd.zones = odd.zones.filter((z) => zones.has(z));
   const base = {
     apiVersion: API,
     kind: 'ServiceConfig',
-    metadata: { id: unique(type === 'drt' ? 'drt-new' : 'robot-new', taken), title: type === 'drt' ? '새 DRT 서비스' : '새 배송로봇 서비스' },
+    metadata: { id: unique(b.id, taken), title: b.title },
     serviceType: type,
-    hours: [{ days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '09:00', to: '18:00' }],
-    area: [],
-    odd: type === 'drt' ? 'road-zone' : 'sidewalk-zone',
+    hours: [{ days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: type === 'pbv-route' ? '07:00' : '09:00', to: type === 'pbv-route' ? '09:00' : '18:00' }],
   };
-  if (type === 'drt') base.drt = { pickupMode: 'virtualStops', virtualStops: [], maxWaitMin: 15, maxDetourMin: 10, advanceBookingMin: 0, maxPartySize: 4, template: 'drt-trip' };
-  else base.robotDelivery = { hubs: [], maxWeightKg: 20, sizes: ['S', 'M'], temperatures: ['ambient'], handoverMethods: ['pin', 'qr'], handoverWaitMin: 10, template: 'robot-parcel-delivery' };
+  if (type !== 'pbv-route') base.area = [];
+  if (odd.zones.length) base.odd = odd;
+  if (type === 'pbv-route') base.pbvRoute = { route: routeId || '', headwayMin: 15, minPassengerCapacity: 8, minBatteryPct: 60 };
+  else if (type === 'drt') base.drt = { pickupMode: 'virtualStops', virtualStops: [], maxWaitMin: 15, maxDetourMin: 10, advanceBookingMin: 0, maxPartySize: 4 };
+  else base.robotDelivery = { hubs: [], maxWeightKg: 20, sizes: ['S', 'M'], temperatures: ['ambient'], handoverMethods: ['pin', 'qr'], handoverWaitMin: 10 };
   return base;
+}
+
+export function newOddSet(taken) {
+  return { apiVersion: API, kind: 'OddZoneSet', metadata: { id: unique('odd-new', taken), title: '새 ODD 구역 정의' }, zones: [] };
 }
 
 export function newAssignment(taken) {
@@ -102,3 +117,25 @@ export const CAPABILITIES = {
   pbv: ['navigate.road', 'passenger.board', 'passenger.carry', 'cargo.carry', 'charge.dock'],
   robot: ['navigate.sidewalk', 'cargo.carry', 'cargo.lock', 'cargo.unload', 'elevator.ride', 'charge.dock'],
 };
+
+// 서술로 만든 1회성 운행 계획(MissionSpec, pbv-fixed-route)을 반복 운행하는 PBV 노선 서비스로 바꾼다.
+// 첫 출발 날짜가 평일이면 평일, 주말이면 주말에 같은 시간표로 운행한다. 차고지 좌표는 서비스에 옮기지 않는다.
+export function planToService(spec, taken, routeDoc, zones) {
+  const p = spec.params || {};
+  const t = String(p.firstDepartureTime || '');
+  const from = /T(\d{2}:\d{2})/.exec(t)?.[1] || '07:00';
+  const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const dow = date ? new Date(Date.UTC(+date[1], +date[2] - 1, +date[3])).getUTCDay() : 1;
+  const headway = Number.isInteger(p.headwayMin) && p.headwayMin > 0 ? p.headwayMin : 15;
+  const trips = Number.isInteger(p.tripCount) && p.tripCount > 1 ? p.tripCount : 2;
+  const [h, m] = from.split(':').map(Number);
+  const end = Math.min(h * 60 + m + (trips - 1) * headway, 23 * 60 + 55);
+  const svc = newService(taken, 'pbv-route', { routeId: p.route, zones });
+  svc.metadata.title = `${routeDoc?.metadata?.title || p.route || 'PBV'} 노선 서비스`;
+  svc.hours = [{ days: dow === 0 || dow === 6 ? ['sat', 'sun'] : ['mon', 'tue', 'wed', 'thu', 'fri'], from, to: `${pad(Math.floor(end / 60))}:${pad(end % 60)}` }];
+  svc.pbvRoute.headwayMin = headway;
+  if (Number.isInteger(p.minPassengerCapacity)) svc.pbvRoute.minPassengerCapacity = p.minPassengerCapacity;
+  if (Number.isInteger(p.minBatteryPct)) svc.pbvRoute.minBatteryPct = p.minBatteryPct;
+  if (routeDoc?.odd && zones?.has(routeDoc.odd)) (svc.odd ||= { zones: [] }).zones = [...new Set([...svc.odd.zones, routeDoc.odd])];
+  return { svc, vehicleCount: p.vehicleCount };
+}

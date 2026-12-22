@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/saint4723/Mission/spec/schema/assignment.schema.json",
   "title": "할당 (Assignment)",
-  "description": "등록된 차량·로봇을 기간·요일·시간대별로 서비스(PBV 노선, DRT, 배송로봇 배송)에 배치한다. 그 안에서 실제로 어느 차량을 보낼지는 플랫폼이 실시간으로 정한다.",
+  "description": "등록된 차량·로봇을 기간·요일·시간대별로 서비스(PBV 노선 서비스, DRT, 배송로봇 배송)에 배치한다. 그 안에서 실제로 어느 차량을 보낼지는 플랫폼이 실시간으로 정한다.",
   "type": "object",
   "required": [
     "apiVersion",
@@ -76,7 +76,7 @@
               },
               "ref": {
                 "type": "string",
-                "description": "pbvRoute=노선 id(routes/), drt·robotDelivery=서비스 설정 id(services/)"
+                "description": "서비스 설정 id (services/). pbvRoute=PBV 노선 서비스(pbv-route), drt=DRT, robotDelivery=배송로봇 배송"
               }
             }
           },

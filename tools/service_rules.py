@@ -1,9 +1,13 @@
-"""차량 등록(Fleet), 서비스 설정(ServiceConfig), 할당(Assignment) 파일의 의미 검증.
+"""ODD 구역(OddZoneSet), 차량 등록(Fleet), 서비스 설정(ServiceConfig), 할당(Assignment) 파일의 의미 검증.
 
 validate.py가 부른다. 브라우저 에디터(scenario-editor/web/src/rules.js)도 같은 규칙을 쓰므로 함께 고친다.
-- 차량 등록: 거점·차량 id 중복, 차량의 home이 sites에 있는지, 차량 종류에 맞는 능력이 있는지
-- 서비스 설정: 운영 시간 from < to, 가상 정류장 id 중복, 배송 거점이 차량 등록의 거점(robotBase)인지, 템플릿이 있는지
-- 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 같은 차량이 같은 시간에 두 서비스에 겹치는지
+- ODD 구역: 구역 id 중복
+- 차량 등록: 거점·차량 id 중복, 차량의 home이 sites에 있는지, 차량 종류에 맞는 능력이 있는지, ODD 구역이 있는지
+- 서비스 설정: 운영 시간 from < to, ODD 구역이 있는지, 템플릿이 있는지
+  PBV 노선 서비스: 노선이 있는지, 노선의 ODD 구역이 서비스 ODD에 들어 있는지, 차고지가 차량 등록의 차고지(depot)인지
+  DRT: 가상 정류장 id 중복  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
+- 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지,
+  같은 차량이 같은 시간에 두 서비스에 겹치는지
 """
 from pathlib import Path
 
@@ -17,6 +21,12 @@ SERVICE_NEEDS = {
     "robotDelivery": ("robot", {"navigate.sidewalk", "cargo.carry"}),
 }
 AGENT_NEEDS = {"pbv": {"navigate.road"}, "robot": {"navigate.sidewalk"}}
+# 할당 항목 종류 → 서비스 설정의 serviceType
+SERVICE_TYPE_OF_KIND = {"pbvRoute": "pbv-route", "drt": "drt", "robotDelivery": "robot-delivery"}
+DEFAULT_TEMPLATE = {"pbv-route": "pbv-fixed-route", "drt": "drt-trip", "robot-delivery": "robot-parcel-delivery"}
+BLOCK = {"pbv-route": "pbvRoute", "drt": "drt", "robot-delivery": "robotDelivery"}
+TIME_LABEL = {"day": "주간", "night": "야간"}
+WEATHER_LABEL = {"clear": "맑음", "rain": "비", "snow": "눈", "fog": "안개"}
 
 
 def _docs(root, folder, kind):
@@ -30,8 +40,16 @@ def _docs(root, folder, kind):
 
 
 def load_registry(root):
-    """저장소 전체의 거점·차량·서비스 설정 (참조 확인용)."""
-    sites, agents, services = {}, {}, {}
+    """저장소 전체의 ODD 구역·노선·거점·차량·서비스 설정 (참조 확인용)."""
+    sites, agents, services, zones, routes = {}, {}, {}, {}, {}
+    for doc in _docs(root, "odd", "OddZoneSet"):
+        for z in doc.get("zones") or []:
+            if isinstance(z, dict) and z.get("id"):
+                zones[z["id"]] = z
+    for doc in _docs(root, "routes", "Route"):
+        rid = (doc.get("metadata") or {}).get("id")
+        if rid:
+            routes[rid] = doc
     for doc in _docs(root, "fleet", "Fleet"):
         for s in doc.get("sites") or []:
             if isinstance(s, dict) and s.get("id"):
@@ -43,7 +61,7 @@ def load_registry(root):
         sid = (doc.get("metadata") or {}).get("id")
         if sid:
             services[sid] = doc
-    return {"sites": sites, "agents": agents, "services": services}
+    return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes}
 
 
 def _dup(ids, what):
@@ -56,7 +74,35 @@ def _minutes(hhmm):
     return int(h) * 60 + int(m)
 
 
-def check_fleet(doc):
+def _zone_refs(odd, registry, where):
+    return [f"{where}: odd/에 없는 ODD 구역 '{z}'" for z in (odd or {}).get("zones", []) if z not in registry["zones"]]
+
+
+def odd_gaps(agent, svc):
+    """차량 ODD가 서비스 ODD를 덮지 못하는 점들. 차량이 시간대·날씨를 적지 않았으면 제한 없음으로 본다."""
+    need = svc.get("odd")
+    if not need:
+        return []
+    have = agent.get("odd")
+    if not have:
+        return ["차량 ODD가 없음"]
+    gaps = []
+    zones = [z for z in need["zones"] if z not in have["zones"]]
+    if zones:
+        gaps.append(f"구역 {', '.join(zones)} 운행 불가")
+    for key, label in (("timeOfDay", TIME_LABEL), ("weather", WEATHER_LABEL)):
+        if key in have:
+            miss = [label[v] for v in need.get(key, []) if v not in have[key]]
+            if miss:
+                gaps.append(f"{', '.join(miss)} 운행 불가")
+    return gaps
+
+
+def check_odd(doc):
+    return _dup([z["id"] for z in doc["zones"]], "ODD 구역")
+
+
+def check_fleet(doc, registry):
     sites = doc.get("sites") or []
     agents = doc.get("agents") or []
     errs = _dup([s["id"] for s in sites], "거점") + _dup([a["id"] for a in agents], "차량")
@@ -67,6 +113,7 @@ def check_fleet(doc):
         need = AGENT_NEEDS.get(a["type"], set()) - set(a["capabilities"])
         if need:
             errs.append(f"{a['id']}: {a['type']} 차량에 필요한 능력 없음 {sorted(need)}")
+        errs += _zone_refs(a.get("odd"), registry, f"{a['id']}.odd")
     return errs
 
 
@@ -75,27 +122,37 @@ def check_service(doc, registry, templates):
     for i, h in enumerate(doc.get("hours") or []):
         if _minutes(h["from"]) >= _minutes(h["to"]):
             errs.append(f"hours/{i}: 시작 {h['from']}이 끝 {h['to']}보다 늦거나 같음")
+    errs += _zone_refs(doc.get("odd"), registry, "odd")
     names = {name for (name, _ver) in templates}
-    if doc["serviceType"] == "drt":
-        drt = doc["drt"]
-        stops = drt.get("virtualStops") or []
+    st = doc["serviceType"]
+    block = doc[BLOCK[st]]
+    if st == "pbv-route":
+        route = registry["routes"].get(block["route"])
+        if route is None:
+            errs.append(f"pbvRoute.route: routes/에 없는 노선 '{block['route']}'")
+        elif doc.get("odd") and route.get("odd") not in doc["odd"]["zones"]:
+            errs.append(f"odd.zones: 노선의 ODD 구역 '{route.get('odd')}'이 없음")
+        if "depot" in block:
+            site = registry["sites"].get(block["depot"])
+            if site is None:
+                errs.append(f"pbvRoute.depot: fleet/에 없는 차고지 '{block['depot']}'")
+            elif site.get("kind") != "depot":
+                errs.append(f"pbvRoute.depot: '{block['depot']}'는 차고지(depot)가 아님")
+    elif st == "drt":
+        stops = block.get("virtualStops") or []
         errs += _dup([s["id"] for s in stops], "가상 정류장")
-        if drt["pickupMode"] == "virtualStops" and not stops:
+        if block["pickupMode"] == "virtualStops" and not stops:
             errs.append("drt.virtualStops: 가상 정류장 방식인데 정류장이 없음")
-        tpl = drt.get("template", "drt-trip")
-        if tpl not in names:
-            errs.append(f"drt.template: templates/에 없는 템플릿 '{tpl}'")
     else:
-        rd = doc["robotDelivery"]
-        for h in rd["hubs"]:
+        for h in block["hubs"]:
             site = registry["sites"].get(h)
             if site is None:
                 errs.append(f"robotDelivery.hubs: fleet/에 없는 거점 '{h}'")
             elif site.get("kind") != "robotBase":
                 errs.append(f"robotDelivery.hubs: '{h}'는 로봇 거점(robotBase)이 아님")
-        tpl = rd.get("template", "robot-parcel-delivery")
-        if tpl not in names:
-            errs.append(f"robotDelivery.template: templates/에 없는 템플릿 '{tpl}'")
+    tpl = block.get("template", DEFAULT_TEMPLATE[st])
+    if tpl not in names:
+        errs.append(f"{BLOCK[st]}.template: templates/에 없는 템플릿 '{tpl}'")
     return errs
 
 
@@ -107,7 +164,7 @@ def _slots(entry):
     return [(d, start, end) for d in days]
 
 
-def check_assignment(doc, registry, routes):
+def check_assignment(doc, registry):
     errs = []
     if doc["validFrom"] > doc["validTo"]:
         errs.append(f"validFrom({doc['validFrom']})이 validTo({doc['validTo']})보다 늦음")
@@ -118,16 +175,13 @@ def check_assignment(doc, registry, routes):
         if "from" in e and _minutes(e["from"]) >= _minutes(e["to"]):
             errs.append(f"{where}: 시작 {e['from']}이 끝 {e['to']}보다 늦거나 같음")
             continue
-        if kind == "pbvRoute":
-            if ref not in routes:
-                errs.append(f"{where}.service: routes/에 없는 노선 '{ref}'")
-        else:
-            svc = registry["services"].get(ref)
-            want = {"drt": "drt", "robotDelivery": "robot-delivery"}[kind]
-            if svc is None:
-                errs.append(f"{where}.service: services/에 없는 서비스 '{ref}'")
-            elif svc.get("serviceType") != want:
-                errs.append(f"{where}.service: '{ref}'는 {svc.get('serviceType')} 서비스라 {kind}에 쓸 수 없음")
+        svc = registry["services"].get(ref)
+        want = SERVICE_TYPE_OF_KIND[kind]
+        if svc is None:
+            errs.append(f"{where}.service: services/에 없는 서비스 '{ref}'")
+        elif svc.get("serviceType") != want:
+            errs.append(f"{where}.service: '{ref}'는 {svc.get('serviceType')} 서비스라 {kind}에 쓸 수 없음")
+            svc = None
         agent_type, caps = SERVICE_NEEDS[kind]
         for aid in e["agents"]:
             a = registry["agents"].get(aid)
@@ -138,6 +192,9 @@ def check_assignment(doc, registry, routes):
                 errs.append(f"{where}.agents: {aid}는 {a.get('type')}라 {kind} 서비스에 쓸 수 없음")
             elif not caps <= set(a.get("capabilities") or []):
                 errs.append(f"{where}.agents: {aid}에 필요한 능력 없음 {sorted(caps - set(a.get('capabilities') or []))}")
+            if svc is not None and a.get("type") == agent_type:
+                for g in odd_gaps(a, svc):
+                    errs.append(f"{where}.agents: {aid} ODD 불일치: {g}")
             for d, s, t in _slots(e):
                 for d2, s2, t2, j in used.get(aid, []):
                     if d == d2 and s < t2 and s2 < t:

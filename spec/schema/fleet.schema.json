@@ -162,11 +162,7 @@
           "description": "소속 차고지·거점 (sites의 id)"
         },
         "odd": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "운행할 수 있는 ODD 구역 id"
+          "$ref": "odd-zones.schema.json#/$defs/capability"
         },
         "vda5050": {
           "type": "object",

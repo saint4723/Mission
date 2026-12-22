@@ -7,7 +7,7 @@ metadata:
 validFrom: "2027-03-01"
 validTo: "2027-03-31"
 entries:
-  - service: { kind: pbvRoute, ref: route-demo-01 }
+  - service: { kind: pbvRoute, ref: pbv-weekday-commute }
     agents: [PBV-01]
     days: [mon]
     from: "06:00"
