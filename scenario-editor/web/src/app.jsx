@@ -4,6 +4,7 @@ import { state, subscribe, activeFile, setActive, addDoc, loadFiles, isDirty, no
 import { GROUPS, groupOf, titleOf, viewOf, suggestPath } from './kinds.js';
 import { parseYaml } from './yamlio.js';
 import { canUseFolder, openFolder, download, pickLocalFiles } from './backend.js';
+import { GitHubDialog } from './ghconnect.jsx';
 import { save, saveAll } from './save.js';
 import { newRoute, newPbvPlan, newFleet, newService as newServiceDoc, newAssignment, newOddSet } from './newdocs.js';
 import { latestTemplate } from './validate.js';
@@ -35,6 +36,7 @@ export function App() {
   }, []);
   const [showGen, setShowGen] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [showGh, setShowGh] = useState(false);
   const [tab, setTab] = useState('services');
   const [wiz, setWiz] = useState(null); // { path, step }
   const [routeId, setRouteId] = useState(null);
@@ -96,15 +98,20 @@ export function App() {
         <span class={`mode mode-${b.type}`} title={modeHelp(b)}>
           {modeLabel(b)}
         </span>
-        {b.type !== 'server' && canUseFolder() && <button onClick={doOpenFolder}>저장소 폴더 열기</button>}
+        {b.type !== 'server' && (
+          <button class={b.type === 'github' ? 'on' : ''} onClick={() => setShowGh(true)} title="어느 PC에서든 GitHub 저장소의 파일을 불러와 고치고 바로 저장합니다">
+            {b.type === 'github' ? 'GitHub' : 'GitHub 연결'}
+          </button>
+        )}
+        {b.type !== 'server' && b.type !== 'github' && canUseFolder() && <button onClick={doOpenFolder}>저장소 폴더 열기</button>}
         <button onClick={doImport}>파일 가져오기</button>
         {b.canGenerate && (
           <button onClick={() => setShowGen(true)} title="PBV 노선 서비스만 서술로 만들 수 있습니다">
             서술로 만들기
           </button>
         )}
-        <button class="accent" disabled={!dirty.length} onClick={() => saveAll()} title={dirty.map((f) => f.path).join('\n')}>
-          {b.type === 'bundled' ? '내려받기' : '저장'}
+        <button class="accent" disabled={!dirty.length || b.busy} onClick={() => saveAll()} title={(b.type === 'github' ? 'GitHub에 커밋:\n' : '') + dirty.map((f) => f.path).join('\n')}>
+          {b.busy ? '저장 중…' : b.type === 'bundled' ? '내려받기' : '저장'}
           {dirty.length ? ` (${dirty.length})` : ''}
         </button>
       </header>
@@ -122,6 +129,7 @@ export function App() {
         {tab === 'files' && <FilesScreen onOpenService={(p) => openWizard(p, 0)} />}
       </div>
       {state.notice && <Notice n={state.notice} />}
+      {showGh && <GitHubDialog onClose={() => setShowGh(false)} />}
       {showGen && <GenerateDialog onClose={() => setShowGen(false)} onCreated={(p) => (setShowGen(false), openWizard(p, 0))} />}
       {showNew && <NewServiceDialog onClose={() => setShowNew(false)} onPick={(t) => newService(t)} />}
     </div>
@@ -405,12 +413,14 @@ function kindTag(doc) {
 function modeLabel(b) {
   if (b.type === 'server') return `로컬 서버 · ${b.repoName || '저장소'}`;
   if (b.type === 'folder') return `폴더 · ${b.name}`;
+  if (b.type === 'github') return `GitHub · ${b.conn.repo.split('/').pop()} · ${b.conn.branch}`;
   return '브라우저 단독 (예시 파일)';
 }
 function modeHelp(b) {
   if (b.type === 'server') return `저장소 폴더 ${b.repo || ''}에 바로 저장합니다.${b.canGenerate ? ' ‘서술로 만들기’로 노선과 PBV 노선 서비스 초안을 만들 수 있습니다.' : ' 서술로 만들기를 쓰려면 Claude API 인증이 필요합니다.'}`;
   if (b.type === 'folder') return '고른 저장소 폴더에 바로 저장합니다. 서술로 만들기는 로컬 서버로 실행할 때만 쓸 수 있습니다.';
-  return '저장소의 예시 파일을 불러왔습니다. 저장은 내려받기로 합니다. Chrome·Edge에서는 ‘저장소 폴더 열기’로 내 컴퓨터의 저장소에 바로 저장할 수 있고, 서술로 만들기는 로컬 서버로 실행할 때만 쓸 수 있습니다.';
+  if (b.type === 'github') return `GitHub ${b.conn.repo}의 ${b.conn.branch} 브랜치에서 불러왔고, 저장하면 바로 커밋합니다. 다른 PC에서 올린 내용은 ‘GitHub’ 메뉴의 ‘최신 불러오기’로 받습니다.`;
+  return '저장소의 예시 파일을 불러왔습니다. 저장은 내려받기로 합니다. ‘GitHub 연결’을 하면 어느 PC에서든 저장소에 바로 저장할 수 있습니다. Chrome·Edge에서는 ‘저장소 폴더 열기’로 내 컴퓨터의 저장소에 바로 저장할 수 있고, 서술로 만들기는 로컬 서버로 실행할 때만 쓸 수 있습니다.';
 }
 
 async function doOpenFolder() {
