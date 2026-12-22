@@ -61,7 +61,7 @@ export function newFleet(taken) {
 
 const SERVICE_BASE = {
   'pbv-route': { id: 'pbv-new', title: '새 PBV 노선 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
-  drt: { id: 'drt-new', title: '새 DRT 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
+  drt: { id: 'drt-new', title: '새 호출형 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
   'robot-delivery': { id: 'robot-new', title: '새 배송로봇 서비스', odd: { zones: ['sidewalk-zone'], timeOfDay: ['day'], weather: ['clear'] } },
 };
 
@@ -80,7 +80,7 @@ export function newService(taken, type, { routeId, zones } = {}) {
   if (type !== 'pbv-route') base.area = [];
   if (odd.zones.length) base.odd = odd;
   if (type === 'pbv-route') base.pbvRoute = { route: routeId || '', headwayMin: 15, minPassengerCapacity: 8, minBatteryPct: 60 };
-  else if (type === 'drt') base.drt = { pickupMode: 'virtualStops', virtualStops: [], maxWaitMin: 15, maxDetourMin: 10, advanceBookingMin: 0, maxPartySize: 4 };
+  else if (type === 'drt') base.drt = { maxWaitMin: 15, advanceBookingMin: 0, maxPartySize: 4 };
   else base.robotDelivery = { hubs: [], maxWeightKg: 20, sizes: ['S', 'M'], temperatures: ['ambient'], handoverMethods: ['pin', 'qr'], handoverWaitMin: 10 };
   return base;
 }

@@ -12,7 +12,7 @@
 | 노선 (Route) | 정류장 순서, 정차 시간, 경유 지점 | 운영자, 지도 담당 | `routes/` |
 | 환적 지점 목록 (TransferPointSet) | 환적 위치, 접근 ODD, 동시 환적 수, 운영 시간, 최대 화물 크기 | 운영자, 지도 담당 | `transfer-points/` |
 | ODD 구역 (OddZoneSet) | 구역별 지도 다각형, 도로 종류, 제한 속도, 허용 시간대·날씨, 보도 폭·경사 | 운영자, 안전 담당 | `odd/` |
-| 서비스 설정 (ServiceConfig) | PBV 노선 서비스(노선·시간표·배차 간격), DRT, 배송로봇 배송의 운영 조건과 필요한 ODD | 서비스 운영자 | `services/` |
+| 서비스 설정 (ServiceConfig) | PBV 노선 서비스(노선·시간표·배차 간격), 호출형 DRT(합승 없는 문 앞 운행), 배송로봇 배송의 운영 조건과 필요한 ODD | 서비스 운영자 | `services/` |
 | 차량 등록 (Fleet), 할당 (Assignment) | 차량·로봇과 운행 가능한 ODD, 기간·요일·시간대별 서비스 배정 | 운영자 | `fleet/`, `assignments/` |
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
@@ -63,7 +63,7 @@ PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 저장소 폴더를 열면 파일을 그 자리에 저장합니다. 자세한 사용법은 [tools/editor/README.md](tools/editor/README.md)에 있습니다.
 
 ## 서비스 에디터 (PBV·DRT·배송로봇)
-`scenario-editor/`는 PBV 노선 서비스, DRT, 배송로봇 배송을 서비스별로 단계를 따라 설정하고, 차량·로봇과 ODD 구역을 등록해 서비스에 할당하는 웹 에디터입니다.
+`scenario-editor/`는 PBV 노선 서비스, 호출형 DRT, 배송로봇 배송을 서비스별로 단계를 따라 설정하고, 차량·로봇과 ODD 구역을 등록해 서비스에 할당하는 웹 에디터입니다.
 - 바로 열기: https://saint4723.github.io/Mission/service-editor/ (서버 없이 브라우저에서 동작, 저장은 내려받기 또는 Chrome·Edge의 폴더 열기)
 - 로컬 실행: IntelliJ에서 `scenario-editor` 폴더를 열어 `server > Tasks > application > bootRun` (저장소 폴더에 바로 저장, 서술로 PBV 노선 만들기)
 

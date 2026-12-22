@@ -24,7 +24,7 @@ export function viewOf(doc) {
 
 // 왼쪽 목록의 묶음
 export const GROUPS = [
-  { id: 'service', label: '서비스', hint: 'PBV 노선 서비스, DRT, 배송로봇 배송', match: (d) => d?.kind === 'ServiceConfig' },
+  { id: 'service', label: '서비스', hint: 'PBV 노선 서비스, 호출형 DRT, 배송로봇 배송', match: (d) => d?.kind === 'ServiceConfig' },
   { id: 'pbv', label: '노선·운행 계획', hint: '지도에서 그린 노선과 1회성 PBV 운행 계획', match: (d) => d?.kind === 'Route' || (d?.kind === 'MissionSpec' && d.template?.name === 'pbv-fixed-route') },
   { id: 'odd', label: 'ODD 구역', hint: '구역별 도로 종류, 제한 속도, 시간대, 날씨, 보도 폭·경사', match: (d) => d?.kind === 'OddZoneSet' },
   { id: 'fleet', label: '차량·로봇 등록', hint: '차량과 로봇, 차고지·거점', match: (d) => d?.kind === 'Fleet' },

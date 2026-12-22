@@ -108,9 +108,10 @@ export function checkService(doc, registry, templateNames) {
       else if (site.kind !== 'depot') errs.push(e(['pbvRoute', 'depot'], `'${block.depot}'는 차고지(depot)가 아님`));
     }
   } else if (st === 'drt') {
-    const stops = block.virtualStops || [];
-    errs.push(...dup(stops, '가상 정류장', ['drt', 'virtualStops']));
-    if (block.pickupMode === 'virtualStops' && !stops.length) errs.push(e(['drt', 'virtualStops'], '가상 정류장 방식인데 정류장이 없음'));
+    errs.push(...dup(block.noStopZones, '정차 금지 구역', ['drt', 'noStopZones']));
+    const party = block.maxPartySize;
+    const caps = [...registry.agents.values()].filter((a) => a.type === 'pbv').map((a) => a.passengerCapacity || 0);
+    if (party && caps.length && party > Math.max(...caps)) errs.push(e(['drt', 'maxPartySize'], `요청당 최대 인원 ${party}명을 태울 수 있는 등록 차량이 없음 (최대 정원 ${Math.max(...caps)}명)`));
   } else {
     for (const h of block.hubs) {
       const site = registry.sites.get(h);
@@ -160,6 +161,7 @@ export function checkAssignment(doc, registry) {
       const missing = caps.filter((c) => !(a.capabilities || []).includes(c));
       if (a.type !== agentType) errs.push(e([...where, 'agents'], `${n}: ${aid}는 ${a.type}라 ${kind} 서비스에 쓸 수 없음`));
       else if (missing.length) errs.push(e([...where, 'agents'], `${n}: ${aid}에 필요한 능력 없음 ${missing.join(', ')}`));
+      if (svc && a.type === agentType && kind === 'drt' && svc.drt.maxPartySize && (a.passengerCapacity || 0) < svc.drt.maxPartySize) errs.push(e([...where, 'agents'], `${n}: ${aid} 정원 ${a.passengerCapacity}명 < 요청당 최대 인원 ${svc.drt.maxPartySize}명`));
       if (svc && a.type === agentType) for (const g of oddGaps(a, svc)) errs.push(e([...where, 'agents'], `${n}: ${aid} ODD 불일치: ${g}`));
       const mine = slots(en);
       const hit = mine.flatMap(([d, s, t]) => (used.get(aid) || []).filter(([d2, s2, t2]) => d === d2 && s < t2 && s2 < t).map((x) => [d, x[3]]))[0];

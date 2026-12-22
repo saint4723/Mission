@@ -45,7 +45,7 @@
         "drt",
         "robot-delivery"
       ],
-      "description": "pbv-route=PBV 노선 반복 운행, drt=수요응답형 승객 운송, robot-delivery=실외 배송로봇 배송"
+      "description": "pbv-route=PBV 노선 반복 운행, drt=호출형 승객 운송(합승 없이 요청 지점에서 목적지까지, 한 번에 한 팀), robot-delivery=실외 배송로봇 배송"
     },
     "hours": {
       "type": "array",
@@ -143,27 +143,36 @@
     "drt": {
       "type": "object",
       "required": [
-        "pickupMode",
-        "maxWaitMin",
-        "maxDetourMin"
+        "maxWaitMin"
       ],
       "additionalProperties": false,
+      "description": "호출형 승객 운송(DRT): 합승 없이 한 번에 한 팀만 태우고, 운행 구역 안의 요청 지점에서 태워 목적지 문 앞까지 간다. 요청 지점이 정차 금지 구역이면 플랫폼이 가장 가까운 정차 가능 지점으로 안내한다.",
       "properties": {
-        "pickupMode": {
-          "enum": [
-            "virtualStops",
-            "doorToDoor"
-          ],
-          "description": "virtualStops=가상 정류장에서만 승하차, doorToDoor=구역 안 어디서나"
+        "maxWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "호출 후 탑승까지 최대 대기(분)"
         },
-        "virtualStops": {
+        "advanceBookingMin": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "사전 예약 가능 범위(분). 0이면 즉시 호출만"
+        },
+        "maxPartySize": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "호출 1건(한 팀)의 최대 인원. 배정 차량 정원보다 클 수 없다"
+        },
+        "noStopZones": {
           "type": "array",
+          "description": "운행 구역 안에서 승하차할 수 없는 구역 (교차로, 버스 정류장, 공사 구간 등)",
           "items": {
             "type": "object",
             "required": [
               "id",
               "name",
-              "location"
+              "area"
             ],
             "additionalProperties": false,
             "properties": {
@@ -175,36 +184,20 @@
                 "type": "string",
                 "minLength": 1
               },
-              "location": {
-                "$ref": "common.schema.json#/$defs/location"
+              "area": {
+                "type": "array",
+                "minItems": 3,
+                "description": "다각형 꼭짓점 (순서대로)",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/location"
+                }
               }
             }
           }
         },
-        "maxWaitMin": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "요청 후 탑승까지 최대 대기(분)"
-        },
-        "maxDetourMin": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "직행 대비 최대 우회 시간(분)"
-        },
-        "advanceBookingMin": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0,
-          "description": "사전 예약 가능 범위(분). 0이면 즉시 호출만"
-        },
-        "maxPartySize": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "요청 1건의 최대 인원"
-        },
         "template": {
           "$ref": "common.schema.json#/$defs/name",
-          "description": "요청마다 임무를 만들 템플릿 (기본 drt-trip)"
+          "description": "호출마다 임무를 만들 템플릿 (기본 drt-trip)"
         }
       }
     },

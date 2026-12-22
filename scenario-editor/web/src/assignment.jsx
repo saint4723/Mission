@@ -7,7 +7,7 @@ import { DAYS, DAY_LABEL, SERVICE_NEEDS, SERVICE_TYPE_OF_KIND, slots } from './r
 
 const KIND_OPTS = [
   ['pbvRoute', 'PBV 노선 서비스'],
-  ['drt', 'DRT'],
+  ['drt', '호출형 DRT'],
   ['robotDelivery', '배송로봇 배송'],
 ];
 const KIND_LABEL = Object.fromEntries(KIND_OPTS);
