@@ -2,6 +2,8 @@ import { render } from 'preact';
 import { App } from './app.jsx';
 import { setSchemas, loadFiles, setBackend, notify, setActive } from './store.js';
 import { detectServer, server } from './backend.js';
+import { loadConn } from './github.js';
+import { connectGitHub } from './ghconnect.jsx';
 import './style.css';
 
 // 빌드할 때 저장소의 스키마와 예시 파일을 함께 넣는다 (GitHub Pages에서 서버 없이 열기 위해)
@@ -30,6 +32,16 @@ async function start() {
   setSchemas(bundledSchemas);
   setBackend({ type: 'bundled' });
   loadFiles(bundledFiles, { replace: true });
+  // 이 브라우저에서 GitHub에 연결한 적이 있으면 저장소의 최신 파일로 연다
+  const conn = loadConn();
+  if (conn?.token) {
+    try {
+      await connectGitHub(conn);
+      return;
+    } catch (e) {
+      notify(`GitHub에서 불러오지 못해 예시 파일로 엽니다: ${e.message}`, 'error');
+    }
+  }
   const first = bundledFiles.find((f) => f.path.startsWith('routes/'));
   if (first && location.hash !== '#blank') setActive(first.path);
 }
