@@ -8,6 +8,7 @@ public enum DocKind {
     PBV_SPEC("PBV 운행", "examples"),
     ROBOT_SPEC("배송로봇 배송", "examples"),
     TEMPLATE("임무 템플릿", "templates"),
+    ODD("ODD 구역", "odd"),
     FLEET("차량 등록", "fleet"),
     SERVICE("서비스 설정", "services"),
     ASSIGNMENT("할당", "assignments"),
@@ -28,6 +29,7 @@ public enum DocKind {
         Object kind = doc.get("kind");
         if ("Route".equals(kind)) return ROUTE;
         if ("MissionTemplate".equals(kind)) return TEMPLATE;
+        if ("OddZoneSet".equals(kind)) return ODD;
         if ("Fleet".equals(kind)) return FLEET;
         if ("ServiceConfig".equals(kind)) return SERVICE;
         if ("Assignment".equals(kind)) return ASSIGNMENT;

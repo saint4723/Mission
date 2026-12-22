@@ -3,7 +3,7 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import localizeKo from 'ajv-i18n/localize/ko/index.js';
-import { buildRegistry, checkFleet, checkService, checkAssignment } from './rules.js';
+import { buildRegistry, checkFleet, checkService, checkAssignment, checkOdd } from './rules.js';
 
 export const KIND_TO_SCHEMA = {
   MissionTemplate: 'mission-template.schema.json',
@@ -12,6 +12,7 @@ export const KIND_TO_SCHEMA = {
   Fleet: 'fleet.schema.json',
   ServiceConfig: 'service-config.schema.json',
   Assignment: 'assignment.schema.json',
+  OddZoneSet: 'odd-zones.schema.json',
   RelayHubSet: 'relay-hubs.schema.json',
   LockerSet: 'lockers.schema.json',
   TransferPointSet: 'transfer-points.schema.json',
@@ -41,11 +42,13 @@ export function createValidator(schemas) {
       case 'Route':
         return dupIds(doc.stops, ['stops'], '정류장 id 중복');
       case 'Fleet':
-        return checkFleet(doc);
+        return checkFleet(doc, ctx.registry);
+      case 'OddZoneSet':
+        return checkOdd(doc);
       case 'ServiceConfig':
         return checkService(doc, ctx.registry, ctx.templateNames);
       case 'Assignment':
-        return checkAssignment(doc, ctx.registry, new Set(ctx.routes.keys()));
+        return checkAssignment(doc, ctx.registry);
       case 'MissionSpec':
         return checkSpec(doc, ctx, { location: locationOk, parcel: parcelOk });
       default:

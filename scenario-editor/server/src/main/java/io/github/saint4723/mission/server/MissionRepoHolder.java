@@ -20,10 +20,10 @@ import io.github.saint4723.mission.core.MissionRepo;
 @Component
 public class MissionRepoHolder {
     /** 웹 화면이 읽는 폴더 (web/src/kinds.js의 FOLDERS와 같다) */
-    static final List<String> READ_FOLDERS = List.of("routes", "examples", "templates", "fleet", "services", "assignments",
+    static final List<String> READ_FOLDERS = List.of("routes", "examples", "templates", "odd", "fleet", "services", "assignments",
             "transfer-points", "relay-hubs", "lockers");
     /** 저장할 수 있는 경로. 템플릿과 스키마는 이 에디터에서 바꾸지 않는다. */
-    static final Pattern SAVE_PATH = Pattern.compile("(routes|examples|fleet|services|assignments)/[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml");
+    static final Pattern SAVE_PATH = Pattern.compile("(routes|examples|odd|fleet|services|assignments)/[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml");
 
     private final MissionRepo repo;
 
@@ -82,7 +82,7 @@ public class MissionRepoHolder {
     /** 저장소 안의 허용된 폴더에만 쓴다. */
     public synchronized void save(String path, String text) throws IOException {
         if (path == null || !SAVE_PATH.matcher(path).matches()) {
-            throw new IllegalArgumentException("저장할 수 없는 경로입니다: " + path + " (routes, examples, fleet, services, assignments 폴더의 .yaml만)");
+            throw new IllegalArgumentException("저장할 수 없는 경로입니다: " + path + " (routes, examples, odd, fleet, services, assignments 폴더의 .yaml만)");
         }
         Path target = root().resolve(path).normalize();
         if (!target.startsWith(root())) throw new IllegalArgumentException("저장소 밖 경로입니다: " + path);

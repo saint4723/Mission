@@ -2,15 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/saint4723/Mission/spec/schema/service-config.schema.json",
   "title": "서비스 설정 (ServiceConfig)",
-  "description": "요청형 서비스(DRT, 배송로봇 배송) 하나의 운영 조건. 승객 요청·배송 주문이 들어오면 플랫폼이 이 조건 안에서 임무를 만들고 할당된 차량 중에서 배차한다.",
+  "description": "서비스 하나의 운영 조건. PBV 노선 서비스(pbv-route)는 저장된 노선을 요일·시간대별 배차 간격으로 반복 운행하고, 플랫폼이 날마다 운행 임무를 만든다. 요청형 서비스(DRT, 배송로봇 배송)는 승객 요청·배송 주문이 들어오면 플랫폼이 이 조건 안에서 임무를 만들고 할당된 차량 중에서 배차한다.",
   "type": "object",
   "required": [
     "apiVersion",
     "kind",
     "metadata",
     "serviceType",
-    "hours",
-    "area"
+    "hours"
   ],
   "additionalProperties": false,
   "properties": {
@@ -42,15 +41,16 @@
     },
     "serviceType": {
       "enum": [
+        "pbv-route",
         "drt",
         "robot-delivery"
       ],
-      "description": "drt=수요응답형 승객 운송, robot-delivery=실외 배송로봇 배송"
+      "description": "pbv-route=PBV 노선 반복 운행, drt=수요응답형 승객 운송, robot-delivery=실외 배송로봇 배송"
     },
     "hours": {
       "type": "array",
       "minItems": 1,
-      "description": "운영 시간 (요일별)",
+      "description": "운영 시간 (요일별). pbv-route에서는 from=첫차 출발, to=막차 출발",
       "items": {
         "type": "object",
         "required": [
@@ -93,14 +93,52 @@
     "area": {
       "type": "array",
       "minItems": 3,
-      "description": "운행 구역 다각형 꼭짓점 (순서대로)",
+      "description": "운행 구역 다각형 꼭짓점 (순서대로). DRT·배송로봇에 필요",
       "items": {
         "$ref": "common.schema.json#/$defs/location"
       }
     },
     "odd": {
-      "type": "string",
-      "description": "서비스가 속한 ODD 구역 id"
+      "$ref": "odd-zones.schema.json#/$defs/need"
+    },
+    "pbvRoute": {
+      "type": "object",
+      "required": [
+        "route",
+        "headwayMin"
+      ],
+      "additionalProperties": false,
+      "description": "PBV 노선 서비스 운행 조건",
+      "properties": {
+        "route": {
+          "type": "string",
+          "description": "운행할 노선 id (routes/)"
+        },
+        "headwayMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "배차 간격(분)"
+        },
+        "minPassengerCapacity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "투입 차량의 최소 승객 정원"
+        },
+        "minBatteryPct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "출발 전 최소 배터리(%)"
+        },
+        "depot": {
+          "type": "string",
+          "description": "출발·복귀 차고지 (fleet의 sites id, 생략하면 차량의 home)"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "날마다 운행 임무를 만들 템플릿 (기본 pbv-fixed-route)"
+        }
+      }
     },
     "drt": {
       "type": "object",
@@ -246,17 +284,55 @@
       "if": {
         "properties": {
           "serviceType": {
+            "const": "pbv-route"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "pbvRoute"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "drt"
+              ]
+            },
+            {
+              "required": [
+                "robotDelivery"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
             "const": "drt"
           }
         }
       },
       "then": {
         "required": [
-          "drt"
+          "drt",
+          "area"
         ],
         "not": {
-          "required": [
-            "robotDelivery"
+          "anyOf": [
+            {
+              "required": [
+                "pbvRoute"
+              ]
+            },
+            {
+              "required": [
+                "robotDelivery"
+              ]
+            }
           ]
         }
       }
@@ -271,11 +347,21 @@
       },
       "then": {
         "required": [
-          "robotDelivery"
+          "robotDelivery",
+          "area"
         ],
         "not": {
-          "required": [
-            "drt"
+          "anyOf": [
+            {
+              "required": [
+                "pbvRoute"
+              ]
+            },
+            {
+              "required": [
+                "drt"
+              ]
+            }
           ]
         }
       }

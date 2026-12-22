@@ -16,7 +16,7 @@ import java.util.stream.Stream;
  * 스키마는 spec/schema/에서 읽으므로 저장소의 문법이 바뀌어도 에디터를 다시 빌드할 필요가 없다.
  */
 public final class MissionRepo {
-    public static final List<String> FOLDERS = List.of("routes", "examples", "templates", "fleet", "services", "assignments");
+    public static final List<String> FOLDERS = List.of("routes", "examples", "templates", "odd", "fleet", "services", "assignments");
 
     /** 저장소 안의 YAML 파일 하나. 읽지 못한 파일은 doc이 null이고 error에 이유가 있다. */
     public record RepoFile(Path path, String text, Map<String, Object> doc, String error) {
@@ -160,7 +160,7 @@ public final class MissionRepo {
                 yield (tpl == null ? "order" : tpl) + "." + (mid == null ? "new" : mid);
             }
             case TEMPLATE -> Docs.str(doc, "metadata", "name");
-            case FLEET, SERVICE, ASSIGNMENT -> Docs.str(doc, "metadata", "id");
+            case ODD, FLEET, SERVICE, ASSIGNMENT -> Docs.str(doc, "metadata", "id");
             default -> "new";
         };
         String folder = kind.folder.isEmpty() ? "examples" : kind.folder;

@@ -1,0 +1,21 @@
+# 실패해야 함: ODD 구역 id 중복
+apiVersion: mission.platform/v1alpha1
+kind: OddZoneSet
+metadata:
+  id: bad-odd
+  title: 실패 시험
+zones:
+  - id: z1
+    name: 구역 1
+    area: [{ mapId: demo-map, x: 0, y: 0 }, { mapId: demo-map, x: 10, y: 0 }, { mapId: demo-map, x: 10, y: 10 }]
+    roadTypes: [general]
+    maxSpeedKph: 30
+    timeOfDay: [day]
+    weather: [clear]
+  - id: z1
+    name: 구역 1 다시
+    area: [{ mapId: demo-map, x: 0, y: 0 }, { mapId: demo-map, x: 10, y: 0 }, { mapId: demo-map, x: 10, y: 10 }]
+    roadTypes: [general]
+    maxSpeedKph: 30
+    timeOfDay: [day]
+    weather: [clear]

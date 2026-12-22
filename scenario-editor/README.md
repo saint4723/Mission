@@ -1,14 +1,29 @@
 # 서비스 에디터 (PBV·DRT·배송로봇)
 
-PBV 노선형 서비스는 지도에서 계획하고, DRT·배송로봇 배송 같은 요청형 서비스는 설정만 하고, 차량·로봇을 등록해 서비스에 할당하는 에디터입니다.
+PBV 노선 서비스, DRT, 배송로봇 배송을 서비스별로 단계를 따라 설정하고, 차량·로봇을 등록해 서비스에 할당하는 에디터입니다.
 할당된 차량을 요청에 맞춰 실시간으로 배차하는 일은 통합 운영 플랫폼이 합니다.
 
-| 화면 | 만드는 파일 | 하는 일 |
+위 메뉴는 다음과 같습니다.
+
+| 메뉴 | 다루는 파일 | 하는 일 |
 |---|---|---|
-| PBV 노선형 | `routes/*.yaml`, `examples/pbv-fixed-route.*.yaml` | 지도에서 정류장·경유 지점을 찍어 노선을 만들고, 운행 계획(회차, 차량 수, 첫 출발, 배차 간격, 차고지)을 정함. 서술로 초안 만들기 가능(로컬 실행 때만) |
-| 요청형 서비스 | `services/*.yaml` (`serviceType: drt` 또는 `robot-delivery`) | 운영 구역(지도에서 다각형), 운영 시간, DRT는 가상 정류장·대기·우회 조건, 배송로봇은 배송 거점·화물·수령인 인증 |
-| 차량·로봇 등록 | `fleet/*.yaml` | 차고지·로봇 거점(지도), 차량·로봇의 종류, 능력, 정원·적재, 소속 거점, VDA 5050 식별자 |
-| 할당 | `assignments/*.yaml` | 기간 안에서 차량을 서비스에 요일·시간별로 배정. 차량 종류·능력이 서비스에 맞는지, 같은 차량이 같은 시간에 겹치는지 검사하고 차량별 하루 배정표를 보여 줌 |
+| 서비스 | `services/*.yaml` | 첫 화면. 서비스 카드(상태: 설정 완료, 차량 미할당, 확인 필요)와 **새 서비스 만들기**. 서비스마다 5단계로 설정 |
+| 노선 | `routes/*.yaml` | 지도에서 정류장·경유 지점을 찍어 노선을 그림. 노선은 따로 저장하고 여러 PBV 노선 서비스가 다시 씀 |
+| 차량·로봇 | `fleet/*.yaml` | 차고지·로봇 거점(지도), 차량·로봇의 종류, 능력, 정원·적재, 소속 거점, **운행할 수 있는 ODD** |
+| ODD | `odd/*.yaml` | ODD 구역 정의: 지도 구역, 도로 종류, 제한 속도, 시간대, 날씨, 보도 폭·경사 |
+| 배정표 | `assignments/*.yaml` | 기간 안의 모든 배정과 차량별 하루 배정표 |
+| 파일 | 위 전부 | 파일 목록, YAML 원문, 검증 결과 (고급) |
+
+서비스 단계 (왼쪽은 지도, 오른쪽은 그 단계의 입력만):
+
+| 유형 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| PBV 노선 | 노선 고르기·서비스 ODD | 요일별 첫차·막차, 배차 간격 | 최소 정원·배터리, 차고지, 정차 시간 | 차량 할당 | 확인·저장 |
+| DRT | 운행 구역·가상 정류장·서비스 ODD | 운영 시간 | 최대 대기·우회, 사전 예약, 인원 | 차량 할당 | 확인·저장 |
+| 배송로봇 | 배송 구역·거점·서비스 ODD | 운영 시간 | 수령인 인증, 부재 시 대기, 화물 | 로봇 할당 | 확인·저장 |
+
+차량 할당 단계에서는 차량마다 ODD 불일치(서비스가 요구하는 구역·시간대·날씨를 차량이 못 덮음), 정원 부족, 다른 배정과의 시간 겹침을 바로 보여 줍니다.
+id, 템플릿, 파일 경로는 확인 단계의 **고급 설정**에 있습니다.
 
 ## 여는 방법
 
@@ -29,11 +44,11 @@ https://saint4723.github.io/Mission/service-editor/
   (`--editor.repo`를 빼면 실행한 폴더에서 위로 올라가며 `spec/schema/`가 있는 폴더를 찾습니다).
 
 서버는 이 컴퓨터(127.0.0.1)에서만 열리고, 포트는 mobility-ops 플랫폼(8080)과 겹치지 않게 8765입니다. 설정은 `server/src/main/resources/application.yaml`.
-저장은 `routes/ examples/ fleet/ services/ assignments/` 폴더의 `.yaml`에만 합니다. 템플릿은 저작 도구(`tools/editor/`)에서 고칩니다.
+저장은 `routes/ examples/ odd/ fleet/ services/ assignments/` 폴더의 `.yaml`에만 합니다. 템플릿은 저작 도구(`tools/editor/`)에서 고칩니다.
 
-### 서술로 만들기 (PBV 노선형만)
-로컬 서버에서 **서술로 만들기**를 누르고 노선과 운행 계획을 글로 적으면 Claude(`claude-opus-5-5`)가 노선과 운행 계획 초안을 만듭니다.
-좌표는 추정값이라 지도에서 확인하고 옮긴 뒤 저장합니다. DRT·배송로봇은 요청형이라 서비스 설정 화면에서 직접 정합니다.
+### 서술로 만들기 (PBV 노선만)
+로컬 서버에서 **서술로 만들기**를 누르고 노선과 운행 시간표를 글로 적으면 Claude(`claude-opus-5-5`)가 노선과 운행 계획 초안을 만들고, 에디터가 운행 계획을 반복 운행하는 PBV 노선 서비스로 바꿔 단계별 설정을 엽니다.
+좌표는 추정값이라 노선 화면에서 확인하고 옮긴 뒤 저장합니다. DRT·배송로봇은 요청형이라 서비스 단계에서 직접 정합니다.
 
 인증은 둘 중 하나로 합니다.
 1. 터미널에서 `ant auth login` (Claude Console 계정으로 브라우저 로그인, 키를 만들 필요 없음)
@@ -48,7 +63,13 @@ https://saint4723.github.io/Mission/service-editor/
 폼으로 고치면 파일 맨 위 주석은 남고 중간 주석은 사라집니다.
 
 ## 새 파일 형식
-스키마는 `spec/schema/fleet.schema.json`, `service-config.schema.json`, `assignment.schema.json`. 예시는 `fleet/sejong-fleet.yaml`, `services/`, `assignments/weekday-2027-03.yaml`.
+스키마는 `spec/schema/odd-zones.schema.json`, `fleet.schema.json`, `service-config.schema.json`, `assignment.schema.json`. 예시는 `odd/sejong-odd.yaml`, `fleet/sejong-fleet.yaml`, `services/`, `assignments/weekday-2027-03.yaml`.
+
+- **PBV 노선 서비스** (`serviceType: pbv-route`): `pbvRoute`에 노선 id, 배차 간격, 최소 정원·배터리, 차고지. `hours`의 `from`·`to`는 첫차·막차 출발 시각. 플랫폼이 날마다 이 설정으로 운행 임무(`pbv-fixed-route`)를 만듭니다. `examples/pbv-fixed-route.*.yaml` 같은 1회성 운행 계획(주문)은 그대로 쓸 수 있습니다.
+- **ODD 구역** (`kind: OddZoneSet`, `odd/`): 구역마다 지도 다각형, 도로 종류(일반 도로, 버스 전용 도로, 보도, 횡단보도), 제한 속도, 허용 시간대(주간·야간), 허용 날씨(맑음·비·눈·안개), 보도 폭·경사.
+- **서비스 ODD** (`odd: {zones, timeOfDay, weather}`): 서비스가 운행해야 하는 구역·시간대·날씨.
+- **차량 ODD** (`odd: {zones, timeOfDay, weather, maxSpeedKph, minSidewalkWidthM, maxSlopePct}`): 차량이 운행할 수 있는 조건. 시간대·날씨를 비우면 제한 없음.
+- **할당**: `pbvRoute` 항목의 `ref`는 노선 id가 아니라 PBV 노선 서비스 id입니다. 차량 ODD가 서비스 ODD를 덮지 못하면 검증 오류입니다.
 DRT 요청 1건을 임무로 만드는 템플릿은 `templates/drt-trip.yaml`(serviceType `demand-responsive`).
 
 의미 검증(스키마로 표현하기 어려운 규칙)은 `tools/service_rules.py`와 `web/src/rules.js`가 같은 규칙을 씁니다. 한쪽을 고치면 다른 쪽도 고치고 `web`에서 `npm test`로 두 검증기의 판정이 같은지 확인합니다.

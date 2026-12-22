@@ -34,6 +34,7 @@ public final class SchemaValidator {
             "LockerSet", "lockers.schema.json",
             "Fleet", "fleet.schema.json",
             "ServiceConfig", "service-config.schema.json",
+            "OddZoneSet", "odd-zones.schema.json",
             "Assignment", "assignment.schema.json",
             "TransferPointSet", "transfer-points.schema.json");
 

@@ -1,0 +1,651 @@
+// 서비스 단계별 설정: 유형마다 5단계. 왼쪽은 큰 지도, 오른쪽은 지금 단계의 입력만 보인다.
+// PBV 노선: 노선 / 운행 시간·배차 간격 / 정원·차고지 / 차량 할당 / 확인
+// DRT: 운행 구역·가상 정류장 / 운영 시간 / 대기·우회 / 차량 할당 / 확인
+// 배송로봇: 배송 구역·거점 / 운영 시간 / 배송 조건·인증 / 로봇 할당 / 확인
+import { useState } from 'preact/hooks';
+import { MapView } from './map.jsx';
+import { Field, Text, Num, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
+import { state, edit, addDoc, frameFor, mapIdOf, context } from './store.js';
+import { ServiceMap, HoursEditor, oddPolygons, DAY_OPTS } from './service.jsx';
+import { OddNeedFields, oddText } from './odd.jsx';
+import { pathOf } from './pbv.jsx';
+import { MapOrigin } from './common.jsx';
+import { newRoute, newAssignment } from './newdocs.js';
+import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps } from './rules.js';
+import { saveAll } from './save.js';
+
+export const TYPE_INFO = {
+  'pbv-route': { label: 'PBV 노선', long: 'PBV 노선 서비스', cls: 'pbv', agentType: 'pbv', agentWord: '차량', desc: '저장한 노선을 시간표대로 반복 운행합니다. 플랫폼이 날마다 운행 임무를 만듭니다.', steps: ['노선', '운행 시간·배차 간격', '정원·차고지', '차량 할당', '확인'] },
+  drt: { label: 'DRT', long: '수요응답형 승객 운송 (DRT)', cls: 'drt', agentType: 'pbv', agentWord: '차량', desc: '승객이 부르면 운행 구역 안에서 태웁니다. 요청이 오면 플랫폼이 배차합니다.', steps: ['운행 구역·가상 정류장', '운영 시간', '대기·우회', '차량 할당', '확인'] },
+  'robot-delivery': { label: '배송로봇', long: '실외 배송로봇 배송', cls: 'robot', agentType: 'robot', agentWord: '로봇', desc: '주문이 들어오면 거점에서 로봇이 출발해 건물 출입구까지 배송합니다.', steps: ['배송 구역·거점', '운영 시간', '배송 조건·인증', '로봇 할당', '확인'] },
+};
+
+const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const dayText = (days) => {
+  const d = days || DAYS;
+  if (d.length === 7) return '매일';
+  if (d.join() === 'mon,tue,wed,thu,fri') return '평일';
+  if (d.join() === 'sat,sun') return '주말';
+  return d.map((x) => DAY_LABEL[x]).join('·');
+};
+export const hoursText = (hours) => (hours || []).map((h) => `${dayText(h.days)} ${h.from}~${h.to}`).join(' · ');
+
+// 이 서비스에 배정된 차량들 (모든 할당 파일)
+export function assignedAgents(id, type) {
+  const kind = KIND_OF_SERVICE_TYPE[type];
+  const out = new Set();
+  for (const f of state.files) if (f.doc?.kind === 'Assignment') for (const e of f.doc.entries || []) if (e.service?.kind === kind && e.service?.ref === id) for (const a of e.agents || []) out.add(a);
+  return [...out];
+}
+
+// 할당 파일에서 이 서비스 항목의 검증 오류
+export function assignmentIssues(doc) {
+  const kind = KIND_OF_SERVICE_TYPE[doc.serviceType];
+  return state.files.filter((x) => x.doc?.kind === 'Assignment').flatMap((x) => (x.doc.entries || []).flatMap((e, i) => (e.service?.kind === kind && e.service?.ref === doc.metadata?.id ? issuesAt(x.issues, 'entries', i) : [])));
+}
+
+// 검증 오류가 어느 단계의 것인지
+function stepOf(path) {
+  const [a, b] = path;
+  if (a === 'metadata' || a === 'odd' || a === 'area' || a === 'serviceType') return 0;
+  if (a === 'hours') return 1;
+  if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
+  if (a === 'drt') return b === 'pickupMode' || b === 'virtualStops' ? 0 : b === 'template' ? 4 : 2;
+  if (a === 'robotDelivery') return b === 'hubs' ? 0 : b === 'template' ? 4 : 2;
+  return 4;
+}
+
+// 서비스 카드에 보일 단계별 완료 여부와 상태
+export function serviceStatus(f) {
+  const doc = f.doc;
+  const info = TYPE_INFO[doc.serviceType];
+  const ctx = context();
+  const bad = new Set(f.issues.map((i) => stepOf(i.path)));
+  const agents = assignedAgents(doc.metadata?.id, doc.serviceType);
+  const assignIssues = assignmentIssues(doc);
+  if (assignIssues.length) bad.add(3);
+  let first;
+  if (doc.serviceType === 'pbv-route') first = !!ctx.registry.routes.get(doc.pbvRoute?.route);
+  else if (doc.serviceType === 'drt') first = (doc.area || []).length >= 3 && (doc.drt?.pickupMode !== 'virtualStops' || (doc.drt?.virtualStops || []).length > 0);
+  else first = (doc.area || []).length >= 3 && (doc.robotDelivery?.hubs || []).length > 0;
+  const labels = { 'pbv-route': ['노선', '운행 시간', '차량 조건'], drt: ['구역', '운영 시간', '배차 조건'], 'robot-delivery': ['구역', '운영 시간', '배송 조건'] }[doc.serviceType];
+  const checks = [
+    { label: labels[0], ok: first && !bad.has(0) },
+    { label: labels[1], ok: (doc.hours || []).length > 0 && !bad.has(1) },
+    { label: labels[2], ok: !bad.has(2) },
+    { label: info.agentWord, ok: agents.length > 0 && !bad.has(3) },
+  ];
+  const n = f.issues.length + assignIssues.length;
+  const badge = n ? { text: `확인 필요 ${n}건`, cls: 'bad' } : !agents.length ? { text: `${info.agentWord} 미할당`, cls: 'warn' } : checks.every((c) => c.ok) ? { text: '설정 완료', cls: 'ok' } : { text: '설정 중', cls: 'warn' };
+  return { checks, badge, agents };
+}
+
+export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onShowFile }) {
+  const f = state.files.find((x) => x.path === path);
+  if (!f || !f.doc || f.doc.kind !== 'ServiceConfig' || !TYPE_INFO[f.doc.serviceType]) {
+    return (
+      <div class="pad">
+        <p>서비스 파일을 찾지 못했습니다.</p>
+        <button onClick={onClose}>서비스 목록으로</button>
+      </div>
+    );
+  }
+  const doc = f.doc;
+  const info = TYPE_INFO[doc.serviceType];
+  const badSteps = new Set(f.issues.map((i) => stepOf(i.path)));
+  if (assignmentIssues(doc).length) badSteps.add(3);
+  const last = info.steps.length - 1;
+  const related = relatedPaths(f);
+  return (
+    <div class="wizard">
+      <div class="wiz-head">
+        <button onClick={onClose}>← 서비스 목록</button>
+        <span class={`tbadge ${info.cls}`}>{info.label}</span>
+        <b class="wiz-title">{doc.metadata?.title || doc.metadata?.id}</b>
+        <ol class="stepper">
+          {info.steps.map((s, i) => (
+            <li>
+              <button class={`${i === step ? 'on' : ''}${i < step ? ' done' : ''}`} onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}>
+                <span class="num">{i + 1}</span>
+                {s}
+                {badSteps.has(i) && <span class="dot bad" title="확인할 오류가 있음" />}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div class="wiz-body two-col">
+        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} /> : <ServiceMap file={f} editable={step === 0} key={`${f.path}:${step === 0}`} />}
+        <div class="col-form wiz-panel">
+          <h2 class="step-title">
+            {step + 1}. {info.steps[step]}
+          </h2>
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onShowFile={onShowFile} />
+          <div class="wiz-foot">
+            <button disabled={step === 0} onClick={() => setStep(step - 1)}>
+              이전
+            </button>
+            <span class="grow" />
+            {step < last ? (
+              <button class="accent" onClick={() => setStep(step + 1)}>
+                다음: {info.steps[step + 1]}
+              </button>
+            ) : (
+              <button class="accent" onClick={() => saveAll(related)}>
+                저장
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 이 서비스와 함께 바뀌는 파일: 서비스, 노선, 할당
+function relatedPaths(f) {
+  const doc = f.doc;
+  const out = [f.path];
+  for (const x of state.files) {
+    if (doc.serviceType === 'pbv-route' && x.doc?.kind === 'Route' && x.doc.metadata?.id === doc.pbvRoute?.route) out.push(x.path);
+    if (x.doc?.kind === 'Assignment' && (x.doc.entries || []).some((e) => e.service?.ref === doc.metadata?.id)) out.push(x.path);
+  }
+  return out;
+}
+
+function routeFileOf(id) {
+  return state.files.find((x) => x.doc?.kind === 'Route' && x.doc.metadata?.id === id) || null;
+}
+
+// PBV 노선 서비스의 지도: 노선을 보여 준다 (노선 편집은 ‘노선’ 화면에서)
+function RouteMap({ svc }) {
+  const ctx = context();
+  const rf = routeFileOf(svc.doc.pbvRoute?.route);
+  const route = rf?.doc;
+  const mapId = route ? mapIdOf(route) : 'demo-map';
+  const frame = frameFor(mapId);
+  const stops = route?.stops || [];
+  const lines = route ? [{ locs: pathOf(stops), color: '#1d4ed8' }] : [];
+  if (route?.returnStops) lines.push({ locs: pathOf(route.returnStops), color: '#d97706', dash: '6 6' });
+  const depot = ctx.registry.sites.get(svc.doc.pbvRoute?.depot);
+  const points = [...stops.map((s, i) => ({ key: `s:${i}`, loc: s.location, label: String(i + 1), kind: 'stop', title: s.name })), ...(depot ? [{ key: 'depot', loc: depot.location, label: depot.name || depot.id, kind: 'depot' }] : [])];
+  return (
+    <div class="col-map">
+      <MapView frame={frame} fitKey={`${svc.path}:${route?.metadata?.id}`} points={points} lines={lines} polygons={oddPolygons(svc.doc.odd, ctx)} hint={route ? '' : '노선을 고르면 지도에 보입니다'} />
+      <MapOrigin mapId={mapId} />
+    </div>
+  );
+}
+
+function StepBody({ f, step, onOpenRoute, onShowFile }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const issues = f.issues;
+  const t = doc.serviceType;
+  if (step === 3) return <VehicleStep f={f} />;
+  if (step === 4) return <ReviewStep f={f} onShowFile={onShowFile} />;
+  if (step === 1) {
+    return (
+      <>
+        <p class="muted">{t === 'pbv-route' ? '요일별로 첫차와 막차 출발 시각을 정합니다. 평일과 주말을 다르게 하려면 줄을 추가하세요.' : '요일별로 서비스를 운영하는 시간을 정합니다.'}</p>
+        <HoursEditor file={f} pbv={t === 'pbv-route'} />
+        {t === 'pbv-route' && (
+          <div class="grid gap-top">
+            <Field label="배차 간격(분)" issues={issuesAt(issues, 'pbvRoute', 'headwayMin')}>
+              <Num integer min={1} value={doc.pbvRoute.headwayMin} onChange={(v) => up((d) => (d.pbvRoute.headwayMin = v))} />
+            </Field>
+            <Field label="하루 운행 횟수">
+              <span>
+                {(doc.hours || [])
+                  .map((h) => {
+                    const n = minutes(h.to) > minutes(h.from) ? Math.floor((minutes(h.to) - minutes(h.from)) / doc.pbvRoute.headwayMin) + 1 : 0;
+                    return `${dayText(h.days)} ${n}회`;
+                  })
+                  .join(' · ')}
+              </span>
+            </Field>
+          </div>
+        )}
+      </>
+    );
+  }
+  if (step === 0) {
+    return (
+      <>
+        <Field label="서비스 이름" issues={issuesAt(issues, 'metadata', 'title')}>
+          <Text value={doc.metadata?.title} onChange={(v) => up((d) => (d.metadata.title = v))} />
+        </Field>
+        {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
+        {t === 'drt' && <DrtAreaStep f={f} />}
+        {t === 'robot-delivery' && <RobotAreaStep f={f} />}
+        <h3 class="sub">서비스 ODD</h3>
+        <OddNeedFields odd={doc.odd} issues={issuesAt(issues, 'odd')} onChange={(v) => up((d) => setOrDelete(d, 'odd', v))} />
+      </>
+    );
+  }
+  // step 2
+  if (t === 'pbv-route') return <PbvVehicleRules f={f} />;
+  if (t === 'drt') return <DrtRules f={f} />;
+  return <RobotRules f={f} />;
+}
+
+function PbvRouteStep({ f, onOpenRoute }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const ctx = context();
+  const routes = [...ctx.registry.routes.values()];
+  const route = ctx.registry.routes.get(doc.pbvRoute.route);
+  const drawNew = () => {
+    const taken = new Set(state.files.map((x) => x.doc?.metadata?.id).filter(Boolean));
+    const r = newRoute(taken);
+    const keep = state.active;
+    addDoc(r, '# PBV 노선 (서비스 에디터에서 만듦)');
+    state.active = keep;
+    up((d) => (d.pbvRoute.route = r.metadata.id));
+    onOpenRoute(r.metadata.id);
+  };
+  return (
+    <>
+      <Field label="운행할 노선" hint="노선은 따로 저장해 두고 여러 서비스에서 다시 씁니다" issues={issuesAt(f.issues, 'pbvRoute', 'route')}>
+        <Select value={doc.pbvRoute.route} options={routes.map((r) => [r.metadata.id, `${r.metadata.title || r.metadata.id} · 정류장 ${(r.stops || []).length}개`])} placeholder="노선 선택" onChange={(v) => up((d) => (d.pbvRoute.route = v))} />
+      </Field>
+      <div class="btn-row">
+        <button disabled={!route} onClick={() => onOpenRoute(doc.pbvRoute.route)}>
+          노선 편집
+        </button>
+        <button onClick={drawNew}>+ 새 노선 그리기</button>
+      </div>
+      {route && (
+        <p class="muted small">
+          {route.shape === 'round-trip' ? '왕복' : route.shape === 'loop' ? '순환' : '편도'} · 정류장 {(route.stops || []).map((s) => s.name).join(' → ')} · 노선 ODD 구역 {context().registry.zones.get(route.odd)?.name || route.odd}
+        </p>
+      )}
+    </>
+  );
+}
+
+function DrtAreaStep({ f }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const drt = doc.drt;
+  return (
+    <>
+      <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 구역 꼭짓점을 찍고, ‘가상 정류장 찍기’로 승하차 지점을 찍습니다.</p>
+      <Field label="승하차 방식">
+        <Select
+          value={drt.pickupMode}
+          options={[
+            ['virtualStops', '가상 정류장에서만 승하차'],
+            ['doorToDoor', '구역 안 어디서나 (문 앞)'],
+          ]}
+          onChange={(v) => up((d) => (d.drt.pickupMode = v))}
+        />
+      </Field>
+      {drt.pickupMode === 'virtualStops' && (
+        <div class="gap-top">
+          {issuesAt(f.issues, 'drt', 'virtualStops').map((i) => (
+            <div class="err">{i.msg}</div>
+          ))}
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>가상 정류장</th>
+                <th>id</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {(drt.virtualStops || []).map((s, i) => (
+                <tr>
+                  <td>
+                    <Text value={s.name} onChange={(v) => up((d) => (d.drt.virtualStops[i].name = v))} />
+                  </td>
+                  <td class="mono muted">{s.id}</td>
+                  <td class="row-btns">
+                    <button class="icon danger" aria-label="정류장 삭제" onClick={() => up((d) => d.drt.virtualStops.splice(i, 1))}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RobotAreaStep({ f }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const bases = [...context().registry.sites.values()].filter((s) => s.kind === 'robotBase');
+  return (
+    <>
+      <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 배송 구역을 그립니다. 로봇 거점을 누르면 배송 거점으로 쓰거나 뺍니다.</p>
+      <Field label="배송 거점" hint="차량·로봇 등록의 로봇 거점" issues={issuesAt(f.issues, 'robotDelivery', 'hubs')}>
+        <Chips value={doc.robotDelivery.hubs || []} options={bases.map((s) => [s.id, s.name || s.id])} onChange={(v) => up((d) => (d.robotDelivery.hubs = v))} />
+        {!bases.length && <span class="muted small">로봇 거점이 없습니다. ‘차량·로봇’ 메뉴에서 먼저 추가하세요.</span>}
+      </Field>
+    </>
+  );
+}
+
+function PbvVehicleRules({ f }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const set = (k, v) => up((d) => setOrDelete(d.pbvRoute, k, v));
+  const depots = [...context().registry.sites.values()].filter((s) => s.kind === 'depot');
+  const rf = routeFileOf(doc.pbvRoute.route);
+  return (
+    <div class="grid">
+      <Field label="최소 승객 정원" hint="이보다 정원이 작은 차량은 배정할 때 알려 줍니다">
+        <Num integer min={1} allowEmpty value={doc.pbvRoute.minPassengerCapacity} onChange={(v) => set('minPassengerCapacity', v)} />
+      </Field>
+      <Field label="출발 전 최소 배터리(%)">
+        <Num integer min={0} max={100} allowEmpty value={doc.pbvRoute.minBatteryPct} onChange={(v) => set('minBatteryPct', v)} />
+      </Field>
+      <Field label="출발·복귀 차고지" issues={issuesAt(f.issues, 'pbvRoute', 'depot')}>
+        <Select value={doc.pbvRoute.depot} options={depots.map((s) => [s.id, s.name || s.id])} placeholder="차량의 소속 차고지" onChange={(v) => set('depot', v)} />
+      </Field>
+      <Field label="정류장 기본 정차(초)" hint={rf ? '노선에 저장됩니다 (이 노선을 쓰는 모든 서비스에 적용)' : '노선을 먼저 고르세요'}>
+        <Num integer min={0} allowEmpty value={rf?.doc.defaultDwellSec} onChange={(v) => rf && edit((d) => setOrDelete(d, 'defaultDwellSec', v), rf.path)} />
+      </Field>
+    </div>
+  );
+}
+
+function DrtRules({ f }) {
+  const drt = f.doc.drt;
+  const set = (k, v) => edit((d) => setOrDelete(d.drt, k, v), f.path);
+  return (
+    <div class="grid">
+      <Field label="최대 대기(분)" hint="요청 후 탑승까지">
+        <Num integer min={1} value={drt.maxWaitMin} onChange={(v) => set('maxWaitMin', v)} />
+      </Field>
+      <Field label="최대 우회(분)" hint="직행 대비 더 걸려도 되는 시간">
+        <Num integer min={0} value={drt.maxDetourMin} onChange={(v) => set('maxDetourMin', v)} />
+      </Field>
+      <Field label="사전 예약(분)" hint="0이면 즉시 호출만">
+        <Num integer min={0} allowEmpty value={drt.advanceBookingMin} onChange={(v) => set('advanceBookingMin', v)} />
+      </Field>
+      <Field label="요청당 최대 인원">
+        <Num integer min={1} allowEmpty value={drt.maxPartySize} onChange={(v) => set('maxPartySize', v)} />
+      </Field>
+    </div>
+  );
+}
+
+function RobotRules({ f }) {
+  const rd = f.doc.robotDelivery;
+  const up = (fn) => edit(fn, f.path);
+  const set = (k, v) => up((d) => setOrDelete(d.robotDelivery, k, v));
+  return (
+    <div class="grid">
+      <Field label="수령인 인증" hint="무인증 수령은 허용하지 않습니다" issues={issuesAt(f.issues, 'robotDelivery', 'handoverMethods')}>
+        <Chips
+          value={rd.handoverMethods || []}
+          options={[
+            ['pin', 'PIN'],
+            ['qr', 'QR'],
+          ]}
+          onChange={(v) => up((d) => (d.robotDelivery.handoverMethods = v))}
+        />
+      </Field>
+      <Field label="부재 시 대기(분)" hint="지나면 픽업지로 반송">
+        <Num integer min={1} allowEmpty value={rd.handoverWaitMin} onChange={(v) => set('handoverWaitMin', v)} />
+      </Field>
+      <Field label="최대 무게(kg)">
+        <Num min={0.1} value={rd.maxWeightKg} onChange={(v) => set('maxWeightKg', v)} />
+      </Field>
+      <Field label="화물 크기" issues={issuesAt(f.issues, 'robotDelivery', 'sizes')}>
+        <Chips value={rd.sizes || []} options={['S', 'M', 'L']} onChange={(v) => up((d) => (d.robotDelivery.sizes = v))} />
+      </Field>
+      <Field label="온도" wide>
+        <Chips
+          value={rd.temperatures || []}
+          options={[
+            ['ambient', '상온'],
+            ['chilled', '냉장'],
+            ['frozen', '냉동'],
+          ]}
+          onChange={(v) => set('temperatures', v)}
+        />
+      </Field>
+    </div>
+  );
+}
+
+// 차량 할당: 할당 파일에서 이 서비스 항목을 고친다. 차량마다 ODD·정원·다른 배정과 겹침을 바로 보여 준다
+function VehicleStep({ f }) {
+  const doc = f.doc;
+  const info = TYPE_INFO[doc.serviceType];
+  const kind = KIND_OF_SERVICE_TYPE[doc.serviceType];
+  const id = doc.metadata?.id;
+  const ctx = context();
+  const files = state.files.filter((x) => x.doc?.kind === 'Assignment');
+  const [pick, setPick] = useState(null);
+  const target = files.find((x) => x.path === pick) || files.find((x) => (x.doc.entries || []).some((e) => e.service?.ref === id)) || files[0];
+  const agents = [...ctx.registry.agents.values()].filter((a) => a.type === info.agentType);
+
+  if (!agents.length) return <p class="err">등록된 {info.agentWord}가 없습니다. ‘차량·로봇’ 메뉴에서 먼저 등록하세요.</p>;
+  if (!target) {
+    return (
+      <div>
+        <p>할당 파일이 없습니다. 기간(예: 한 달)을 정한 할당 파일을 만들고 배정합니다.</p>
+        <button
+          class="accent"
+          onClick={() => {
+            const keep = state.active;
+            addDoc(newAssignment(new Set(state.files.map((x) => x.doc?.metadata?.id).filter(Boolean))), '# 할당 (서비스 에디터에서 만듦)');
+            state.active = keep;
+          }}
+        >
+          할당 파일 만들기
+        </button>
+      </div>
+    );
+  }
+  const up = (fn) => edit(fn, target.path);
+  const mine = (target.doc.entries || []).map((e, i) => [e, i]).filter(([e]) => e.service?.kind === kind && e.service?.ref === id);
+  const addEntry = () => {
+    const hours = doc.hours || [];
+    const days = DAYS.filter((d) => hours.some((h) => h.days.includes(d)));
+    const from = hours.length ? fmt(Math.min(...hours.map((h) => minutes(h.from)))) : '09:00';
+    const to = hours.length ? fmt(Math.max(...hours.map((h) => minutes(h.to)))) : '18:00';
+    // PBV 노선 서비스는 막차가 노선을 다 돌 때까지 차량이 필요하므로 끝 시각을 한 시간 늘려 둔다
+    const end = doc.serviceType === 'pbv-route' ? fmt(Math.min(minutes(to) + 60, 24 * 60)) : to;
+    up((d) => (d.entries ||= []).push({ service: { kind, ref: id }, agents: [], ...(days.length && days.length < 7 ? { days } : {}), from, to: end }));
+  };
+  return (
+    <div>
+      <p class="muted small">
+        기간·요일·시간대별로 이 서비스에 쓸 {info.agentWord}를 고릅니다. 그 안에서 어느 {info.agentWord}를 보낼지는 플랫폼이 실시간으로 정합니다.
+      </p>
+      <Field label="할당 파일 (기간)">
+        <Select value={target.path} options={files.map((x) => [x.path, `${x.doc.metadata?.title || x.doc.metadata?.id} · ${x.doc.validFrom}~${x.doc.validTo}`])} onChange={setPick} />
+      </Field>
+      {mine.map(([e, i]) => (
+        <EntryCard f={f} target={target} e={e} i={i} agents={agents} />
+      ))}
+      {!mine.length && <p class="warn-box">아직 이 서비스에 배정한 {info.agentWord}가 없습니다.</p>}
+      <button class={mine.length ? '' : 'accent'} onClick={addEntry}>
+        + 시간대별 배정 추가
+      </button>
+    </div>
+  );
+}
+
+function EntryCard({ f, target, e, i, agents }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, target.path);
+  const issues = issuesAt(target.issues, 'entries', i);
+  const allDay = !e.from;
+  const everyDay = !e.days;
+  const warnsOf = (a) => {
+    const w = oddGaps(a, doc).map((g) => `ODD 불일치: ${g}`);
+    if (doc.serviceType === 'pbv-route' && doc.pbvRoute.minPassengerCapacity && a.passengerCapacity < doc.pbvRoute.minPassengerCapacity) w.push(`정원 ${a.passengerCapacity}명 < 최소 ${doc.pbvRoute.minPassengerCapacity}명`);
+    const mineSlots = slots(e);
+    for (const x of state.files) {
+      if (x.doc?.kind !== 'Assignment') continue;
+      (x.doc.entries || []).forEach((o, j) => {
+        if ((x === target && j === i) || !(o.agents || []).includes(a.id)) return;
+        const hit = slots(o).find(([d, s, t]) => mineSlots.some(([d2, s2, t2]) => d === d2 && s < t2 && s2 < t));
+        if (hit) {
+          const svc = context().registry.services.get(o.service?.ref);
+          w.push(`다른 배정과 겹침: ${svc?.metadata?.title || o.service?.ref} ${o.from || '00:00'}~${o.to || '24:00'}`);
+        }
+      });
+    }
+    return w;
+  };
+  return (
+    <div class={`entry-card${issues.length ? ' bad' : ''}`}>
+      <div class="entry-head">
+        <b>배정 {i + 1}</b>
+        <span class="muted small">
+          {dayText(e.days)} {e.from ? `${e.from}~${e.to}` : '종일'}
+        </span>
+        <span class="grow" />
+        <button class="icon danger" aria-label="이 배정 삭제" onClick={() => up((d) => d.entries.splice(i, 1))}>
+          ✕
+        </button>
+      </div>
+      <div class="entry-when">
+        <label class="inline">
+          <input type="checkbox" checked={everyDay} onChange={(ev) => up((d) => (ev.currentTarget.checked ? delete d.entries[i].days : (d.entries[i].days = [...DAYS])))} /> 매일
+        </label>
+        {!everyDay && <Chips value={e.days} options={DAY_OPTS} onChange={(v) => up((d) => setOrDelete(d.entries[i], 'days', v))} />}
+        <label class="inline">
+          <input
+            type="checkbox"
+            checked={allDay}
+            onChange={(ev) =>
+              up((d) => {
+                if (ev.currentTarget.checked) {
+                  delete d.entries[i].from;
+                  delete d.entries[i].to;
+                } else Object.assign(d.entries[i], { from: '09:00', to: '18:00' });
+              })
+            }
+          />{' '}
+          종일
+        </label>
+        {!allDay && (
+          <span class="inline">
+            <Time value={e.from} onChange={(v) => up((d) => (d.entries[i].from = v))} /> ~ <Time value={e.to} onChange={(v) => up((d) => (d.entries[i].to = v))} />
+          </span>
+        )}
+      </div>
+      <div class="vehicles">
+        {agents.map((a) => {
+          const on = (e.agents || []).includes(a.id);
+          const warns = warnsOf(a);
+          return (
+            <button class={`vehicle${on ? ' on' : ''}${warns.length ? ' warned' : ''}`} aria-pressed={on} onClick={() => up((d) => (d.entries[i].agents = on ? d.entries[i].agents.filter((x) => x !== a.id) : [...d.entries[i].agents, a.id]))}>
+              <span class="check" aria-hidden="true">
+                {on ? '✓' : ''}
+              </span>
+              <span class="v-main">
+                <b>
+                  {a.id} · {a.name}
+                </b>
+                <span class="muted small">
+                  {a.type === 'pbv' ? `정원 ${a.passengerCapacity}명` : `${a.cargo?.maxWeightKg}kg ${(a.cargo?.sizes || []).join('/')}`}
+                  {` · ${oddText(a.odd)}`}
+                </span>
+                {warns.map((w) => (
+                  <span class="v-warn">{w}</span>
+                ))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {issues.map((x) => (
+        <div class="err">{x.msg}</div>
+      ))}
+    </div>
+  );
+}
+
+function ReviewStep({ f, onShowFile }) {
+  const doc = f.doc;
+  const info = TYPE_INFO[doc.serviceType];
+  const ctx = context();
+  const up = (fn) => edit(fn, f.path);
+  const [adv, setAdv] = useState(false);
+  const block = BLOCK[doc.serviceType];
+  const st = serviceStatus(f);
+  const odd = doc.odd;
+  const rows = [['유형', info.long], ['운영 시간', hoursText(doc.hours) || '없음']];
+  if (doc.serviceType === 'pbv-route') {
+    const r = ctx.registry.routes.get(doc.pbvRoute.route);
+    rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || '차량의 소속 차고지']);
+  } else if (doc.serviceType === 'drt') {
+    const d = doc.drt;
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개`], ['승하차', d.pickupMode === 'virtualStops' ? `가상 정류장 ${(d.virtualStops || []).length}곳` : '문 앞'], ['대기·우회', `최대 대기 ${d.maxWaitMin}분 · 우회 ${d.maxDetourMin}분`]);
+  } else {
+    const d = doc.robotDelivery;
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+  }
+  rows.push(['ODD', odd ? `${odd.zones.map((z) => ctx.registry.zones.get(z)?.name || z).join(', ')}${odd.timeOfDay ? ` · ${odd.timeOfDay.map((x) => TIME_LABEL[x]).join('·')}` : ''}${odd.weather ? ` · ${odd.weather.map((x) => WEATHER_LABEL[x]).join('·')}` : ''}` : '없음']);
+  rows.push([info.agentWord, st.agents.join(', ') || '미할당']);
+  const all = [...f.issues, ...assignmentIssues(doc)];
+  return (
+    <div>
+      <dl class="review">
+        {rows.map(([k, v]) => (
+          <>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </>
+        ))}
+      </dl>
+      {all.length ? (
+        <div class="err-box">
+          <b>저장 전에 확인할 점 {all.length}건</b>
+          <ul>
+            {all.map((x) => (
+              <li>{x.msg}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p class="ok-box">검증을 통과했습니다. 저장하면 플랫폼이 이 설정으로 운영합니다.</p>
+      )}
+      <button class="link adv-toggle" aria-expanded={adv} onClick={() => setAdv(!adv)}>
+        고급 설정 (id, 템플릿, 파일) {adv ? '▲' : '▼'}
+      </button>
+      {adv && (
+        <div class="grid">
+          <Field label="서비스 id" hint="할당 파일이 이 id로 가리킵니다" issues={issuesAt(f.issues, 'metadata', 'id')}>
+            <Text
+              mono
+              value={doc.metadata?.id}
+              onChange={(v) => {
+                const old = doc.metadata.id;
+                up((d) => (d.metadata.id = v));
+                for (const x of state.files) if (x.doc?.kind === 'Assignment' && (x.doc.entries || []).some((e) => e.service?.ref === old)) edit((d) => d.entries.forEach((e) => e.service.ref === old && (e.service.ref = v)), x.path);
+              }}
+            />
+          </Field>
+          <Field label="임무 템플릿" issues={issuesAt(f.issues, block, 'template')}>
+            <Select value={doc[block].template || DEFAULT_TEMPLATE[doc.serviceType]} options={[...ctx.templateNames].sort()} onChange={(v) => up((d) => setOrDelete(d[block], 'template', v === DEFAULT_TEMPLATE[doc.serviceType] ? undefined : v))} />
+          </Field>
+          <Field label="설명" wide>
+            <Text value={doc.metadata?.description} onChange={(v) => up((d) => setOrDelete(d.metadata, 'description', v))} />
+          </Field>
+          <Field label="파일" wide>
+            <span class="btn-row">
+              <span class="mono">{f.path}</span>
+              <button class="small" onClick={() => onShowFile(f.path)}>
+                YAML 보기
+              </button>
+            </span>
+          </Field>
+        </div>
+      )}
+    </div>
+  );
+}

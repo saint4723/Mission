@@ -5,6 +5,7 @@ import { Field, Text, Num, Select, Chips, issuesAt, setOrDelete } from './form.j
 import { edit, frameFor, mapIdOf, state } from './store.js';
 import { MapOrigin } from './common.jsx';
 import { newAgent, CAPABILITIES } from './newdocs.js';
+import { OddCapFields, oddText } from './odd.jsx';
 
 const SITE_KINDS = [
   ['depot', '차고지'],
@@ -159,6 +160,7 @@ export function FleetEditor({ file }) {
                       {a.type === 'pbv' ? `정원 ${a.passengerCapacity ?? '?'}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}` : ''}
                       {a.home ? ` · ${a.home}` : ''}
                       {used.has(a.id) ? ' · 할당됨' : ''}
+                      {` · ${oddText(a.odd)}`}
                     </span>
                     <span class="grow" />
                     <button class="icon danger" title="삭제" onClick={(e) => (e.stopPropagation(), up((d) => d.agents.splice(i, 1)), setOpen(null))}>
@@ -241,9 +243,7 @@ function AgentForm({ a, i, up, siteOpts }) {
           </Field>
         </>
       )}
-      <Field label="ODD 구역" hint="쉼표로 구분">
-        <Text value={(a.odd || []).join(', ')} onChange={(v) => set((x) => setOrDelete(x, 'odd', v.split(',').map((s) => s.trim()).filter(Boolean)))} />
-      </Field>
+      <OddCapFields odd={a.odd} robot={a.type === 'robot'} onChange={(v) => set((x) => setOrDelete(x, 'odd', v))} />
       <Field label="VDA 5050 제조사">
         <Text value={a.vda5050?.manufacturer} onChange={(v) => set((x) => (v ? ((x.vda5050 ||= { serialNumber: x.id }).manufacturer = v) : delete x.vda5050))} />
       </Field>

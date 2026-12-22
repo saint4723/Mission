@@ -17,7 +17,10 @@ area:
   - { mapId: demo-map, x: 2600, y: -500 }
   - { mapId: demo-map, x: 2600, y: 1900 }
   - { mapId: demo-map, x: -600, y: 1900 }
-odd: road-zone
+odd:
+  zones: [road-zone]
+  timeOfDay: [day, night]
+  weather: [clear, rain]
 drt:
   pickupMode: virtualStops
   virtualStops:

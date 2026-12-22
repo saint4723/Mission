@@ -1,10 +1,8 @@
-// PBV 노선형: 노선(Route)을 지도에서 그리고, 운행 계획(MissionSpec, pbv-fixed-route)을 정한다
+// PBV 노선(Route)을 지도에서 그린다. 임무 명세(MissionSpec) 폼도 여기 있다 (파일 화면에서 씀)
 import { useState } from 'preact/hooks';
 import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, issuesAt, setOrDelete } from './form.jsx';
-import { edit, frameFor, mapIdOf, context, state, addDoc, setActive } from './store.js';
-import { latestTemplate } from './validate.js';
-import { newPbvPlan } from './newdocs.js';
+import { edit, frameFor, mapIdOf, context, state, setActive } from './store.js';
 import { MapOrigin } from './common.jsx';
 
 const SHAPES = [
@@ -14,7 +12,7 @@ const SHAPES = [
 ];
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function pathOf(stops) {
+export function pathOf(stops) {
   const out = [];
   for (const s of stops || []) {
     out.push(s.location);
@@ -31,7 +29,7 @@ function nextStopId(doc) {
   return `S${String(n).padStart(2, '0')}`;
 }
 
-export function RouteEditor({ file }) {
+export function RouteEditor({ file, onOpenService, onNewService }) {
   const doc = file.doc;
   const [sel, setSel] = useState(null); // 선택한 정류장 번호
   const [mode, setMode] = useState('stop'); // stop | via
@@ -91,15 +89,8 @@ export function RouteEditor({ file }) {
   if (doc.returnStops) lines.push({ locs: pathOf(doc.returnStops), color: '#d97706', dash: '6 6' });
 
   const issues = file.issues;
-  const plans = state.files.filter((f) => f.doc?.kind === 'MissionSpec' && f.doc.params?.route === doc.metadata?.id);
+  const services = state.files.filter((f) => f.doc?.kind === 'ServiceConfig' && f.doc.serviceType === 'pbv-route' && f.doc.pbvRoute?.route === doc.metadata?.id);
   const len = lengthOf(fwd);
-
-  const makePlan = () => {
-    const ctx = context();
-    const tpl = latestTemplate(ctx, 'pbv-fixed-route');
-    const taken = new Set(state.files.map((f) => f.doc?.metadata?.id));
-    addDoc(newPbvPlan(taken, tpl?.metadata.version, doc.metadata.id), '# PBV 운행 계획 (서비스 에디터에서 만듦)');
-  };
 
   return (
     <div class="editor two-col">
@@ -162,8 +153,8 @@ export function RouteEditor({ file }) {
             <Field label="운행 형태" wide>
               <Select value={doc.shape || 'one-way'} options={SHAPES} onChange={(v) => up((d) => (d.shape = v))} />
             </Field>
-            <Field label="ODD 구역">
-              <Text mono value={doc.odd} onChange={(v) => up((d) => (d.odd = v))} />
+            <Field label="ODD 구역" hint="노선이 지나는 ODD 구역" issues={issuesAt(file.issues, 'odd')}>
+              <Select value={doc.odd} options={[...context().registry.zones.values()].map((z) => [z.id, z.name || z.id])} onChange={(v) => up((d) => (d.odd = v))} />
             </Field>
             <Field label="기본 정차(초)">
               <Num integer min={0} value={doc.defaultDwellSec} onChange={(v) => up((d) => (d.defaultDwellSec = v))} />
@@ -225,20 +216,23 @@ export function RouteEditor({ file }) {
           {!list.length && <p class="muted">지도를 눌러 첫 정류장을 찍으세요.</p>}
         </section>
         <section>
-          <h3>이 노선의 운행 계획</h3>
-          {plans.map((p) => (
+          <h3>이 노선을 쓰는 서비스</h3>
+          {services.map((p) => (
             <div class="link-row">
-              <a href="#" onClick={(e) => (e.preventDefault(), setActive(p.path))}>
-                {p.doc.metadata.id}
+              <a href="#" onClick={(e) => (e.preventDefault(), (onOpenService || setActive)(p.path))}>
+                {p.doc.metadata.title || p.doc.metadata.id}
               </a>
               <span class="muted">
-                {p.doc.params.tripCount}회 · {p.doc.params.vehicleCount}대 · {p.doc.params.headwayMin}분 간격
+                {p.doc.pbvRoute.headwayMin}분 간격 · {(p.doc.hours || []).map((h) => `${h.from}~${h.to}`).join(', ')}
               </span>
             </div>
           ))}
-          <button onClick={makePlan} disabled={!doc.metadata?.id}>
-            + 운행 계획 만들기
-          </button>
+          {!services.length && <p class="muted small">아직 없습니다. 노선은 여러 서비스에서 다시 쓸 수 있습니다.</p>}
+          {onNewService && (
+            <button onClick={() => onNewService(doc.metadata.id)} disabled={!doc.metadata?.id}>
+              + 이 노선으로 PBV 노선 서비스 만들기
+            </button>
+          )}
         </section>
       </div>
     </div>

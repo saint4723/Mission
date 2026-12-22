@@ -14,7 +14,10 @@ area:
   - { mapId: demo-map, x: 900, y: -200 }
   - { mapId: demo-map, x: 900, y: 700 }
   - { mapId: demo-map, x: -200, y: 700 }
-odd: sidewalk-zone
+odd:
+  zones: [sidewalk-zone]
+  timeOfDay: [day]
+  weather: [clear]
 robotDelivery:
   hubs: [base-naseong]
   maxWeightKg: 20

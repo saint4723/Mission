@@ -9,7 +9,7 @@
    - 노선: 정류장 id 중복
 
 사용법:
-  python tools/validate.py                      # routes/, transfer-points/, templates/, examples/ 전체
+  python tools/validate.py                      # routes/, transfer-points/, templates/, examples/, odd/, fleet/, services/, assignments/ 전체
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -35,12 +35,13 @@ KIND_TO_SCHEMA = {
     "Fleet": "fleet.schema.json",
     "ServiceConfig": "service-config.schema.json",
     "Assignment": "assignment.schema.json",
+    "OddZoneSet": "odd-zones.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
 
 
-SERVICES = {}    # 차량 등록·서비스 설정 참조 (fleet/, services/): service_rules.load_registry
+SERVICES = {}    # ODD 구역·노선·차량 등록·서비스 설정 참조 (odd/, routes/, fleet/, services/): service_rules.load_registry
 
 
 def load_schemas():
@@ -238,11 +239,13 @@ def validate_file(path, schemas, registry, templates, routes=None):
     if doc["kind"] == "Route":
         return check_route(doc)
     if doc["kind"] == "Fleet":
-        return service_rules.check_fleet(doc)
+        return service_rules.check_fleet(doc, SERVICES)
     if doc["kind"] == "ServiceConfig":
         return service_rules.check_service(doc, SERVICES, templates)
     if doc["kind"] == "Assignment":
-        return service_rules.check_assignment(doc, SERVICES, routes or {})
+        return service_rules.check_assignment(doc, SERVICES)
+    if doc["kind"] == "OddZoneSet":
+        return service_rules.check_odd(doc)
     if doc["kind"] == "TransferPointSet":
         ids = [pt["id"] for pt in doc["points"]]
         dup = sorted({i for i in ids if ids.count(i) > 1})
@@ -271,7 +274,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "transfer-points", "templates", "examples", "fleet", "services", "assignments") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "transfer-points", "templates", "examples", "odd", "fleet", "services", "assignments") for f in (ROOT / d).glob("*.y*ml")])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)
