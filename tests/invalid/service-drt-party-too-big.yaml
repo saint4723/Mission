@@ -1,0 +1,19 @@
+# 실패해야 함: 호출형 DRT의 요청당 최대 인원(20명)을 태울 수 있는 등록 차량이 없고, 정차 금지 구역 id가 중복됨
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-drt-party
+  title: 실패 시험
+serviceType: drt
+hours:
+  - { days: [sat], from: "10:00", to: "18:00" }
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 1000, y: 0 }
+  - { mapId: demo-map, x: 1000, y: 1000 }
+drt:
+  maxWaitMin: 10
+  maxPartySize: 20
+  noStopZones:
+    - { id: N1, name: 교차로, area: [{ mapId: demo-map, x: 0, y: 0 }, { mapId: demo-map, x: 50, y: 0 }, { mapId: demo-map, x: 50, y: 50 }] }
+    - { id: N1, name: 정류장, area: [{ mapId: demo-map, x: 500, y: 0 }, { mapId: demo-map, x: 550, y: 0 }, { mapId: demo-map, x: 550, y: 50 }] }

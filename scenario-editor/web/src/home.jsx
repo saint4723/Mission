@@ -29,7 +29,7 @@ export function ServicesHome({ onOpen, onNew, onOpenRoute }) {
             doc.serviceType === 'pbv-route'
               ? `${hoursText(doc.hours)} · ${doc.pbvRoute?.headwayMin}분 간격`
               : doc.serviceType === 'drt'
-                ? `${hoursText(doc.hours)} · 최대 대기 ${doc.drt?.maxWaitMin}분`
+                ? `${hoursText(doc.hours)} · 최대 대기 ${doc.drt?.maxWaitMin}분 · 합승 없음`
                 : `${hoursText(doc.hours)} · 거점 ${(doc.robotDelivery?.hubs || []).length}곳`;
           return (
             <div class="svc-card">

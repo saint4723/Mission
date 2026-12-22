@@ -52,7 +52,7 @@ export function GenerateDialog({ onClose, onCreated }) {
       <div class="modal">
         <h3>서술로 만들기 · PBV 노선형</h3>
         <p class="muted">
-          노선(정류장 순서)과 운행 시간표(첫차, 회차, 간격)를 글로 적으면 노선과 PBV 노선 서비스 초안을 만듭니다. 좌표는 추정값이니 지도에서 확인하고 옮기세요. DRT·배송로봇은 서비스 설정 화면에서 직접 정합니다.
+          노선(정류장 순서)과 운행 시간표(첫차, 회차, 간격)를 글로 적으면 노선과 PBV 노선 서비스 초안을 만듭니다. 좌표는 추정값이니 지도에서 확인하고 옮기세요. 호출형 DRT·배송로봇은 서비스 단계에서 직접 정합니다.
         </p>
         <textarea rows={7} value={text} placeholder={EXAMPLE} onInput={(e) => setText(e.currentTarget.value)} disabled={busy} />
         <div class="row">

@@ -9,20 +9,21 @@ import { DAYS, DAY_LABEL } from './rules.js';
 
 export const DAY_OPTS = DAYS.map((d) => [d, DAY_LABEL[d]]);
 
-// 지도: DRT·배송로봇 운행 구역, 가상 정류장, 배송 거점. editable이 아니면 보기만 한다
+// 지도: 호출형 DRT·배송로봇 운행 구역, DRT 정차 금지 구역, 배송 거점. editable이 아니면 보기만 한다
 export function ServiceMap({ file, editable = true }) {
   const doc = file.doc;
   const up = (fn) => edit(fn, file.path);
   const ctx = context();
   const isDrt = doc.serviceType === 'drt';
-  const [mode, setMode] = useState(doc.area?.length >= 3 ? (isDrt ? 'vstop' : null) : 'area');
+  const [mode, setMode] = useState(doc.area?.length >= 3 ? null : 'area');
   const [selV, setSelV] = useState(null);
+  const [selZ, setSelZ] = useState(null); // 그리는 정차 금지 구역 번호
   const hubSites = [...ctx.registry.sites.values()];
   const mapId = mapIdOf(doc, hubSites[0]?.location?.mapId || 'demo-map');
   const frame = frameFor(mapId);
   const issues = file.issues;
   const area = doc.area || [];
-  const stops = doc.drt?.virtualStops || [];
+  const noStop = doc.drt?.noStopZones || [];
   const hubs = doc.robotDelivery?.hubs || [];
   const on = editable ? mode : null;
 
@@ -32,16 +33,20 @@ export function ServiceMap({ file, editable = true }) {
       const at = selV === null ? area.length : selV + 1;
       up((d) => (d.area ||= []).splice(at, 0, loc));
       setSelV(at);
-    } else if (on === 'vstop') {
-      const ids = new Set(stops.map((s) => s.id));
-      let n = 1;
-      while (ids.has(`V${String(n).padStart(2, '0')}`)) n++;
-      up((d) => (d.drt.virtualStops ||= []).push({ id: `V${String(n).padStart(2, '0')}`, name: `가상 정류장 ${n}`, location: loc }));
+    } else if (on === 'nostop') {
+      if (selZ === null || !noStop[selZ]) {
+        const ids = new Set(noStop.map((z) => z.id));
+        let n = 1;
+        while (ids.has(`N${String(n).padStart(2, '0')}`)) n++;
+        const at = noStop.length;
+        up((d) => (d.drt.noStopZones ||= []).push({ id: `N${String(n).padStart(2, '0')}`, name: `정차 금지 ${n}`, area: [loc] }));
+        setSelZ(at);
+      } else up((d) => d.drt.noStopZones[selZ].area.push(loc));
     }
   };
   const points = [
     ...area.map((l, i) => ({ key: `a:${i}`, loc: l, label: String(i + 1), kind: 'vertex', draggable: editable, selected: selV === i, title: '구역 꼭짓점' })),
-    ...stops.map((s, i) => ({ key: `v:${i}`, loc: s.location, label: s.name || s.id, kind: 'vstop', draggable: editable, title: s.id })),
+    ...(on === 'nostop' && selZ !== null && noStop[selZ] ? noStop[selZ].area.map((l, j) => ({ key: `n:${selZ}:${j}`, loc: l, label: String(j + 1), kind: 'vertex', draggable: true, title: '정차 금지 구역 꼭짓점' })) : []),
     ...(!isDrt ? hubSites.map((s) => ({ key: `h:${s.id}`, loc: s.location, label: s.name || s.id, kind: hubs.includes(s.id) ? 'hub' : 'off', title: s.kind === 'robotBase' ? '눌러서 배송 거점으로 쓰기/빼기' : '차고지 (배송 거점으로 쓸 수 없음)' })) : []),
   ];
   const onDrag = (k, lat, lon) => {
@@ -49,14 +54,14 @@ export function ServiceMap({ file, editable = true }) {
     const [t, i] = k.split(':');
     up((d) => {
       if (t === 'a') d.area[Number(i)] = frame.location(lat, lon);
-      if (t === 'v') d.drt.virtualStops[Number(i)].location = frame.location(lat, lon);
+      if (t === 'n') d.drt.noStopZones[Number(i)].area[Number(k.split(':')[2])] = frame.location(lat, lon);
     });
   };
   const onContext = (k) => {
     if (!editable) return;
     const [t, i] = k.split(':');
     if (t === 'a') (up((d) => d.area.splice(Number(i), 1)), setSelV(null));
-    if (t === 'v') up((d) => d.drt.virtualStops.splice(Number(i), 1));
+    if (t === 'n') up((d) => d.drt.noStopZones[Number(i)].area.splice(Number(k.split(':')[2]), 1));
   };
   const onPoint = (k) => {
     if (!editable) return;
@@ -68,7 +73,7 @@ export function ServiceMap({ file, editable = true }) {
     ? ''
     : {
         area: `지도를 눌러 운행 구역 꼭짓점 추가${selV === null ? '' : ` (${selV + 1}번 뒤)`} · 끌어서 이동 · 우클릭 삭제`,
-        vstop: '지도를 눌러 가상 정류장 추가 · 끌어서 이동 · 우클릭 삭제',
+        nostop: selZ === null ? '지도를 눌러 새 정차 금지 구역의 첫 꼭짓점을 찍습니다' : `‘${noStop[selZ]?.name || ''}’ 꼭짓점 추가 · 끌어서 이동 · 우클릭 삭제`,
       }[mode] || (!isDrt ? '로봇 거점을 눌러 배송 거점으로 쓰거나 뺍니다' : '');
   return (
     <div class="col-map">
@@ -78,23 +83,28 @@ export function ServiceMap({ file, editable = true }) {
             <button class={mode === 'area' ? 'on' : ''} onClick={() => setMode(mode === 'area' ? null : 'area')}>
               운행 구역 그리기
             </button>
-            {isDrt && doc.drt?.pickupMode === 'virtualStops' && (
-              <button class={mode === 'vstop' ? 'on' : ''} onClick={() => setMode(mode === 'vstop' ? null : 'vstop')}>
-                가상 정류장 찍기
+            {isDrt && (
+              <button class={mode === 'nostop' ? 'on' : ''} onClick={() => (setMode(mode === 'nostop' ? null : 'nostop'), setSelZ(null))}>
+                정차 금지 구역 그리기
               </button>
             )}
           </div>
-          {area.length > 0 && (
+          {mode === 'nostop' && selZ !== null && (
+            <button class="small" onClick={() => setSelZ(null)}>
+              새 정차 금지 구역
+            </button>
+          )}
+          {area.length > 0 && mode !== 'nostop' && (
             <button class="small" onClick={() => (up((d) => (d.area = [])), setMode('area'), setSelV(null))}>
               구역 지우기
             </button>
           )}
           <span class="muted">
-            꼭짓점 {area.length}개{isDrt ? ` · 가상 정류장 ${stops.length}개` : ` · 배송 거점 ${hubs.length}곳`}
+            꼭짓점 {area.length}개{isDrt ? ` · 정차 금지 구역 ${noStop.length}곳` : ` · 배송 거점 ${hubs.length}곳`}
           </span>
         </div>
       )}
-      <MapView frame={frame} fitKey={file.path} points={points} polygons={[...oddPolygons(doc.odd, ctx), { locs: area, color: isDrt ? '#6d28d9' : '#047857' }]} onMapClick={onMapClick} onPointClick={onPoint} onPointDrag={onDrag} onPointContext={onContext} hint={hint} />
+      <MapView frame={frame} fitKey={file.path} points={points} polygons={[...oddPolygons(doc.odd, ctx), { locs: area, color: isDrt ? '#6d28d9' : '#047857' }, ...noStop.map((z) => ({ locs: z.area || [], color: '#dc2626' }))]} onMapClick={onMapClick} onPointClick={onPoint} onPointDrag={onDrag} onPointContext={onContext} hint={hint} />
       {issuesAt(issues, 'area').map((i) => (
         <div class="err pad-x">운행 구역: {i.msg}</div>
       ))}

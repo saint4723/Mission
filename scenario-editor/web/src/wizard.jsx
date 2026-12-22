@@ -1,6 +1,6 @@
 // 서비스 단계별 설정: 유형마다 5단계. 왼쪽은 큰 지도, 오른쪽은 지금 단계의 입력만 보인다.
 // PBV 노선: 노선 / 운행 시간·배차 간격 / 정원·차고지 / 차량 할당 / 확인
-// DRT: 운행 구역·가상 정류장 / 운영 시간 / 대기·우회 / 차량 할당 / 확인
+// 호출형 DRT: 운행 구역·정차 금지 구역 / 운영 시간 / 호출 조건 / 차량 할당 / 확인
 // 배송로봇: 배송 구역·거점 / 운영 시간 / 배송 조건·인증 / 로봇 할당 / 확인
 import { useState } from 'preact/hooks';
 import { MapView } from './map.jsx';
@@ -16,7 +16,7 @@ import { saveAll } from './save.js';
 
 export const TYPE_INFO = {
   'pbv-route': { label: 'PBV 노선', long: 'PBV 노선 서비스', cls: 'pbv', agentType: 'pbv', agentWord: '차량', desc: '저장한 노선을 시간표대로 반복 운행합니다. 플랫폼이 날마다 운행 임무를 만듭니다.', steps: ['노선', '운행 시간·배차 간격', '정원·차고지', '차량 할당', '확인'] },
-  drt: { label: 'DRT', long: '수요응답형 승객 운송 (DRT)', cls: 'drt', agentType: 'pbv', agentWord: '차량', desc: '승객이 부르면 운행 구역 안에서 태웁니다. 요청이 오면 플랫폼이 배차합니다.', steps: ['운행 구역·가상 정류장', '운영 시간', '대기·우회', '차량 할당', '확인'] },
+  drt: { label: '호출형', long: '호출형 승객 운송 (DRT, 합승 없음)', cls: 'drt', agentType: 'pbv', agentWord: '차량', desc: '승객이 부르면 한 팀만 태워 요청 지점에서 목적지 문 앞까지 갑니다. 요청이 없으면 차량은 대기합니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '호출 조건', '차량 할당', '확인'] },
   'robot-delivery': { label: '배송로봇', long: '실외 배송로봇 배송', cls: 'robot', agentType: 'robot', agentWord: '로봇', desc: '주문이 들어오면 거점에서 로봇이 출발해 건물 출입구까지 배송합니다.', steps: ['배송 구역·거점', '운영 시간', '배송 조건·인증', '로봇 할당', '확인'] },
 };
 
@@ -50,7 +50,7 @@ function stepOf(path) {
   if (a === 'metadata' || a === 'odd' || a === 'area' || a === 'serviceType') return 0;
   if (a === 'hours') return 1;
   if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
-  if (a === 'drt') return b === 'pickupMode' || b === 'virtualStops' ? 0 : b === 'template' ? 4 : 2;
+  if (a === 'drt') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
   if (a === 'robotDelivery') return b === 'hubs' ? 0 : b === 'template' ? 4 : 2;
   return 4;
 }
@@ -66,9 +66,9 @@ export function serviceStatus(f) {
   if (assignIssues.length) bad.add(3);
   let first;
   if (doc.serviceType === 'pbv-route') first = !!ctx.registry.routes.get(doc.pbvRoute?.route);
-  else if (doc.serviceType === 'drt') first = (doc.area || []).length >= 3 && (doc.drt?.pickupMode !== 'virtualStops' || (doc.drt?.virtualStops || []).length > 0);
+  else if (doc.serviceType === 'drt') first = (doc.area || []).length >= 3;
   else first = (doc.area || []).length >= 3 && (doc.robotDelivery?.hubs || []).length > 0;
-  const labels = { 'pbv-route': ['노선', '운행 시간', '차량 조건'], drt: ['구역', '운영 시간', '배차 조건'], 'robot-delivery': ['구역', '운영 시간', '배송 조건'] }[doc.serviceType];
+  const labels = { 'pbv-route': ['노선', '운행 시간', '차량 조건'], drt: ['구역', '운영 시간', '호출 조건'], 'robot-delivery': ['구역', '운영 시간', '배송 조건'] }[doc.serviceType];
   const checks = [
     { label: labels[0], ok: first && !bad.has(0) },
     { label: labels[1], ok: (doc.hours || []).length > 0 && !bad.has(1) },
@@ -267,50 +267,40 @@ function PbvRouteStep({ f, onOpenRoute }) {
 function DrtAreaStep({ f }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
-  const drt = doc.drt;
+  const zones = doc.drt.noStopZones || [];
   return (
     <>
-      <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 구역 꼭짓점을 찍고, ‘가상 정류장 찍기’로 승하차 지점을 찍습니다.</p>
-      <Field label="승하차 방식">
-        <Select
-          value={drt.pickupMode}
-          options={[
-            ['virtualStops', '가상 정류장에서만 승하차'],
-            ['doorToDoor', '구역 안 어디서나 (문 앞)'],
-          ]}
-          onChange={(v) => up((d) => (d.drt.pickupMode = v))}
-        />
-      </Field>
-      {drt.pickupMode === 'virtualStops' && (
-        <div class="gap-top">
-          {issuesAt(f.issues, 'drt', 'virtualStops').map((i) => (
-            <div class="err">{i.msg}</div>
-          ))}
-          <table class="tbl">
-            <thead>
+      <p class="muted small">
+        왼쪽 지도에서 ‘운행 구역 그리기’로 구역을 그립니다. 승객은 이 구역 안 어디서나 호출하고 내릴 수 있습니다. 교차로, 버스 정류장처럼 세울 수 없는 곳은 ‘정차 금지 구역 그리기’로 표시하면, 플랫폼이 가장 가까운 정차 가능 지점으로 안내합니다.
+      </p>
+      {issuesAt(f.issues, 'drt', 'noStopZones').map((i) => (
+        <div class="err">{i.msg}</div>
+      ))}
+      {zones.length > 0 && (
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>정차 금지 구역</th>
+              <th>꼭짓점</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {zones.map((z, i) => (
               <tr>
-                <th>가상 정류장</th>
-                <th>id</th>
-                <th />
+                <td>
+                  <Text value={z.name} onChange={(v) => up((d) => (d.drt.noStopZones[i].name = v))} />
+                </td>
+                <td class={`c${(z.area || []).length < 3 ? ' err' : ''}`}>{(z.area || []).length}</td>
+                <td class="row-btns">
+                  <button class="icon danger" aria-label="정차 금지 구역 삭제" onClick={() => up((d) => (d.drt.noStopZones.splice(i, 1), !d.drt.noStopZones.length && delete d.drt.noStopZones))}>
+                    ✕
+                  </button>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {(drt.virtualStops || []).map((s, i) => (
-                <tr>
-                  <td>
-                    <Text value={s.name} onChange={(v) => up((d) => (d.drt.virtualStops[i].name = v))} />
-                  </td>
-                  <td class="mono muted">{s.id}</td>
-                  <td class="row-btns">
-                    <button class="icon danger" aria-label="정류장 삭제" onClick={() => up((d) => d.drt.virtualStops.splice(i, 1))}>
-                      ✕
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       )}
     </>
   );
@@ -359,20 +349,20 @@ function DrtRules({ f }) {
   const drt = f.doc.drt;
   const set = (k, v) => edit((d) => setOrDelete(d.drt, k, v), f.path);
   return (
-    <div class="grid">
-      <Field label="최대 대기(분)" hint="요청 후 탑승까지">
-        <Num integer min={1} value={drt.maxWaitMin} onChange={(v) => set('maxWaitMin', v)} />
-      </Field>
-      <Field label="최대 우회(분)" hint="직행 대비 더 걸려도 되는 시간">
-        <Num integer min={0} value={drt.maxDetourMin} onChange={(v) => set('maxDetourMin', v)} />
-      </Field>
-      <Field label="사전 예약(분)" hint="0이면 즉시 호출만">
-        <Num integer min={0} allowEmpty value={drt.advanceBookingMin} onChange={(v) => set('advanceBookingMin', v)} />
-      </Field>
-      <Field label="요청당 최대 인원">
-        <Num integer min={1} allowEmpty value={drt.maxPartySize} onChange={(v) => set('maxPartySize', v)} />
-      </Field>
-    </div>
+    <>
+      <p class="muted small">합승하지 않으므로 한 번에 한 팀만 태우고, 우회 없이 목적지로 바로 갑니다.</p>
+      <div class="grid">
+        <Field label="최대 대기(분)" hint="호출 후 탑승까지">
+          <Num integer min={1} value={drt.maxWaitMin} onChange={(v) => set('maxWaitMin', v)} />
+        </Field>
+        <Field label="요청당 최대 인원" hint="배정 차량 정원보다 클 수 없습니다" issues={issuesAt(f.issues, 'drt', 'maxPartySize')}>
+          <Num integer min={1} allowEmpty value={drt.maxPartySize} onChange={(v) => set('maxPartySize', v)} />
+        </Field>
+        <Field label="사전 예약(분)" hint="0이면 즉시 호출만">
+          <Num integer min={0} allowEmpty value={drt.advanceBookingMin} onChange={(v) => set('advanceBookingMin', v)} />
+        </Field>
+      </div>
+    </>
   );
 }
 
@@ -485,6 +475,7 @@ function EntryCard({ f, target, e, i, agents }) {
   const warnsOf = (a) => {
     const w = oddGaps(a, doc).map((g) => `ODD 불일치: ${g}`);
     if (doc.serviceType === 'pbv-route' && doc.pbvRoute.minPassengerCapacity && a.passengerCapacity < doc.pbvRoute.minPassengerCapacity) w.push(`정원 ${a.passengerCapacity}명 < 최소 ${doc.pbvRoute.minPassengerCapacity}명`);
+    if (doc.serviceType === 'drt' && doc.drt.maxPartySize && (a.passengerCapacity || 0) < doc.drt.maxPartySize) w.push(`정원 ${a.passengerCapacity}명 < 요청당 최대 인원 ${doc.drt.maxPartySize}명`);
     const mineSlots = slots(e);
     for (const x of state.files) {
       if (x.doc?.kind !== 'Assignment') continue;
@@ -584,7 +575,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || '차량의 소속 차고지']);
   } else if (doc.serviceType === 'drt') {
     const d = doc.drt;
-    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개`], ['승하차', d.pickupMode === 'virtualStops' ? `가상 정류장 ${(d.virtualStops || []).length}곳` : '문 앞'], ['대기·우회', `최대 대기 ${d.maxWaitMin}분 · 우회 ${d.maxDetourMin}분`]);
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
   } else {
     const d = doc.robotDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);

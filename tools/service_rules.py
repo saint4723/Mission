@@ -5,8 +5,9 @@ validate.py가 부른다. 브라우저 에디터(scenario-editor/web/src/rules.j
 - 차량 등록: 거점·차량 id 중복, 차량의 home이 sites에 있는지, 차량 종류에 맞는 능력이 있는지, ODD 구역이 있는지
 - 서비스 설정: 운영 시간 from < to, ODD 구역이 있는지, 템플릿이 있는지
   PBV 노선 서비스: 노선이 있는지, 노선의 ODD 구역이 서비스 ODD에 들어 있는지, 차고지가 차량 등록의 차고지(depot)인지
-  DRT: 가상 정류장 id 중복  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
+  호출형 DRT: 정차 금지 구역 id 중복, 요청당 최대 인원을 태울 차량이 있는지  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
 - 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지,
+  호출형 DRT 차량 정원이 요청당 최대 인원 이상인지,
   같은 차량이 같은 시간에 두 서비스에 겹치는지
 """
 from pathlib import Path
@@ -139,10 +140,11 @@ def check_service(doc, registry, templates):
             elif site.get("kind") != "depot":
                 errs.append(f"pbvRoute.depot: '{block['depot']}'는 차고지(depot)가 아님")
     elif st == "drt":
-        stops = block.get("virtualStops") or []
-        errs += _dup([s["id"] for s in stops], "가상 정류장")
-        if block["pickupMode"] == "virtualStops" and not stops:
-            errs.append("drt.virtualStops: 가상 정류장 방식인데 정류장이 없음")
+        errs += _dup([z["id"] for z in block.get("noStopZones") or []], "정차 금지 구역")
+        party = block.get("maxPartySize")
+        caps = [a.get("passengerCapacity", 0) for a in registry["agents"].values() if a.get("type") == "pbv"]
+        if party and caps and party > max(caps):
+            errs.append(f"drt.maxPartySize: 요청당 최대 인원 {party}명을 태울 수 있는 등록 차량이 없음 (최대 정원 {max(caps)}명)")
     else:
         for h in block["hubs"]:
             site = registry["sites"].get(h)
@@ -192,6 +194,10 @@ def check_assignment(doc, registry):
                 errs.append(f"{where}.agents: {aid}는 {a.get('type')}라 {kind} 서비스에 쓸 수 없음")
             elif not caps <= set(a.get("capabilities") or []):
                 errs.append(f"{where}.agents: {aid}에 필요한 능력 없음 {sorted(caps - set(a.get('capabilities') or []))}")
+            if svc is not None and a.get("type") == agent_type and kind == "drt":
+                party = svc["drt"].get("maxPartySize")
+                if party and a.get("passengerCapacity", 0) < party:
+                    errs.append(f"{where}.agents: {aid} 정원 {a.get('passengerCapacity')}명 < 요청당 최대 인원 {party}명")
             if svc is not None and a.get("type") == agent_type:
                 for g in odd_gaps(a, svc):
                     errs.append(f"{where}.agents: {aid} ODD 불일치: {g}")
