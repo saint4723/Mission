@@ -244,12 +244,6 @@ function AgentForm({ a, i, up, siteOpts }) {
         </>
       )}
       <OddCapFields odd={a.odd} robot={a.type === 'robot'} onChange={(v) => set((x) => setOrDelete(x, 'odd', v))} />
-      <Field label="VDA 5050 제조사">
-        <Text value={a.vda5050?.manufacturer} onChange={(v) => set((x) => (v ? ((x.vda5050 ||= { serialNumber: x.id }).manufacturer = v) : delete x.vda5050))} />
-      </Field>
-      <Field label="VDA 5050 일련번호">
-        <Text value={a.vda5050?.serialNumber} onChange={(v) => set((x) => (v ? ((x.vda5050 ||= { manufacturer: '' }).serialNumber = v) : delete x.vda5050))} />
-      </Field>
     </div>
   );
 }

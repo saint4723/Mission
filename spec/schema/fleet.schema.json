@@ -163,23 +163,6 @@
         },
         "odd": {
           "$ref": "odd-zones.schema.json#/$defs/capability"
-        },
-        "vda5050": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "manufacturer",
-            "serialNumber"
-          ],
-          "properties": {
-            "manufacturer": {
-              "type": "string"
-            },
-            "serialNumber": {
-              "type": "string"
-            }
-          },
-          "description": "VDA 5050 식별자 (선택)"
         }
       },
       "allOf": [
