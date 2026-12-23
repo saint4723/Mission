@@ -56,7 +56,8 @@ public class Accounts {
         for (int i = 0; i < 10; i++) s.append(letters.charAt(r.nextInt(letters.length())));
         setupCode = s.toString();
         codeFails = 0;
-        log.warn("아직 계정이 없습니다. 관제 화면을 열고 이 코드로 관리자 계정을 만드세요: {}", setupCode);
+        // 한국어 Windows의 Eclipse Console은 설정에 따라 한글이 깨지므로, 코드를 찾을 수 있게 영문도 함께 적는다
+        log.warn("SETUP CODE: {} (아직 계정이 없습니다. 관제 화면을 열고 이 설치 코드로 관리자 계정을 만드세요)", setupCode);
     }
 
     public synchronized boolean needsSetup() {
@@ -71,7 +72,7 @@ public class Accounts {
         require(all.isEmpty(), "이미 계정이 있습니다. 로그인해 주세요");
         if (code == null || !setupCode.equals(code.strip().toUpperCase())) {
             if (++codeFails >= CODE_TRIES) newCode();
-            throw new IllegalArgumentException("코드가 맞지 않습니다. 서버 기록(Eclipse의 Console)에 나온 코드를 넣어 주세요");
+            throw new IllegalArgumentException("코드가 맞지 않습니다. 서버를 실행한 창(Eclipse의 Console)에서 SETUP CODE 뒤에 나온 코드를 넣어 주세요");
         }
         create(username, password, Role.ADMIN);
         setupCode = null;
