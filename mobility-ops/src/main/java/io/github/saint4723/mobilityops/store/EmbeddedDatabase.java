@@ -41,13 +41,17 @@ class EmbeddedDatabase {
         lockFolder(data);
         stopLeftover(data);
         LoggerFactory.getLogger(EmbeddedDatabase.class).info("내장 PostgreSQL을 시작합니다. 데이터 폴더: {}", data);
+        return builder(data).start();
+    }
+
+    static EmbeddedPostgres.Builder builder(Path data) {
         return EmbeddedPostgres.builder()
                 .setDataDirectory(data)
                 .setCleanDataDirectory(false)
                 .setLocaleConfig("locale", "C") // 한국어 Windows의 기본 로캘(949)은 UTF-8 DB와 맞지 않는다
                 .setLocaleConfig("encoding", "UTF8")
-                .setPGStartupWait(Duration.ofSeconds(60)) // 강제로 꺼진 뒤에는 복구하느라 오래 걸릴 수 있다
-                .start();
+                .setServerConfig("fsync", "on") // 라이브러리는 시험용이라 끄고 띄운다. 끄면 정전 때 데이터가 깨질 수 있다
+                .setPGStartupWait(Duration.ofSeconds(60)); // 강제로 꺼진 뒤에는 복구하느라 오래 걸릴 수 있다
     }
 
     /** 같은 데이터 폴더로 서버를 두 번 띄우지 못하게 한다. 서버가 강제로 꺼져도 운영체제가 잠금을 푼다. */
