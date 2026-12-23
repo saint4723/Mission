@@ -34,6 +34,7 @@ public final class TemplateExpander {
     private final Map<String, Object> root = new LinkedHashMap<>();
     private final Map<Integer, Map<String, Object>> at = new LinkedHashMap<>(); // 차량 자리마다 마지막으로 간 곳
     private final Set<String> storage = new HashSet<>(); // 보관할 수 있는 거점에서 하는 태스크
+    private final Set<Integer> onRoad = new HashSet<>(); // PBV가 맡는 차량 자리
     private Map<String, Object> meetingAt; // 지금 펼치는 태스크가 상대와 만나는 곳
 
     private TemplateExpander(Map<String, Object> template, Map<String, Object> params, Map<String, Object> route, Double zoneMaxKph, Map<String, Double> zoneKph) {
@@ -145,6 +146,11 @@ public final class TemplateExpander {
             } else {
                 for (int i : trips) out.steps.addAll(action(a, m.trip(i), null));
             }
+        }
+        if (out.requires.contains("navigate.road")) onRoad.add(out.slot);
+        if (m.relay != null && onRoad.contains(out.slot) && out.steps.stream().noneMatch(Step::home)) {
+            Object hub = at.getOrDefault(out.slot, Map.of()).get("id");
+            if (m.relay.hubs.stream().anyMatch(h -> h.id().equals(hub))) out.bay = String.valueOf(hub);
         }
         return out;
     }

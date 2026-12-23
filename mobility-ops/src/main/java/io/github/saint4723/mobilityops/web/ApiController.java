@@ -197,7 +197,7 @@ public class ApiController {
                     "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods")));
         });
         List<Object> hubs = used.stream().map(c.relayHubs()::get).map(h -> (Object) Map.of("name", h.get("name"), "at", latLon(Docs.map(h, "location")),
-                "methods", ConfigSnapshot.strings(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList())).toList();
+                "methods", ConfigSnapshot.strings(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList(), "capacity", h.getOrDefault("capacity", 1))).toList();
         return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries, "calls", calls, "relays", relays, "hubs", hubs);
     }
 

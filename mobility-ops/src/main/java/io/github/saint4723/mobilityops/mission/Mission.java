@@ -117,6 +117,7 @@ public class Mission {
         public Integer waitMin; // 상대를 기다리는 최대 시간
         public String arriveWith; // 이 태스크가 끝날 때에 맞춰 도착하도록 늦춰 떠난다
         public List<String> staffHours = new ArrayList<>(); // 현장요원이 있어야 하는 태스크의 근무 시간
+        public String bay; // PBV가 이 태스크 동안 자리를 차지하는 중계거점. 그곳으로 가는 길도 포함한다
         public Instant readySince; // 상대를 기다리기 시작한 때
     }
 
