@@ -10,6 +10,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /** 이벤트 기록. 추가만 한다. 한 번의 처리에서 생긴 이벤트는 모아 두었다가 상태 저장과 같은 트랜잭션에서 쓴다. */
@@ -17,7 +20,7 @@ import org.springframework.stereotype.Component;
 public class EventLog {
     public enum Level { INFO, WARN, ALERT }
 
-    public record Event(long seq, int run, Instant at, String type, Level level, String missionId, String taskId, String agentId, String message) {}
+    public record Event(long seq, int run, Instant at, String type, Level level, String missionId, String taskId, String agentId, String message, String actor) {}
 
     private static final int RECENT = 1000;
 
@@ -48,7 +51,7 @@ public class EventLog {
 
     private static Event row(java.sql.ResultSet r, int i) throws java.sql.SQLException {
         return new Event(r.getLong("seq"), r.getInt("run"), r.getTimestamp("at").toInstant(), r.getString("type"), Level.valueOf(r.getString("level")),
-                r.getString("mission_id"), r.getString("task_id"), r.getString("agent_id"), r.getString("message"));
+                r.getString("mission_id"), r.getString("task_id"), r.getString("agent_id"), r.getString("message"), r.getString("actor"));
     }
 
     public void clock(Instant t) {
@@ -56,11 +59,17 @@ public class EventLog {
     }
 
     public void add(String type, Level level, String missionId, String taskId, String agentId, String message) {
-        Event e = new Event(++seq, run, now, type, level, missionId, taskId, agentId, message);
+        Event e = new Event(++seq, run, now, type, level, missionId, taskId, agentId, message, actor());
         pending.add(e);
         recent.add(e);
         if (recent.size() > RECENT) recent.removeFirst();
         if (level == Level.ALERT) openAlerts.add(e);
+    }
+
+    /** 화면에서 시킨 일이면 로그인한 사람. 시계가 스스로 처리하는 중이면 null */
+    private static String actor() {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        return who == null || who instanceof AnonymousAuthenticationToken ? null : who.getName();
     }
 
     public boolean dirty() {
@@ -68,7 +77,7 @@ public class EventLog {
     }
 
     public void flush() {
-        db.batchUpdate("insert into event (seq, run, at, type, level, mission_id, task_id, agent_id, message) values (?,?,?,?,?,?,?,?,?)", pending, 200, (ps, e) -> {
+        db.batchUpdate("insert into event (seq, run, at, type, level, mission_id, task_id, agent_id, message, actor) values (?,?,?,?,?,?,?,?,?,?)", pending, 200, (ps, e) -> {
             ps.setLong(1, e.seq());
             ps.setInt(2, e.run());
             ps.setTimestamp(3, Timestamp.from(e.at()));
@@ -78,6 +87,7 @@ public class EventLog {
             ps.setString(7, e.taskId());
             ps.setString(8, e.agentId());
             ps.setString(9, e.message());
+            ps.setString(10, e.actor());
         });
     }
 
@@ -110,7 +120,7 @@ public class EventLog {
 
     public void ack(long eventSeq) {
         if (openAlerts.stream().noneMatch(e -> e.seq() == eventSeq)) throw new IllegalArgumentException("확인할 경고가 없습니다: " + eventSeq);
-        db.update("insert into alert_ack (event_seq) values (?) on conflict do nothing", eventSeq);
+        db.update("insert into alert_ack (event_seq, actor) values (?, ?) on conflict do nothing", eventSeq, actor());
         openAlerts.removeIf(e -> e.seq() == eventSeq);
     }
 }
