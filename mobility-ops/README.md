@@ -8,9 +8,10 @@ JDK 25가 있으면 됩니다. PostgreSQL은 앱에 들어 있어 따로 설치�
 
 - Eclipse: `File > Import > Existing Gradle Project`로 `mobility-ops` 폴더를 열고, Gradle Tasks에서 `application > bootRun`
   - 코드를 새로 받은 뒤에는 프로젝트를 오른쪽 클릭해 `Gradle > Refresh Gradle Project`를 누릅니다. `Docs cannot be resolved` 같은 오류가 보일 때도 같습니다.
+  - 한국어 Windows에서 Console의 한글이 깨지면, Eclipse 폴더의 `eclipse.ini` 맨 아래(`-vmargs` 다음)에 `-Dfile.encoding=UTF-8`을 한 줄 넣고 Eclipse를 다시 켭니다.
 - 명령줄(Windows): `gradlew.bat bootRun`
 
-http://localhost:8080 을 열면 로그인 화면이 나옵니다. 처음에는 서버를 실행한 창(Eclipse의 Console)에 나온 설치 코드로 관리자 계정을 만듭니다. 서비스 에디터(8765)와 함께 띄울 수 있습니다.
+http://localhost:8080 을 열면 로그인 화면이 나옵니다. 처음에는 서버를 실행한 창(Eclipse의 Console)에서 `SETUP CODE:` 뒤에 나온 설치 코드로 관리자 계정을 만듭니다. 서비스 에디터(8765)와 함께 띄울 수 있습니다.
 
 - **설정 다시 읽기**: 에디터에서 파일을 저장한 뒤 누릅니다. 이미 시작한 임무는 시작할 때의 설정으로 끝까지 갑니다. 파일에 오류가 있으면 이전 설정을 그대로 쓰고 오류를 화면에 보여 줍니다.
 - **처음부터 다시**: 고른 날짜와 시각(한국 시각)부터 가상 시계를 새로 시작합니다. 배정표의 기간 안에 있는 날짜여야 임무가 생깁니다.
