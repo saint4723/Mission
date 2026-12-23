@@ -1,0 +1,26 @@
+# PBV 노선 (서비스 에디터에서 만듦)
+apiVersion: mission.platform/v1alpha1
+kind: Route
+metadata:
+  id: route-new
+  version: "0.1.0"
+  title: 반곡동 집현동 출근 노선
+odd: zone-2
+shape: round-trip
+defaultDwellSec: 30
+stops:
+  - id: S01
+    name: 정류장 1
+    location: { mapId: demo-map, x: 1606.5, y: 1702.6, lat: 36.4953948, lon: 127.3069484 }
+  - id: S02
+    name: 정류장 2
+    location: { mapId: demo-map, x: 1971.3, y: 1909.9, lat: 36.4972568, lon: 127.3110237 }
+  - id: S03
+    name: 정류장 3
+    location: { mapId: demo-map, x: 2332.2, y: 1931, lat: 36.4974465, lon: 127.3150561 }
+  - id: S04
+    name: 정류장 4
+    location: { mapId: demo-map, x: 3226.9, y: 2044.2, lat: 36.4984637, lon: 127.3250514 }
+  - id: S05
+    name: 정류장 5
+    location: { mapId: demo-map, x: 3562.9, y: 2341.7, lat: 36.5011359, lon: 127.3288049 }

@@ -1,5 +1,4 @@
 # ODD 구역 정의 예시: 세종 실증 구역 (좌표·조건은 시험용 가상값)
-# 꼭짓점은 지도 좌표(x, y)와 위경도(lat, lon)를 함께 적는다. 에디터는 위경도로 노선·운행 구역이 어느 구역에 드는지 찾는다.
 # 서비스는 필요한 구역·시간대·날씨를, 차량은 운행할 수 있는 구역·시간대·날씨를 이 id로 적는다.
 apiVersion: mission.platform/v1alpha1
 kind: OddZoneSet
@@ -10,10 +9,10 @@ zones:
   - id: road-zone
     name: 세종 도심 도로
     area:
-      - { mapId: demo-map, x: -800, y: -700, lat: 36.4738118, lon: 127.2800622 }
-      - { mapId: demo-map, x: 2800, y: -700, lat: 36.4738118, lon: 127.3202821 }
-      - { mapId: demo-map, x: 2800, y: 2100, lat: 36.4989646, lon: 127.3202821 }
-      - { mapId: demo-map, x: -800, y: 2100, lat: 36.4989646, lon: 127.2800622 }
+      - { mapId: demo-map, x: -800, y: -700 }
+      - { mapId: demo-map, x: 2800, y: -700 }
+      - { mapId: demo-map, x: 2800, y: 2100 }
+      - { mapId: demo-map, x: -800, y: 2100 }
     roadTypes: [general]
     maxSpeedKph: 50
     timeOfDay: [day, night]
@@ -21,10 +20,10 @@ zones:
   - id: brt-zone
     name: BRT 전용 구간
     area:
-      - { mapId: demo-map, x: -100, y: 1700, lat: 36.4953714, lon: 127.2878828 }
-      - { mapId: demo-map, x: 2600, y: 1700, lat: 36.4953714, lon: 127.3180477 }
-      - { mapId: demo-map, x: 2600, y: 1900, lat: 36.4971680, lon: 127.3180477 }
-      - { mapId: demo-map, x: -100, y: 1900, lat: 36.4971680, lon: 127.2878828 }
+      - { mapId: demo-map, x: -100, y: 1700 }
+      - { mapId: demo-map, x: 2600, y: 1700 }
+      - { mapId: demo-map, x: 2600, y: 1900 }
+      - { mapId: demo-map, x: -100, y: 1900 }
     roadTypes: [busOnly]
     maxSpeedKph: 60
     timeOfDay: [day]
@@ -32,10 +31,10 @@ zones:
   - id: sidewalk-zone
     name: 나성동 보도
     area:
-      - { mapId: demo-map, x: -300, y: -300, lat: 36.4774051, lon: 127.2856483 }
-      - { mapId: demo-map, x: 1000, y: -300, lat: 36.4774051, lon: 127.3001722 }
-      - { mapId: demo-map, x: 1000, y: 800, lat: 36.4872865, lon: 127.3001722 }
-      - { mapId: demo-map, x: -300, y: 800, lat: 36.4872865, lon: 127.2856483 }
+      - { mapId: demo-map, x: 365.9, y: -514.2, lat: 36.475481, lon: 127.2930878 }
+      - { mapId: demo-map, x: 1748.7, y: -30.4, lat: 36.4798268, lon: 127.308537 }
+      - { mapId: demo-map, x: 1000, y: 800 }
+      - { mapId: demo-map, x: 327.5, y: 100.7, lat: 36.4810044, lon: 127.2926588 }
     roadTypes: [sidewalk, crosswalk]
     maxSpeedKph: 6
     timeOfDay: [day]

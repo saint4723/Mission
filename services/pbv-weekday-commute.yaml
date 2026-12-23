@@ -11,11 +11,11 @@ hours:
     from: "06:30"
     to: "09:45"
 odd:
-  zones: [road-zone]
+  zones: [zone-2, road-zone]
   timeOfDay: [day]
   weather: [clear, rain]
 pbvRoute:
-  route: route-demo-01
+  route: route-new
   headwayMin: 15
   minPassengerCapacity: 8
   minBatteryPct: 60

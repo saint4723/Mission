@@ -8,7 +8,7 @@ validFrom: "2027-03-01"
 validTo: "2027-03-31"
 entries:
   - service: { kind: pbvRoute, ref: pbv-weekday-commute }
-    agents: [PBV-01, PBV-02]
+    agents: [PBV-01]
     days: [mon, tue, wed, thu, fri]
     from: "06:30"
     to: "10:00"
@@ -19,3 +19,8 @@ entries:
     to: "22:00"
   - service: { kind: robotDelivery, ref: robot-naseong }
     agents: [DR-01, DR-02]
+  - service: { kind: pbvRoute, ref: pbv-new }
+    agents: [PBV-03]
+    days: [mon, tue, wed, thu, fri]
+    from: "07:00"
+    to: "10:45"

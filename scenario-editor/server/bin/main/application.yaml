@@ -1,0 +1,13 @@
+# 서비스 에디터 로컬 서버. 이 컴퓨터(127.0.0.1)에서만 열린다.
+# mobility-ops 플랫폼(8080)과 함께 띄울 수 있게 포트를 8765로 둔다.
+server:
+  port: 8765
+  address: 127.0.0.1
+spring:
+  main:
+    banner-mode: off
+editor:
+  # 임무 정의 저장소 폴더. 비우면 실행한 폴더에서 위로 올라가며 spec/schema/가 있는 폴더를 찾는다.
+  repo: ""
+  # 시작하면 기본 브라우저로 화면을 연다
+  open-browser: true

@@ -7,23 +7,22 @@ metadata:
   title: 시험 노선 01
   description: 정류장 4개의 왕복 노선. 실증 노선이 정해지면 실제 좌표로 교체한다.
 odd: road-zone
-shape: round-trip            # 종점에서 반대 방향으로 승객 운행, 1회차 = 왕복 1회
+shape: round-trip
 defaultDwellSec: 30
 stops:
   - id: S01
     name: 기점
-    location: { mapId: demo-map, x: 0, y: 0 }
+    location: { mapId: demo-map, x: 81.9, y: -107.1, lat: 36.4791384, lon: 127.2899147 }
     dwellSec: 60
   - id: S02
     name: 정류장 2
-    location: { mapId: demo-map, x: 850, y: 120 }
+    location: { mapId: demo-map, x: 754.2, y: 238.5, lat: 36.4822429, lon: 127.2974257 }
     via:
-      - { mapId: demo-map, x: 1200, y: 400 }
+      - { mapId: demo-map, x: 1034.6, y: 538.1, lat: 36.4849342, lon: 127.3005588 }
   - id: S03
     name: 정류장 3
-    location: { mapId: demo-map, x: 1600, y: 900 }
+    location: { mapId: demo-map, x: 1242.1, y: 1056.6, lat: 36.4895921, lon: 127.3028771 }
   - id: S04
     name: 종점
-    location: { mapId: demo-map, x: 2300, y: 1500 }
+    location: { mapId: demo-map, x: 1618.7, y: 1770.9, lat: 36.4960088, lon: 127.3070843 }
     dwellSec: 60
-# returnStops를 생략했으므로 복편은 S04 → S03 → S02 → S01 순으로 같은 정류장을 거꾸로 운행한다.
