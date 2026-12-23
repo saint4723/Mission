@@ -2,10 +2,13 @@
 import { state, isDirty, markSaved, notify, setBackend } from './store.js';
 import { server, saveToFolder, download } from './backend.js';
 import { commitFiles } from './github.js';
+import { ensureSaveDir } from './savedir.js';
+import { canUseFolder } from './backend.js';
 
 export async function save(f, { quiet = false } = {}) {
   const b = state.backend || { type: 'bundled' };
   if (b.type === 'github') return saveToGitHub([f]);
+  if (b.type === 'bundled' && canUseFolder()) return saveToPickedDir([f]);
   try {
     if (b.type === 'server') await server.save(f.path, f.text);
     else if (b.type === 'folder') await saveToFolder(b.dir, f.path, f.text);
@@ -30,6 +33,7 @@ export async function saveAll(paths) {
   if (!list.length) return notify('저장할 변경이 없습니다', 'info');
   const b = state.backend || { type: 'bundled' };
   if (b.type === 'github') return saveToGitHub(list);
+  if (b.type === 'bundled' && canUseFolder()) return saveToPickedDir(list);
   let ok = 0;
   for (const f of list) if (await save(f, { quiet: true })) ok++;
   if (ok) notify(b.type === 'bundled' ? `파일 ${ok}개를 내려받았습니다. 저장소의 같은 경로에 넣으세요: ${list.map((f) => f.path).join(', ')}` : `파일 ${ok}개 저장함: ${list.map((f) => f.path).join(', ')}`, 'ok');
@@ -67,4 +71,30 @@ async function saveToGitHub(list) {
   } finally {
     setBackend({ ...state.backend, busy: false });
   }
+}
+
+// 브라우저 단독: 처음 한 번 고른 폴더(내 저장소)의 제 경로에 쓴다
+async function saveToPickedDir(list) {
+  let dir;
+  try {
+    dir = await ensureSaveDir();
+  } catch (e) {
+    if (e.name === 'AbortError') notify('저장 폴더를 고르지 않아 저장하지 않았습니다', 'info');
+    else notify(`저장 폴더를 열지 못했습니다: ${e.message}`, 'error');
+    return false;
+  }
+  setBackend({ ...state.backend, saveDir: dir.name });
+  const done = [];
+  for (const f of list) {
+    try {
+      await saveToFolder(dir, f.path, f.text);
+      markSaved(f.path);
+      done.push(f.path);
+    } catch (e) {
+      notify(`저장 실패 (${f.path}): ${e.message}`, 'error');
+      return false;
+    }
+  }
+  notify(`${dir.name} 폴더에 저장함: ${done.join(', ')}`, 'ok');
+  return true;
 }
