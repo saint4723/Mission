@@ -24,13 +24,14 @@ import io.github.saint4723.mobilityops.mission.RelayPlanner.Request;
 /** 중계거점의 환적 자리(capacity). PBV 5대와 배송로봇 12대로 거점이 붐비게 만들어, 정한 수보다 많이 서지 않고 서로 기다리다 멈추지도 않는지 본다. */
 class HubCapacityTest extends PlatformTest {
     static final Point SHOP = new Point(420, 260), DOOR = new Point(2300, 1500);
-    static final String WEST = "RH-WEST", EAST = "RH-EAST", THIRD = "RH-WEST2";
+    static final Point NEAR_WEST = new Point(560, 200), NEAR_EAST = new Point(1900, 1000);
+    static final String WEST = "RH-WEST", EAST = "RH-EAST", THIRD = "RH-THIRD";
     final Map<String, Point> hubs = new HashMap<>(Map.of(WEST, new Point(500, 300), EAST, new Point(2200, 1400)));
     final Map<String, Integer> limit = new HashMap<>();
     final Map<String, Integer> most = new HashMap<>();
 
-    /** @param third 서쪽 거점 가까이에 자리가 하나인 거점을 더 둔다 */
-    void start(int west, int east, boolean third) throws Exception {
+    /** @param third 자리가 하나인 거점을 더 둘 곳. 없으면 null */
+    void start(int west, int east, Point third) throws Exception {
         copyRepo();
         Path fleetFile = repo.resolve("YAML/fleet/relay-demo-fleet.yaml");
         String text = Files.readString(fleetFile);
@@ -45,10 +46,10 @@ class HubCapacityTest extends PlatformTest {
         Path hubFile = repo.resolve("relay-hubs/relay-demo.yaml");
         String[] hub = Files.readString(hubFile).split("(?=  - id: )");
         String out = hub[0] + hub[1].replace("capacity: 2", "capacity: " + west) + hub[2].replace("capacity: 2", "capacity: " + east);
-        if (third) {
-            out = out.stripTrailing() + "\n" + hub[1].replace("RH-WEST", THIRD).replace("서쪽 중계거점", "서쪽 둘째 중계거점").replace("x: 500, y: 300", "x: 560, y: 200").replace("capacity: 2", "capacity: 1");
+        if (third != null) {
+            out = out.stripTrailing() + "\n" + hub[1].replace("RH-WEST", THIRD).replace("서쪽 중계거점", "셋째 중계거점").replace("x: 500, y: 300", "x: " + (int) third.x() + ", y: " + (int) third.y()).replace("capacity: 2", "capacity: 1");
             replace("YAML/services/relay-sejong-demo.yaml", "relayHubs: [RH-WEST, RH-EAST]", "relayHubs: [RH-WEST, RH-EAST, " + THIRD + "]");
-            hubs.put(THIRD, new Point(560, 200));
+            hubs.put(THIRD, third);
             limit.put(THIRD, 1);
         }
         Files.writeString(hubFile, out);
@@ -99,7 +100,7 @@ class HubCapacityTest extends PlatformTest {
     @ParameterizedTest
     @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding", "direct"})
     void neverMoreThanTheCapacity(String method) throws Exception {
-        start(1, 1, false);
+        start(1, 1, null);
         List<Mission> all = List.of(order(SHOP, DOOR, method, 300), order(SHOP, DOOR, method, 300), order(SHOP, DOOR, method, 300));
         run(3600 * 3);
         assertTrue(all.stream().allMatch(m -> m.delivery.result == Result.DELIVERED), log());
@@ -109,7 +110,7 @@ class HubCapacityTest extends PlatformTest {
 
     @Test
     void usesEverySpaceItHas() throws Exception {
-        start(3, 3, false);
+        start(3, 3, null);
         for (int i = 0; i < 3; i++) order(SHOP, DOOR, "robotBoarding", 300);
         run(3600);
         assertEquals(3, most.get(WEST), log());
@@ -119,7 +120,7 @@ class HubCapacityTest extends PlatformTest {
     /** 동쪽으로 가는 차와 서쪽으로 가는 차가 서로 상대가 서 있는 자리를 기다리면 영영 멈춘다 */
     @Test
     void oppositeDirectionsDoNotBlockEachOther() throws Exception {
-        start(1, 1, false);
+        start(1, 1, null);
         List<Mission> all = new ArrayList<>();
         for (int i = 0; i < 6; i++) all.add(i % 2 == 0 ? order(SHOP, DOOR, "staffManual", 400) : order(DOOR, SHOP, "staffManual", 400));
         run(3600 * 5);
@@ -128,7 +129,7 @@ class HubCapacityTest extends PlatformTest {
 
     @Test
     void picksAnotherHubWhenTheNearestIsFull() throws Exception {
-        start(1, 3, true);
+        start(1, 3, NEAR_WEST);
         Mission first = order(SHOP, DOOR, "staffManual", 200);
         run(1);
         Mission second = order(SHOP, DOOR, "staffManual", 200);
@@ -142,7 +143,7 @@ class HubCapacityTest extends PlatformTest {
     /** 기다릴 시간까지 넣어 어림하므로 접수할 때 알려 준 도착 시각이 크게 어긋나지 않는다 */
     @Test
     void theEstimateCountsTheWait() throws Exception {
-        start(1, 1, false);
+        start(1, 1, null);
         for (int i = 0; i < 2; i++) {
             order(SHOP, DOOR, "staffManual", 300);
             run(5);
@@ -159,7 +160,7 @@ class HubCapacityTest extends PlatformTest {
     /** 고장 난 PBV는 맡은 일이 없어져도 자리를 막고 있고, 고쳐서 떠나면 다음 차가 들어온다 */
     @Test
     void aBrokenPbvKeepsItsSpace() throws Exception {
-        start(1, 1, false);
+        start(1, 1, null);
         Mission first = order(SHOP, DOOR, "staffManual", 300);
         while (first.task("trunk-load-1").state != TaskState.RUNNING) run(1);
         String pbv = first.task("trunk-load-1").agentId;
@@ -172,12 +173,89 @@ class HubCapacityTest extends PlatformTest {
         assertEquals(Result.DELIVERED, second.delivery.result, log());
     }
 
+    /** PBV가 화물을 받으러 와서 고장 나 거점을 막으면, 화물을 싣고 오던 로봇과 대신할 PBV가 다른 거점에서 만난다 */
+    @ParameterizedTest
+    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding"})
+    void movesToAnotherHubWhenABrokenPbvBlocksIt(String method) throws Exception {
+        start(1, 1, NEAR_WEST);
+        Mission m = order(SHOP, DOOR, method, 300);
+        assertEquals(List.of(WEST, EAST), route(m));
+        while (m.task("trunk-approach-1").state != TaskState.COMPLETED) run(1);
+        assertNotEquals(TaskState.COMPLETED, m.task("first-to-hub-1").state);
+        String broken = m.task("trunk-approach-1").agentId, robot = m.task("first-pickup-1").agentId;
+        platform.fault(broken, true);
+        run(5);
+        assertEquals(List.of(THIRD, EAST), route(m), log());
+        assertEquals(robot, m.task("first-to-hub-1").agentId); // 화물을 실은 로봇은 그대로 간다
+        assertNotEquals(broken, m.task("trunk-approach-1").agentId);
+        var eta = engine.eta(m);
+        run(3600);
+        assertEquals(Result.DELIVERED, m.delivery.result, log());
+        assertTrue(Math.abs(m.delivery.finishedAt.getEpochSecond() - eta.getEpochSecond()) < 300, "예상 " + eta + ", 실제 " + m.delivery.finishedAt);
+        assertEquals(1, most.get(THIRD));
+        assertFalse(happened("deadlineRisk"), log());
+    }
+
+    /** 화물이 이미 그 거점에 있으면 바꾸지 않고, 고칠 때까지 기다린다고 알린다 */
+    @Test
+    void staysWhenTheParcelIsAlreadyThere() throws Exception {
+        start(1, 1, NEAR_WEST);
+        Mission m = order(SHOP, DOOR, "staffManual", 300);
+        while (m.relay.heldAt == null) run(1);
+        String broken = m.task("trunk-approach-1").agentId;
+        platform.fault(broken, true);
+        run(1200);
+        assertEquals(List.of(WEST, EAST), route(m), log());
+        assertEquals(1, events.after(0).stream().filter(e -> e.type().equals("hubBlocked")).count(), log());
+        platform.fault(broken, false);
+        run(3600 * 2);
+        assertEquals(Result.DELIVERED, m.delivery.result, log());
+    }
+
+    /** 이미 화물을 싣고 떠나려던 PBV는 도착지 쪽 거점만 바꾸고, 그쪽 로봇도 새 거점으로 간다 */
+    @ParameterizedTest
+    @ValueSource(strings = {"staffManual", "robotBoarding", "direct"})
+    void changesTheFarHubAfterLoading(String method) throws Exception {
+        start(2, 1, NEAR_EAST);
+        String going = method.equals("direct") ? "haul-1" : "trunk-haul-1", there = method.equals("direct") ? "transfer-out-1" : method.equals("staffManual") ? "trunk-unload-1" : "trunk-alight-1";
+        Mission first = order(SHOP, DOOR, method, 300);
+        run(60);
+        Mission second = order(SHOP, DOOR, method, 300);
+        assertEquals(EAST, route(second).getLast());
+        while (first.task(there).state != TaskState.RUNNING) run(1);
+        assertEquals(TaskState.WAITING, second.task(going).state, log());
+        String origin = route(second).getFirst(), broken = first.task(there).agentId;
+        platform.fault(broken, true);
+        run(400);
+        assertEquals(THIRD, route(second).getLast(), log());
+        if (!method.equals("direct")) assertEquals(origin, route(second).getFirst());
+        run(3600 * 2);
+        assertEquals(Result.DELIVERED, second.delivery.result, log());
+    }
+
+    /** 거점을 바꾼 뒤 서버를 껐다 켜도 새 거점으로 이어 간다 */
+    @Test
+    void keepsTheNewHubAfterRestart() throws Exception {
+        start(1, 1, NEAR_WEST);
+        Mission m = order(SHOP, DOOR, "staffManual", 300);
+        while (m.task("trunk-approach-1").state != TaskState.COMPLETED) run(1);
+        platform.fault(m.task("trunk-approach-1").agentId, true);
+        run(5);
+        platform.close();
+        engine.clear();
+        platform.restartForTest();
+        Mission again = engine.missions().stream().filter(x -> x.id.equals(m.id)).findFirst().orElseThrow();
+        assertEquals(List.of(THIRD, EAST), route(again));
+        run(3600);
+        assertEquals(Result.DELIVERED, again.delivery.result, log());
+    }
+
     /** 요청과 고장이 뒤섞여도 정한 수를 지키고, 모두 고치면 남은 임무가 끝난다 */
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3, 4, 5, 6})
     void busyDayWithFaults(int seed) throws Exception {
         Random r = new Random(seed);
-        start(1 + r.nextInt(2), 1, seed % 2 == 0);
+        start(1 + r.nextInt(2), 1, seed % 3 == 0 ? null : seed % 3 == 1 ? NEAR_WEST : NEAR_EAST);
         String[] methods = {"staffManual", "lockerVia", "robotBoarding", "direct", null};
         List<String> broken = new ArrayList<>();
         for (int i = 0; i < 24; i++) {

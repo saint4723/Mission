@@ -67,6 +67,10 @@ public class MissionEngine {
     private static final int RELAY_TOLERANCE_SEC = 120;
     /** 고장 난 PBV가 막고 있는 환적 자리는 언제 빌지 모르므로 이만큼 걸린다고 보고 어림한다 */
     private static final Duration BLOCKED_BAY = Duration.ofHours(1);
+    /** 막힌 거점을 피할 길을 다시 찾아보는 간격 */
+    private static final Duration DETOUR_RETRY = Duration.ofMinutes(1);
+    /** 이보다 적게 빨라지면 거점을 바꾸지 않는다 */
+    private static final Duration DETOUR_GAIN = Duration.ofMinutes(5);
     /** 거점에서 이 거리 안에 멈춘 PBV는 환적 자리에 있는 것으로 본다 */
     private static final double BAY_M = 10;
     /** 차량 자리마다 가까운 순서로 따져 볼 후보 수 */
@@ -76,6 +80,7 @@ public class MissionEngine {
     private final Allocator allocator;
     private final VehicleLink link;
     private final EventLog events;
+    private final RelayPlanner relays;
     private final double cruise;
 
     private final Map<String, Mission> missions = new LinkedHashMap<>();
@@ -85,11 +90,12 @@ public class MissionEngine {
     private int homeSeq;
     private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
-    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, PlatformProperties props) {
+    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, PlatformProperties props) {
         this.fleet = fleet;
         this.allocator = allocator;
         this.link = link;
         this.events = events;
+        this.relays = relays;
         this.cruise = props.sim().cruiseFactor();
     }
 
@@ -545,6 +551,7 @@ public class MissionEngine {
 
     /** 필요한 차량을 한꺼번에 정하고, 앞 일이 끝난 태스크를 시작시킨다. 일부만 정하면 서로 상대의 차량을 기다리며 멈출 수 있다. */
     private void assignRelay(Mission m) {
+        detour(m);
         if (m.tasks.stream().anyMatch(t -> !t.state.isFinal() && t.agentId == null)) {
             formTeam(m);
             return;
@@ -613,6 +620,11 @@ public class MissionEngine {
 
     /** t의 거점으로 지금 떠나도 되는지 */
     private boolean bayOpen(Mission m, Task t) {
+        List<String> rest = m.slot(t.slot).stream().filter(w -> w.state == TaskState.WAITING && w.bay != null && !w.bay.equals(t.bay)).map(w -> w.bay).distinct().toList();
+        return Bays.allows(holds(), new Bays.Hold(t.agentId, t.bay, rest, false), this::capacity);
+    }
+
+    private List<Bays.Hold> holds() {
         List<Bays.Hold> holds = new ArrayList<>();
         for (Mission o : missions.values()) {
             if (o.relay == null || o.state.isFinal()) continue;
@@ -624,8 +636,71 @@ public class MissionEngine {
             }
         }
         broken(holds.stream().map(Bays.Hold::agentId).toList()).forEach((id, hub) -> holds.add(new Bays.Hold(id, hub, List.of(), true)));
-        List<String> rest = m.slot(t.slot).stream().filter(w -> w.state == TaskState.WAITING && w.bay != null && !w.bay.equals(t.bay)).map(w -> w.bay).distinct().toList();
-        return Bays.allows(holds, new Bays.Hold(t.agentId, t.bay, rest, false), this::capacity);
+        return holds;
+    }
+
+    /** 고장 난 PBV가 자리를 모두 차지해, 고칠 때까지 아무도 들어갈 수 없는 중계거점 */
+    private Set<String> blocked() {
+        Map<String, Integer> stuck = new LinkedHashMap<>();
+        for (Bays.Hold h : holds()) if (h.stuck()) stuck.merge(h.hub(), 1, Integer::sum);
+        stuck.entrySet().removeIf(e -> e.getValue() < capacity(e.getKey()));
+        return stuck.keySet();
+    }
+
+    /** 앞으로 PBV가 들어가야 하는 중계거점. 이미 자리를 잡은 곳은 뺀다 */
+    private static Set<String> ahead(Mission m) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Task t : m.tasks) if (t.state == TaskState.WAITING && t.bay != null && !t.bay.equals(bay(m, t.slot))) out.add(t.bay);
+        return out;
+    }
+
+    /** 들어가야 할 중계거점이 고장 난 PBV로 막혔으면, 화물이 아직 그 거점에 들어가지 않은 동안 다른 거점으로 바꾼다. */
+    private void detour(Mission m) {
+        if (!m.rules.isEmpty()) return; // 대신할 차량부터 정한다
+        Set<String> blocked = blocked();
+        List<String> stuck = ahead(m).stream().filter(blocked::contains).toList();
+        if (stuck.isEmpty()) {
+            m.relay.detourAt = null;
+            return;
+        }
+        if (m.relay.detourAt != null && now.isBefore(m.relay.detourAt)) return;
+        boolean first = m.relay.detourAt == null;
+        m.relay.detourAt = now.plus(DETOUR_RETRY);
+        dirty.add(m);
+        String where = hubName(m, stuck.getFirst());
+        Instant eta = relayEta(m);
+        RelayPlanner.Detours d = eta == null ? null : relays.detours(config, m, now, lockerUse());
+        Mission best = null;
+        Instant soonest = eta == null ? null : eta.minus(DETOUR_GAIN);
+        if (d != null) {
+            for (Mission alt : d.others()) {
+                Mission n = Detour.graft(m, d.base(), alt);
+                if (n == null || ahead(n).stream().anyMatch(blocked::contains)) continue;
+                Instant at = forecast(n).get(handover(n).id);
+                if (at == null || !at.isBefore(soonest)) continue;
+                best = n;
+                soonest = at;
+            }
+        }
+        if (best == null) {
+            if (first) event("hubBlocked", WARN, m, null, null, m.title + ": " + where + "이 고장 난 PBV로 막혔고 바꿔 갈 거점이 없음. 고쳐서 비울 때까지 기다림");
+            return;
+        }
+        for (Task t : m.tasks) if (!best.tasks.contains(t)) rewind(t);
+        m.tasks = best.tasks;
+        m.relay.hubs = best.relay.hubs;
+        m.relay.locker = best.relay.locker;
+        m.relay.detourAt = null;
+        bayPlan = null;
+        String to = String.join(", ", m.relay.hubs.stream().map(Mission.HubStop::name).toList());
+        event("hubChanged", WARN, m, null, null, m.title + ": " + where + "이 고장 난 PBV로 막혀 중계거점을 바꿈 (" + to + "), 도착 예상 " + hm(soonest));
+    }
+
+    /** 보관함마다 이미 쓰고 있거나 쓰기로 한 칸 수 */
+    public Map<String, Integer> lockerUse() {
+        Map<String, Integer> use = new LinkedHashMap<>();
+        for (Mission o : missions.values()) if (o.relay != null && o.relay.locker != null && !o.state.isFinal() && o.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())) use.merge(o.relay.locker, 1, Integer::sum);
+        return use;
     }
 
     /** 맡은 일은 없어졌지만 고장 나서 중계거점에 그대로 서 있는 PBV와 그 거점 */

@@ -111,7 +111,7 @@ public class RelayPlanner {
                 // 구역은 태스크마다 따로 확인한다. 도로는 PBV가, 보도는 로봇이 다닌다
                 m.serviceOdd = new Agent.Odd(List.of(), odd.timeOfDay(), odd.weather(), odd.maxSpeedKph());
                 m.delivery = delivery(q, temperature, handover, now, no);
-                fill(cfg, m, tpl, method, route, locker, block, q);
+                fill(cfg, m, tpl, method, route, locker, block);
                 if (!DeliveryPlanner.inZones(cfg, odd, q.pickup().x(), q.pickup().y())) m.warning = "픽업지가 서비스 ODD 구역 밖에 있음";
                 else if (!DeliveryPlanner.inZones(cfg, odd, q.destination().x(), q.destination().y())) m.warning = "수령지가 서비스 ODD 구역 밖에 있음";
                 out.add(m);
@@ -119,6 +119,51 @@ public class RelayPlanner {
             if (out.size() == before) reasons.add(METHOD.get(method) + ": 쓸 수 있는 중계거점이 모자람");
         }
         return new Options(out, reasons);
+    }
+
+    /** 이미 받은 임무의 중계거점만 바꾼 것 */
+    public record Detours(Mission base, List<Mission> others) {}
+
+    /**
+     * 같은 환적 방식으로 다른 중계거점을 지나는 임무를 모두 만든다. base는 지금 거점으로 다시 펼친 것으로, 무엇이 달라지는지 견줄 때 쓴다.
+     * 설정이 바뀌어 견줄 수 없으면 null
+     */
+    public Detours detours(ConfigSnapshot cfg, Mission m, Instant now, Map<String, Integer> lockerUse) {
+        Map<String, Object> svc = cfg.services().get(m.serviceId);
+        Map<String, Object> tpl = cfg.relayTemplate(m.relay.method);
+        Agent.Odd odd = svc == null ? null : ConfigSnapshot.odd(Docs.map(svc, "odd"));
+        if (odd == null || tpl == null || !m.template.equals(Docs.str(tpl, "metadata", "name") + "@" + Docs.str(tpl, "metadata", "version"))) return null;
+        Map<String, Object> block = Docs.map(svc, "relayDelivery");
+        List<Map<String, Object>> passing = new ArrayList<>();
+        for (Mission.HubStop h : m.relay.hubs) passing.add(cfg.relayHubs().get(h.id()));
+        Map<String, Object> own = m.relay.locker == null ? null : cfg.lockers().values().stream().filter(l -> m.relay.locker.equals(l.get("name"))).findFirst().orElse(null);
+        if (passing.contains(null) || (own == null) != (m.relay.locker == null)) return null;
+        List<String> inputs = Docs.map(tpl, "inputs").keySet().stream().filter(k -> "relayHubRef".equals(Docs.str(tpl, "inputs", k, "type"))).toList();
+        Map<String, Map<String, Object>> current = new LinkedHashMap<>();
+        for (int i = 0; i < inputs.size(); i++) current.put(inputs.get(i), passing.get(i));
+        Mission base = again(cfg, m, tpl, current, own, block);
+        // 지금 지나는 거점은 그대로 둘 수 있게 넣는다
+        List<Map<String, Object>> hubs = ConfigSnapshot.strings(block.get("relayHubs")).stream().map(cfg.relayHubs()::get)
+                .filter(h -> passing.contains(h) || unusable(h, m.delivery.size, odd, now) == null).toList();
+        List<Mission> out = new ArrayList<>();
+        for (Map<String, Map<String, Object>> route : routes(tpl, m.relay.method, inputs, hubs, 0, new LinkedHashMap<>())) {
+            if (route.equals(current)) continue;
+            Map<String, Object> first = route.values().iterator().next();
+            Map<String, Object> locker = own == null || first.equals(passing.getFirst()) ? own : locker(cfg, first, m.delivery.size, lockerUse, now);
+            if (own == null || locker != null) out.add(again(cfg, m, tpl, route, locker, block));
+        }
+        return new Detours(base, out);
+    }
+
+    private static Mission again(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, Map<String, Map<String, Object>> route, Map<String, Object> locker, Map<String, Object> block) {
+        Mission n = new Mission();
+        n.id = m.id;
+        n.serviceId = m.serviceId;
+        n.allowedAgents = m.allowedAgents;
+        n.serviceOdd = m.serviceOdd;
+        n.delivery = m.delivery;
+        fill(cfg, n, tpl, m.relay.method, route, locker, block);
+        return n;
     }
 
     private static Mission.Delivery delivery(Request q, String temperature, String handover, Instant now, int no) {
@@ -139,7 +184,7 @@ public class RelayPlanner {
     }
 
     private static void fill(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, String method, Map<String, Map<String, Object>> route, Map<String, Object> locker,
-                             Map<String, Object> block, Request q) {
+                             Map<String, Object> block) {
         Mission.Delivery d = m.delivery;
         m.relay = new Mission.Relay();
         m.relay.method = method;
@@ -150,7 +195,7 @@ public class RelayPlanner {
             m.relay.locker = Docs.str(locker, "name");
             Object stop = locker.containsKey("stopPoint") ? locker.get("stopPoint") : locker.get("location");
             Docs.map(tpl, "inputs").forEach((k, v) -> {
-                if ("lockerRef".equals(Docs.str(tpl, "inputs", k, "type"))) params.put(k, Map.of("name", m.relay.locker, "location", stop));
+                if ("lockerRef".equals(Docs.str(tpl, "inputs", k, "type"))) params.put(k, Map.of("name", m.relay.locker, "location", stop, "id", Docs.str(hub, "id")));
             });
         }
         params.put("pickup", Map.of("x", d.pickupX, "y", d.pickupY, "name", d.pickupName));
