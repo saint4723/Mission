@@ -14,6 +14,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -33,7 +35,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** 누가 무엇을 할 수 있는지. 고객 화면과 로그인 화면만 로그인 없이 열린다. */
+/** 누가 무엇을 할 수 있는지. 고객이 쓰는 화면과 로그인 화면만 로그인 없이 열린다. */
 @Configuration
 class SecurityConfig {
     /** 로그인한 사람. password는 바꾼 뒤에 이전 로그인을 끊으려고 견주는 값(bcrypt)이다 */
@@ -64,8 +66,9 @@ class SecurityConfig {
     SecurityFilterChain chain(HttpSecurity http, AuthenticationManager manager, Accounts accounts, PlatformProperties props) throws Exception {
         return http
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/login.html", "/login.js", "/track.html", "/track.js", "/style.css", "/webjars/**", "/favicon.ico", "/error", "/actuator/health").permitAll()
-                        .requestMatchers("/api/track/*", "/api/session", "/api/setup").permitAll()
+                        .requestMatchers("/login.html", "/login.js", "/track.html", "/track.js", "/request.html", "/request.js", "/style.css", "/webjars/**", "/favicon.ico", "/error", "/actuator/health").permitAll()
+                        .requestMatchers("/api/track/*", "/api/track/*/cancel", "/api/session", "/api/setup").permitAll()
+                        .requestMatchers("/api/request", "/api/request/*").access(props.request().open() ? (who, q) -> new AuthorizationDecision(true) : AuthorityAuthorizationManager.hasAnyRole("OPERATOR", "ADMIN"))
                         .requestMatchers("/api/accounts", "/api/accounts/**", "/api/clock", "/api/sim/**", "/api/config/**").hasRole("ADMIN")
                         .requestMatchers("/api/password").authenticated()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/app.js", "/api/**").authenticated()

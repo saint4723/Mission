@@ -207,10 +207,23 @@ public class MissionEngine {
         Mission m = active(id);
         if (m.call != null && (m.call.onboard || m.call.stranded)) throw new IllegalArgumentException("승객이 타고 있어 취소할 수 없습니다. 멈춰야 하면 보류를 누르세요");
         if (m.relay != null && m.relay.ridingIn != null) throw new IllegalArgumentException("로봇이 PBV에 타고 있어 취소할 수 없습니다. 내린 뒤에 취소하거나, 멈춰야 하면 보류를 누르세요");
-        cancel(m);
+        cancel(m, false);
     }
 
-    private void cancel(Mission m) {
+    /** 고객이 스스로 취소할 수 있는지. 화물을 맡겼거나 승객이 탄 뒤에는 뒤처리가 필요해 운영자만 취소한다. */
+    public static boolean customerCanCancel(Mission m) {
+        if (m.request() == null || m.request().result != null || m.state.isFinal()) return false;
+        if (m.call != null) return !m.call.onboard && !m.call.stranded;
+        return !m.delivery.loaded && (m.relay == null || m.relay.holder == null && m.relay.heldAt == null && m.relay.ridingIn == null);
+    }
+
+    public void cancelByCustomer(String id) {
+        Mission m = active(id);
+        if (!customerCanCancel(m)) throw new IllegalArgumentException(m.call != null ? "차량에 탄 뒤에는 취소할 수 없습니다" : "화물을 맡긴 뒤에는 취소할 수 없습니다");
+        cancel(m, true);
+    }
+
+    private void cancel(Mission m, boolean customer) {
         m.cancelling = true;
         Set<String> agents = agentsOf(m);
         m.held = false;
@@ -223,7 +236,7 @@ public class MissionEngine {
         if (m.request() != null && m.request().result == null) fail(m);
         boolean stuck = m.delivery != null && m.delivery.loaded;
         if (m.request() != null) tell(m, null, "요청이 취소됨");
-        event("operatorCancel", stuck ? ALERT : WARN, m, null, null, "운영자가 임무를 취소함" + (stuck ? ". 화물이 " + (m.relay != null ? m.relay.holder + "에" : "로봇에") + " 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
+        event(customer ? "customerCancel" : "operatorCancel", stuck ? ALERT : customer ? INFO : WARN, m, null, null, (customer ? "고객이 요청을 취소함" : "운영자가 임무를 취소함") + (stuck ? ". 화물이 " + (m.relay != null ? m.relay.holder + "에" : "로봇에") + " 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
         if (parcelAt(m) != null) event("parcelLeft", ALERT, m, null, null, m.title + " 화물이 " + parcelAt(m) + "에 남아 있어 운영자가 찾아야 함");
         state(m, State.CANCELLED);
         for (String a : agents) {
@@ -1416,7 +1429,7 @@ public class MissionEngine {
                         : m.call != null && m.call.stranded ? m.title + " 승객이 차량 안에 있으므로 바로 조치해야 함" : "운영자 확인 필요"));
                 case "resume" -> link.command(r.agentId, VehicleLink.Command.RESUME);
                 case "cancel" -> {
-                    cancel(m);
+                    cancel(m, false);
                     return;
                 }
                 case "reassign" -> {

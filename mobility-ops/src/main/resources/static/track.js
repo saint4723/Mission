@@ -42,7 +42,7 @@ async function load() {
     $('title').textContent = '요청을 찾을 수 없습니다';
     $('status').textContent = '주소가 잘렸거나 지난 요청입니다. 받은 주소를 다시 확인해 주세요.';
     $('when').textContent = '';
-    $('map').hidden = true;
+    $('map').hidden = $('cancel').hidden = true;
     clearInterval(timer);
     return;
   }
@@ -58,8 +58,23 @@ async function load() {
     li.append(at, m.text);
     return li;
   }));
+  $('cancel').hidden = !t.cancellable;
   if (t.done) clearInterval(timer);
 }
+
+$('cancel').onclick = async () => {
+  if (!confirm('이 요청을 취소할까요? 되돌릴 수 없습니다.')) return;
+  const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
+  $('cancel').disabled = true;
+  try {
+    const r = await fetch(`/api/track/${encodeURIComponent(location.hash.slice(1))}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf }, body: '{}' });
+    $('error').textContent = r.ok ? '' : (await r.json().catch(() => ({}))).error || `취소하지 못했습니다 (${r.status})`;
+  } catch {
+    $('error').textContent = '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.';
+  }
+  $('cancel').disabled = false;
+  await load();
+};
 timer = setInterval(load, 3000);
 addEventListener('hashchange', () => location.reload());
 load();
