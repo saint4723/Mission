@@ -8,6 +8,10 @@ scenario-editor/**/out/
 scenario-editor/web/node_modules/
 scenario-editor/web/dist/
 scenario-editor/**/.gradle/
+scenario-editor/**/bin/
+scenario-editor/**/.settings/
+scenario-editor/**/.classpath
+scenario-editor/**/.project
 mobility-ops/.gradle/
 mobility-ops/build/
 mobility-ops/bin/
