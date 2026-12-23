@@ -27,6 +27,7 @@ public final class Travel {
                 }
                 case DWELL -> t = t.plusSeconds(s.seconds());
                 case WAIT_UNTIL -> t = s.until().isAfter(t) ? s.until() : t;
+                case LOAD, HANDOVER, UNLOAD -> t = t.plusSeconds(SimulatorLink.CARGO_SEC);
                 case OPEN_DOOR, CLOSE_DOOR -> t = t.plusSeconds(SimulatorLink.DOOR_SEC);
             }
         }

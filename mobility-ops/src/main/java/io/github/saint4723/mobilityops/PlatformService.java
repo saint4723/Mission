@@ -23,6 +23,7 @@ import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
 import io.github.saint4723.mobilityops.link.VehicleState;
+import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.store.PlatformStore;
@@ -42,6 +43,7 @@ public class PlatformService {
     private final ConfigLoader loader;
     private final MissionEngine engine;
     private final RouteMissionPlanner planner;
+    private final DeliveryPlanner deliveries;
     private final FleetRegistry fleet;
     private final SimulatorLink sim;
     private final EventLog events;
@@ -59,11 +61,12 @@ public class PlatformService {
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
-    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, FleetRegistry fleet, SimulatorLink sim,
+    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, FleetRegistry fleet, SimulatorLink sim,
                            EventLog events, PlatformStore store, TransactionTemplate tx, PlatformProperties props) {
         this.loader = loader;
         this.engine = engine;
         this.planner = planner;
+        this.deliveries = deliveries;
         this.fleet = fleet;
         this.sim = sim;
         this.events = events;
@@ -86,6 +89,7 @@ public class PlatformService {
         apply(loader.load(), last);
         // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
         engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null)).toList());
+        engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.noRecipient(m.id));
         planDay();
         save(true);
         log.info("플랫폼 시계 {} (배속 {}), 설정 폴더 {}", now.atZone(RouteMissionPlanner.KST).toLocalDateTime(), speed, loader.root());
@@ -194,6 +198,7 @@ public class PlatformService {
     public synchronized void reset(LocalDateTime start) {
         save(true);
         run++;
+        paused = false;
         now = kst(start);
         owed = 0;
         engine.clear();
@@ -219,6 +224,22 @@ public class PlatformService {
         if (!on) engine.repaired(agentId);
         else engine.tick(now);
         save(true);
+    }
+
+    // ---------- 배송 요청 ----------
+
+    /** 배송 요청을 받아 임무로 만든다. 받을 수 없으면 이유를 담은 예외를 던진다. */
+    public synchronized String order(DeliveryPlanner.Request q) {
+        save(true); // 번호를 DB에서 세므로 먼저 저장한다
+        Mission m = deliveries.plan(config, q, now, run, store.deliveries(run) + 1);
+        if (m.delivery.simNoRecipient) sim.noRecipient(m.id);
+        engine.add(m);
+        save(true);
+        return m.id;
+    }
+
+    public synchronized String randomOrder(String serviceId) {
+        return order(deliveries.random(config, serviceId));
     }
 
     // ---------- 운영자 개입 ----------

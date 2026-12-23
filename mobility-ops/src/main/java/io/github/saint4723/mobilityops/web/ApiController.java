@@ -23,9 +23,11 @@ import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
+import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.VehicleState;
+import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 
 /**
@@ -39,11 +41,13 @@ public class ApiController {
     private static final GeoFrame FRAME = new GeoFrame("demo-map", 36.4801, 127.289);
 
     private final PlatformService platform;
+    private final MissionEngine engine;
     private final FleetRegistry fleet;
     private final EventLog events;
 
-    public ApiController(PlatformService platform, FleetRegistry fleet, EventLog events) {
+    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events) {
         this.platform = platform;
+        this.engine = engine;
         this.fleet = fleet;
         this.events = events;
     }
@@ -55,7 +59,11 @@ public class ApiController {
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt,
-                              List<TripView> trips, List<TaskView> tasks) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery) {}
+
+    /** eta: 전달을 마칠 것으로 보이는 시각 */
+    public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
+                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.DeliveryResult result, Instant finishedAt) {}
 
     @GetMapping("/snapshot")
     public Map<String, Object> snapshot(@RequestParam(defaultValue = "0") long after) {
@@ -72,7 +80,7 @@ public class ApiController {
             cfg.put("notices", c == null ? List.of() : c.notices());
             out.put("config", cfg);
             out.put("vehicles", vehicles());
-            out.put("missions", platform.missions().stream().map(ApiController::view).toList());
+            out.put("missions", platform.missions().stream().map(this::view).toList());
             out.put("alerts", events.openAlerts());
             out.put("events", events.after(after));
             return out;
@@ -101,17 +109,23 @@ public class ApiController {
         return out;
     }
 
-    private static MissionView view(Mission m) {
+    private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
-                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList());
+                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery));
+    }
+
+    private DeliveryView view(Mission m, Mission.Delivery d) {
+        if (d == null) return null;
+        return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
+                d.deadline, m.state.isFinal() ? null : engine.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
     }
 
     /** 지도에 그릴 노선, 구역, 거점. 설정이 바뀔 때만 다시 부른다. */
     @GetMapping("/map")
     public Map<String, Object> map() {
         ConfigSnapshot c = platform.read(platform::config);
-        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of());
+        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of());
         List<Object> routes = new ArrayList<>();
         c.routes().forEach((id, r) -> {
             List<double[]> line = new ArrayList<>();
@@ -129,7 +143,15 @@ public class ApiController {
         c.zones().forEach((id, z) -> zones.add(Map.of("id", id, "name", String.valueOf(z.get("name")), "area", Docs.maps(z, "area").stream().map(ApiController::latLon).toList())));
         List<Object> sites = new ArrayList<>();
         c.sites().forEach((id, s) -> sites.add(Map.of("id", id, "name", s.get("name"), "at", latLon(Docs.map(s, "location")))));
-        return Map.of("routes", routes, "zones", zones, "sites", sites);
+        List<Object> deliveries = new ArrayList<>(); // 배송 요청을 받을 서비스와 고를 수 있는 값
+        c.services().forEach((id, s) -> {
+            if (!"robot-delivery".equals(s.get("serviceType"))) return;
+            Map<String, Object> b = Docs.map(s, "robotDelivery");
+            deliveries.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
+                    "hubs", ConfigSnapshot.strings(b.get("hubs")).stream().map(h -> Map.of("id", h, "name", c.sites().get(h).get("name"))).toList(),
+                    "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods")));
+        });
+        return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries);
     }
 
     private static double[] latLon(Map<String, Object> loc) {
@@ -161,6 +183,31 @@ public class ApiController {
     @PostMapping(path = "/config/reload", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void reload(@RequestBody Map<String, Object> ignored) {
         platform.reloadConfig();
+    }
+
+    public record LatLon(double lat, double lon) {}
+
+    /** pickup을 주면 그곳에서, 아니면 거점 hub에서 싣는다. noRecipient는 수령인이 없는 상황을 시험할 때만 true */
+    public record DeliveryRequest(String serviceId, String hub, LatLon pickup, LatLon destination, Double weightKg, String size, String temperature,
+                                  String handoverMethod, Integer deadlineMin, Boolean noRecipient) {}
+
+    @PostMapping(path = "/deliveries", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> deliver(@RequestBody DeliveryRequest r) {
+        return Map.of("missionId", platform.order(new DeliveryPlanner.Request(r.serviceId(), r.hub(), point(r.pickup()), point(r.destination()), r.weightKg(), r.size(),
+                r.temperature(), r.handoverMethod(), r.deadlineMin(), Boolean.TRUE.equals(r.noRecipient()))));
+    }
+
+    public record RandomRequest(String serviceId) {}
+
+    @PostMapping(path = "/deliveries/random", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> deliverRandom(@RequestBody RandomRequest r) {
+        return Map.of("missionId", platform.randomOrder(r.serviceId()));
+    }
+
+    private static DeliveryPlanner.Point point(LatLon p) {
+        if (p == null) return null;
+        double[] xy = FRAME.toXY(p.lat(), p.lon());
+        return new DeliveryPlanner.Point(xy[0], xy[1]);
     }
 
     @PostMapping(path = "/vehicles/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)

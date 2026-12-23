@@ -15,12 +15,12 @@ import io.github.saint4723.mobilityops.link.Step;
 
 /**
  * 임무 템플릿을 태스크와 단계로 펼친다. replicas는 차량 자리마다 태스크를 복제하고, repeat는 회차를 자리에 순서대로 나눈다.
- * 지금은 PBV 노선 템플릿이 쓰는 액션만 지원한다. sync와 화물 액션은 배송로봇·연계 단계에서 더한다.
+ * 지금은 PBV 노선과 배송로봇 템플릿이 쓰는 액션만 지원한다. sync는 연계 단계에서 더한다.
  */
 public final class TemplateExpander {
     /** 위치 입력에 이 값을 주면 차량마다 자기 거점으로 간다 */
     public static final String AGENT_HOME = "agent.home";
-    private static final Set<String> ACTIONS = Set.of("navigate", "followRoute", "openDoor", "dwell", "closeDoor");
+    private static final Set<String> ACTIONS = Set.of("navigate", "followRoute", "openDoor", "dwell", "closeDoor", "load", "unload");
     private static final Pattern EXPR = Pattern.compile("^\\$\\{([^}]+)}$");
     private static final Pattern INDEXED = Pattern.compile("^(\\w+)\\[(\\d+)]$");
 
@@ -53,6 +53,8 @@ public final class TemplateExpander {
             for (Map<String, Object> a : Docs.maps(t, "actions")) {
                 String name = String.valueOf(a.get("action"));
                 if (!ACTIONS.contains(name)) out.add("태스크 " + t.get("id") + ": 액션 " + name + "은 아직 지원하지 않음");
+                String none = Docs.str(a, "params", "onNoRecipient");
+                if (none != null && !"returnToPickup".equals(none)) out.add("태스크 " + t.get("id") + ": onNoRecipient " + none + "은 아직 지원하지 않음");
             }
         }
         return out;
@@ -100,6 +102,8 @@ public final class TemplateExpander {
         out.zone = c.containsKey("odd") ? String.valueOf(eval(c.get("odd"))) : null;
         out.minBatteryPct = c.containsKey("minBatteryPct") ? intOf(eval(c.get("minBatteryPct"))) : null;
         out.minPassengerCapacity = c.containsKey("minPassengerCapacity") ? intOf(eval(c.get("minPassengerCapacity"))) : null;
+        out.maxWeightKg = c.containsKey("maxWeightKg") ? Docs.num(eval(c.get("maxWeightKg"))) : null;
+        out.parcelSize = c.containsKey("parcelSize") ? String.valueOf(eval(c.get("parcelSize"))) : null;
         List<Integer> trips = t.containsKey("repeat") ? m.trips.stream().filter(x -> x.slot == slot).map(x -> x.index).toList() : List.of();
         for (Map<String, Object> a : Docs.maps(t, "actions")) {
             if (trips.isEmpty()) {
@@ -130,6 +134,8 @@ public final class TemplateExpander {
                         ? stop.getOrDefault("dwellSec", route.getOrDefault("defaultDwellSec", 30)) : eval(sec);
                 yield List.of(Step.act(Step.Type.DWELL, intOf(v), null, no));
             }
+            case "load" -> List.of(Step.act(Step.Type.LOAD, null, null, no));
+            case "unload" -> List.of(Step.act(Step.Type.HANDOVER, intOf(eval(Docs.get(a, "params", "waitMin"))) * 60, null, no));
             case "followRoute" -> trip(a, trip);
             default -> throw new IllegalArgumentException("지원하지 않는 액션: " + a.get("action"));
         };

@@ -40,6 +40,26 @@ public class Mission {
         public boolean riskNotified;
     }
 
+    public enum DeliveryResult { DELIVERED, RETURNED, FAILED }
+
+    /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
+    public static class Delivery {
+        public int no;
+        public String pickupName;
+        public double pickupX, pickupY, destX, destY;
+        public double weightKg;
+        public String size;
+        public String temperature;
+        public String handoverMethod;
+        public Instant deadline;
+        public boolean loaded; // 화물이 로봇에 실려 있음
+        public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
+        public DeliveryResult result; // 끝나기 전에는 null
+        public Instant finishedAt; // 전달하거나 반송한 시각
+        public boolean riskNotified;
+        public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
+    }
+
     public static class Task {
         public String id;
         public String templateTask;
@@ -52,6 +72,8 @@ public class Mission {
         public String zone;
         public Integer minBatteryPct;
         public Integer minPassengerCapacity;
+        public Double maxWeightKg; // 실을 화물의 무게
+        public String parcelSize;
         public List<Step> steps = new ArrayList<>();
         public int progress; // 다음에 끝낼 단계
         public String agentId;
@@ -86,6 +108,7 @@ public class Mission {
     public int toleranceSec;
     public List<String> allowedAgents = new ArrayList<>();
     public Agent.Odd serviceOdd;
+    public Delivery delivery; // 배송 임무가 아니면 null
     public List<Trip> trips = new ArrayList<>();
     public List<Task> tasks = new ArrayList<>();
     public Map<String, List<Map<String, Object>>> exceptions = Map.of();
