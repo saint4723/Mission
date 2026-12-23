@@ -197,6 +197,7 @@ pre.yaml { background: #fff; border: 1px solid var(--line); padding: 10px; borde
 .tbadge.pbv { color: #1d4ed8; }
 .tbadge.drt { color: #6d28d9; }
 .tbadge.robot { color: #047857; }
+.tbadge.relay { color: #b45309; }
 .btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .btn-row.end { justify-content: flex-end; }
 .gap-top { margin-top: 12px; }
@@ -223,7 +224,7 @@ button.big { padding: 10px 18px; font-size: 15px; min-height: 44px; }
 .home-routes p { margin: 0 0 10px; }
 .route-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .route-chips button { min-height: 40px; }
-.type-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.type-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .type-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 14px; border-radius: 10px; min-height: 150px; }
 .type-card:hover:not(:disabled) { border-color: #1d4ed8; background: #f8faff; }
 

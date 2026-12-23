@@ -9,23 +9,25 @@ import { DAYS, DAY_LABEL } from './rules.js';
 
 export const DAY_OPTS = DAYS.map((d) => [d, DAY_LABEL[d]]);
 
-// 지도: 호출형 DRT·배송로봇 운행 구역, DRT 정차 금지 구역, 배송 거점. editable이 아니면 보기만 한다
+// 지도: 호출형 DRT·배송로봇·연계 배송의 운행 구역, DRT 정차 금지 구역, 배송 거점, 중계거점. editable이 아니면 보기만 한다
 // mode·selZ를 주면 바깥(단계별 설정의 오른쪽 입력 칸)과 그리기 상태를 함께 쓴다
 export function ServiceMap({ file, editable = true, draw }) {
   const doc = file.doc;
   const up = (fn) => edit(fn, file.path);
   const ctx = context();
   const isDrt = doc.serviceType === 'drt';
+  const isRelay = doc.serviceType === 'relay-delivery';
   const own = useDraw(doc);
   const { mode, setMode, selZ, setSelZ } = draw || own;
   const [selV, setSelV] = useState(null);
-  const hubSites = [...ctx.registry.sites.values()];
+  const hubSites = [...(isRelay ? ctx.registry.relayHubs : ctx.registry.sites).values()];
+  const hubWord = isRelay ? '중계거점' : '배송 거점';
   const mapId = mapIdOf(doc, hubSites[0]?.location?.mapId || 'demo-map');
   const frame = frameFor(mapId);
   const issues = file.issues;
   const area = doc.area || [];
   const noStop = doc.drt?.noStopZones || [];
-  const hubs = doc.robotDelivery?.hubs || [];
+  const hubs = (isRelay ? doc.relayDelivery?.relayHubs : doc.robotDelivery?.hubs) || [];
   const on = editable ? mode : null;
 
   const onMapClick = (lat, lon) => {
@@ -48,7 +50,7 @@ export function ServiceMap({ file, editable = true, draw }) {
   const points = [
     ...area.map((l, i) => ({ key: `a:${i}`, loc: l, label: String(i + 1), kind: 'vertex', draggable: editable, selected: selV === i, title: '구역 꼭짓점' })),
     ...(on === 'nostop' && selZ !== null && noStop[selZ] ? noStop[selZ].area.map((l, j) => ({ key: `n:${selZ}:${j}`, loc: l, label: String(j + 1), kind: 'vertex', draggable: true, title: '정차 금지 구역 꼭짓점' })) : []),
-    ...(!isDrt ? hubSites.map((s) => ({ key: `h:${s.id}`, loc: s.location, label: s.name || s.id, kind: hubs.includes(s.id) ? 'hub' : 'off', title: s.kind === 'robotBase' ? '눌러서 배송 거점으로 쓰기/빼기' : '차고지 (배송 거점으로 쓸 수 없음)' })) : []),
+    ...(!isDrt ? hubSites.map((s) => ({ key: `h:${s.id}`, loc: s.location, label: isRelay ? (s.name || s.id).replace(/\s*\(.*\)$/, '') : s.name || s.id, kind: hubs.includes(s.id) ? 'hub' : 'off', title: isRelay || s.kind === 'robotBase' ? `${s.name || s.id}: 눌러서 ${hubWord}으로 쓰기/빼기` : '차고지 (배송 거점으로 쓸 수 없음)' })) : []),
   ];
   const onDrag = (k, lat, lon) => {
     if (!editable) return;
@@ -68,14 +70,17 @@ export function ServiceMap({ file, editable = true, draw }) {
     if (!editable) return;
     const [t, i] = k.split(':');
     if (t === 'a') setSelV(Number(i) === selV ? null : Number(i));
-    if (t === 'h' && ctx.registry.sites.get(i)?.kind === 'robotBase') up((d) => (d.robotDelivery.hubs = hubs.includes(i) ? hubs.filter((h) => h !== i) : [...hubs, i]));
+    if (t !== 'h') return;
+    const next = hubs.includes(i) ? hubs.filter((h) => h !== i) : [...hubs, i];
+    if (isRelay) up((d) => (d.relayDelivery.relayHubs = next));
+    else if (ctx.registry.sites.get(i)?.kind === 'robotBase') up((d) => (d.robotDelivery.hubs = next));
   };
   const hint = !editable
     ? ''
     : {
         area: `지도를 눌러 운행 구역 꼭짓점 추가${selV === null ? '' : ` (${selV + 1}번 뒤)`} · 끌어서 이동 · 우클릭 삭제`,
         nostop: selZ === null ? '지도를 눌러 새 정차 금지 구역의 첫 꼭짓점을 찍습니다' : `‘${noStop[selZ]?.name || ''}’ 꼭짓점 추가 · 끌어서 이동 · 우클릭 삭제`,
-      }[mode] || (!isDrt ? '로봇 거점을 눌러 배송 거점으로 쓰거나 뺍니다' : '');
+      }[mode] || (isRelay ? '중계거점을 눌러 이 서비스에 쓰거나 뺍니다' : !isDrt ? '로봇 거점을 눌러 배송 거점으로 쓰거나 뺍니다' : '');
   return (
     <div class="col-map">
       {editable && (
@@ -101,7 +106,7 @@ export function ServiceMap({ file, editable = true, draw }) {
             </button>
           )}
           <span class="muted">
-            꼭짓점 {area.length}개{isDrt ? ` · 정차 금지 구역 ${noStop.length}곳` : ` · 배송 거점 ${hubs.length}곳`}
+            꼭짓점 {area.length}개{isDrt ? ` · 정차 금지 구역 ${noStop.length}곳` : ` · ${hubWord} ${hubs.length}곳`}
           </span>
         </div>
       )}

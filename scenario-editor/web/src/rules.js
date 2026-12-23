@@ -149,10 +149,14 @@ function checkRelay(block, registry) {
   const missing = block.relayHubs.filter((h) => !registry.relayHubs.has(h));
   if (missing.length) return missing.map((h) => e(['relayDelivery', 'relayHubs'], `relay-hubs/에 없는 중계거점 '${h}'`));
   const hubs = block.relayHubs.map((h) => registry.relayHubs.get(h));
-  return block.transferMethods
-    .filter((m) => hubs.length < METHOD_HUBS[m].reduce((s, [, n]) => s + n, 0) || METHOD_HUBS[m].some(([need, n]) => hubs.filter((h) => h.methods.includes(need)).length < n))
-    .map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${METHOD_HUBS[m].map(([need, n]) => `${METHOD_LABEL[need]} 거점 ${n}곳`).join(', ')})`));
+  return block.transferMethods.filter((m) => !methodFits(m, hubs)).map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${methodHubText(m)})`));
 }
+
+// 고른 중계거점(hubs)으로 이 환적 방식을 쓸 수 있는가
+export function methodFits(m, hubs) {
+  return hubs.length >= METHOD_HUBS[m].reduce((s, [, n]) => s + n, 0) && METHOD_HUBS[m].every(([need, n]) => hubs.filter((h) => h.methods.includes(need)).length >= n);
+}
+export const methodHubText = (m) => METHOD_HUBS[m].map(([need, n]) => `${METHOD_LABEL[need]} 거점 ${n}곳`).join(', ');
 
 // 할당 항목이 차지하는 [요일, 시작분, 끝분] 목록. 요일·시간이 없으면 매일 종일
 export function slots(entry) {
