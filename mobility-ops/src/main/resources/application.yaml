@@ -15,6 +15,8 @@ mobility:
     mode: embedded
     # 내장 PostgreSQL의 데이터 폴더. 비우면 사용자 폴더의 .mobility-ops/pgdata
     dir: ""
+  # 차량 할당 알고리즘. matching = 기다리는 일과 차량을 함께 놓고 이동 시간의 합이 가장 짧게, nearest = 먼저 들어온 일부터 가장 가까운 차량
+  allocator: matching
   sim:
     # 가상 시계의 시작 시각(한국 시각)과 배속. 화면에서 바꿀 수 있다.
     start: "2027-03-02T06:00"

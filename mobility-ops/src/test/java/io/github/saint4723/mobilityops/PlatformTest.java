@@ -32,7 +32,7 @@ abstract class PlatformTest {
         String db = System.getProperty("test.db");
         if (db != null) {
             r.add("mobility.db.mode", () -> "external");
-            r.add("spring.datasource.url", () -> db);
+            r.add("spring.datasource.url", () -> db.replace("{n}", String.valueOf(Long.getLong("org.gradle.test.worker", 0L) % 3)));
         } else {
             Path pg = Files.createTempDirectory("mobility-pg").resolve("data");
             r.add("mobility.db.dir", pg::toString);

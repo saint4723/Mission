@@ -1,17 +1,36 @@
 package io.github.saint4723.mobilityops.assign;
 
+import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.link.VehicleState;
 
-/** 차량 할당. 조건을 만족하는 후보 가운데 한 대를 고른다. ETRI 알고리즘은 이 인터페이스를 구현해 바꿔 끼운다. */
+/**
+ * 차량 할당. 차량을 기다리는 일들과, 일마다 갈 수 있는 차량을 받아 누가 무엇을 할지 정한다.
+ * 다른 알고리즘(ETRI)은 이 인터페이스를 구현하고 설정 mobility.allocator로 골라 바꿔 끼운다.
+ * 능력, 정원, 배터리, ODD는 엔진이 이미 걸렀고, 결과도 엔진이 확인한 뒤에 따른다.
+ */
 public interface Allocator {
-    record Candidate(Agent agent, VehicleState state) {}
+    /**
+     * @param x        일을 시작할 곳 (픽업지, 탑승지, 첫 정류장, 중계거점)
+     * @param due      늦어도 이때까지는 도착해야 하는 시각. 없으면 null
+     * @param current  이미 가고 있는 차량. 아직 정하지 않았으면 null
+     */
+    record Job(String missionId, String taskId, double x, double y, Instant due, String current, List<Option> options) {}
 
-    /** x, y는 태스크를 시작할 위치. 알맞은 차량이 없으면 빈 값. */
-    record Request(String missionId, String taskId, double x, double y) {}
+    /** seconds는 차량이 지금 있는 곳에서 길을 따라 시작할 곳까지 가는 시간 */
+    record Option(Agent agent, VehicleState state, double seconds) {}
 
-    Optional<Agent> choose(Request request, List<Candidate> candidates);
+    /**
+     * @param jobs 먼저 들어온 순서. current가 있는 일은 차량을 바꿀 수는 있어도 빼앗을 수는 없다
+     * @return 임무 id마다 보낼 차량의 id. 보낼 차량이 없는 일은 넣지 않는다. 한 차량은 한 번만 쓴다
+     */
+    Map<String, String> assign(Instant now, List<Job> jobs);
+
+    /** 이미 떠난 차량의 일도 다시 따져 볼지. false면 current가 있는 일은 주지 않는다 */
+    default boolean revises() {
+        return true;
+    }
 }

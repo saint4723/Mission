@@ -47,7 +47,11 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("mission.repo", projectDir.parentFile.absolutePath)
     // -PtestDb=jdbc:postgresql://... 로 이미 있는 DB를 쓸 수 있다 (없으면 내장 PostgreSQL)
-    findProperty("testDb")?.let { systemProperty("test.db", it) }
+    // -PtestDb의 주소에 {n}이 있으면 0, 1, 2로 바꾼 데이터베이스 셋으로 나누어 함께 돌린다
+    findProperty("testDb")?.let {
+        systemProperty("test.db", it)
+        if ("{n}" in it.toString()) maxParallelForks = 3
+    }
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {

@@ -50,9 +50,11 @@ public class Travel {
         return kph * cruise / 3.6;
     }
 
-    /** a가 (x, y)에서 (tx, ty)까지 가는 거리 (m) */
-    public double metres(Agent a, double x, double y, double tx, double ty) {
-        return route(a, null, x, y, tx, ty).metres();
+    /** a가 (x, y)에서 (tx, ty)까지 가는 시간 (초). 지나는 점들을 만들지 않으므로 후보를 견줄 때 쓴다 */
+    public double seconds(Agent a, double x, double y, double tx, double ty) {
+        RoadNetwork r = roads;
+        double s = r == null ? Double.NaN : r.seconds(mode(a), a.maxSpeedKph(), x, y, tx, ty);
+        return (Double.isNaN(s) ? RoadNetwork.straight(a.maxSpeedKph(), x, y, tx, ty).seconds() : s) / cruise;
     }
 
     /** now에 (x, y)에서 steps[from..to)를 하면 끝나는 시각. WAIT_UNTIL은 그 시각까지 기다린다. */
