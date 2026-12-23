@@ -1,0 +1,25 @@
+# 통합 운영 플랫폼 서버. 아직 로그인이 없으므로 이 컴퓨터(127.0.0.1)에서만 열린다.
+server:
+  port: 8080
+  address: 127.0.0.1
+spring:
+  main:
+    banner-mode: off
+  jackson:
+    default-property-inclusion: non_null
+mobility:
+  # Mission 저장소 폴더. 비우면 실행한 폴더에서 위로 올라가며 spec/schema/가 있는 폴더를 찾는다.
+  repo: ""
+  db:
+    # embedded = 내장 PostgreSQL을 함께 띄운다. external = spring.datasource.url로 지정한 PostgreSQL을 쓴다.
+    mode: embedded
+    # 내장 PostgreSQL의 데이터 폴더. 비우면 사용자 폴더의 .mobility-ops/pgdata
+    dir: ""
+  sim:
+    # 가상 시계의 시작 시각(한국 시각)과 배속. 화면에서 바꿀 수 있다.
+    start: "2027-03-02T06:00"
+    speed: 30
+    # 제한 속도 대비 평균 주행 속도, 주행 1km당 배터리 소모(%), 거점 충전 속도(시간당 %)
+    cruise-factor: 0.6
+    battery-pct-per-km: 0.5
+    charge-pct-per-hour: 20
