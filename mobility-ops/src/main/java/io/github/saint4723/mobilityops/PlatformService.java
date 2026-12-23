@@ -63,6 +63,7 @@ public class PlatformService {
 
     private ConfigSnapshot config;
     private List<String> configErrors = List.of();
+    private Map<String, String> appliedFiles = Map.of();
     private Instant now;
     private double speed;
     private boolean paused;
@@ -180,6 +181,7 @@ public class PlatformService {
         sim.advance(0, now, fleet);
         travel.use(r.snapshot().roads());
         config = r.snapshot();
+        appliedFiles = r.files();
         engine.configure(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
                 "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
@@ -368,6 +370,11 @@ public class PlatformService {
 
     public List<String> configErrors() {
         return configErrors;
+    }
+
+    /** 지금 쓰는 설정을 읽은 파일과 그 내용의 지문. 폴더의 파일과 견주어 아직 반영하지 않은 것을 찾는다 */
+    public Map<String, String> appliedFiles() {
+        return appliedFiles;
     }
 
     public Collection<Mission> missions() {

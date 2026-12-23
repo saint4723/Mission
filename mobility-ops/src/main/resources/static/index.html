@@ -26,6 +26,11 @@
   <main>
     <section class="side" aria-label="임무">
       <div id="alerts" aria-live="polite"></div>
+      <details id="scenarioBox" open>
+        <summary>시나리오</summary>
+        <div id="scenarios"><p class="soft">시나리오를 불러오는 중입니다.</p></div>
+        <div id="scenarioError" class="ALERT" role="alert"></div>
+      </details>
       <details id="call" class="operate" hidden>
         <summary>차량 호출 넣기</summary>
         <form id="callForm" class="request">

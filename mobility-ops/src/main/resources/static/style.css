@@ -42,6 +42,11 @@ th, td { padding: 3px 4px 3px 0; border-top: 1px solid #eceff3; }
 .veh.FAULT { background: var(--red); }
 details { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 summary { cursor: pointer; font-weight: 600; }
+.scenario { padding: 8px 0; border-top: 1px solid #eceff3; }
+.scenario ul { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+#scenarios { overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+#scenarios .actions { margin: 6px 0; flex-wrap: wrap; }
+#scenarios .primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .request { flex-direction: column; align-items: stretch; margin-top: 10px; }
 .request label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .request .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
