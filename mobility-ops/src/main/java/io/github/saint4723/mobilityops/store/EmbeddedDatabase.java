@@ -4,10 +4,13 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -43,6 +46,7 @@ class EmbeddedDatabase {
                 .setCleanDataDirectory(false)
                 .setLocaleConfig("locale", "C") // 한국어 Windows의 기본 로캘(949)은 UTF-8 DB와 맞지 않는다
                 .setLocaleConfig("encoding", "UTF8")
+                .setPGStartupWait(Duration.ofSeconds(60)) // 강제로 꺼진 뒤에는 복구하느라 오래 걸릴 수 있다
                 .start();
     }
 
@@ -59,11 +63,13 @@ class EmbeddedDatabase {
     }
 
     /** Eclipse의 정지 단추처럼 서버만 강제로 꺼지면 내장 PostgreSQL이 남아 다음 실행을 막는다. 남은 것을 끈다. */
-    private static void stopLeftover(Path data) throws IOException {
+    static void stopLeftover(Path data) throws IOException {
         Path pidFile = data.resolve("postmaster.pid");
         if (!Files.exists(pidFile)) return;
-        long pid = Long.parseLong(Files.readAllLines(pidFile).getFirst().trim());
-        ProcessHandle old = ProcessHandle.of(pid).filter(ProcessHandle::isAlive).orElse(null);
+        // 둘째 줄의 폴더 경로는 한국어 Windows에서 UTF-8이 아니므로, 어떤 바이트든 읽히는 문자 집합으로 읽고 첫 줄만 쓴다
+        String first = new String(Files.readAllBytes(pidFile), StandardCharsets.ISO_8859_1).lines().findFirst().orElse("").trim();
+        long pid = first.matches("\\d{1,10}") ? Long.parseLong(first) : -1;
+        ProcessHandle old = (pid < 0 ? Optional.<ProcessHandle>empty() : ProcessHandle.of(pid)).filter(ProcessHandle::isAlive).orElse(null);
         // 번호가 다른 프로그램에 다시 쓰였을 수 있으므로 postgres인지 확인한다
         if (old != null && old.info().command().map(c -> Path.of(c).getFileName().toString().startsWith("postgres")).orElse(false)) {
             LoggerFactory.getLogger(EmbeddedDatabase.class).info("지난번에 남은 내장 PostgreSQL(pid {})을 끕니다", pid);
