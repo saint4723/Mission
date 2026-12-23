@@ -53,7 +53,7 @@ final class Forecast {
      * @param margin   만날 상대보다 얼마나 일찍 도착하게 떠나는지
      */
     static Result of(Mission m, Map<Integer, Agent> team, Map<Integer, VehicleState> states, Map<Integer, String> holding, List<Bays.Visit> taken, ToIntFunction<String> capacity,
-                     Duration margin, Instant now, double cruise) {
+                     Duration margin, Instant now, Travel travel) {
         List<Bays.Visit> visits = new ArrayList<>();
         Map<Integer, Car> cars = new HashMap<>();
         team.forEach((slot, a) -> cars.put(slot, new Car(a, states.get(slot), now)));
@@ -82,7 +82,7 @@ final class Forecast {
                 Instant start = t.syncWith.stream().map(ready::get).reduce(ready.get(t.id), Forecast::later);
                 List<Step> left = t.steps.subList(t.progress, t.steps.size()).stream().map(s -> s.home() ? s.at(car.agent.homeX(), car.agent.homeY()) : s).toList();
                 if (meet != null && end.containsKey(meet.id)) {
-                    Duration trip = Duration.between(start, Travel.finish(start, car.x, car.y, left, 0, left.size(), car.agent.maxSpeedKph(), cruise));
+                    Duration trip = Duration.between(start, travel.finish(start, car.x, car.y, left, 0, left.size(), car.agent));
                     start = later(start, end.get(meet.id).minus(margin).minus(trip));
                 }
                 if (!Objects.equals(t.bay, car.bay)) {
@@ -92,7 +92,7 @@ final class Forecast {
                     car.since = start;
                     car.held = false;
                 }
-                car.free = Travel.finish(start, car.x, car.y, left, 0, left.size(), car.agent.maxSpeedKph(), cruise);
+                car.free = travel.finish(start, car.x, car.y, left, 0, left.size(), car.agent);
                 for (Step s : left) {
                     if (s.type() != Step.Type.MOVE && s.type() != Step.Type.ALIGHT) continue;
                     car.x = s.x();

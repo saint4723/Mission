@@ -21,6 +21,7 @@ import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.OddMatch;
 import io.github.saint4723.mobilityops.mission.TemplateExpander;
+import io.github.saint4723.mobilityops.road.RoadNetwork;
 
 /**
  * Mission 저장소의 설정 파일을 읽어 검증한다. 서비스 에디터의 저장 폴더인 YAML/&lt;폴더&gt;와 저장소 최상위 &lt;폴더&gt;를 함께 읽고,
@@ -34,7 +35,12 @@ public class ConfigLoader {
     private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery", "relayDelivery", "relay-delivery");
     private static final Map<String, String> DEFAULT_TEMPLATE = Map.of("pbv-route", "pbv-fixed-route", "drt", "drt-trip", "robot-delivery", "robot-parcel-delivery");
 
+    /** 정류장이나 거점이 길에서 이보다 멀면 알린다 (m) */
+    private static final double OFF_ROAD_M = 50;
+
     private final Path root;
+    private RoadNetwork roads; // 크기 때문에 파일이 바뀔 때만 다시 읽는다
+    private String roadsRead;
 
     public ConfigLoader(PlatformProperties props) {
         this.root = locate(props.repo());
@@ -99,8 +105,55 @@ public class ConfigLoader {
             });
             assignments.forEach((id, a) -> assignment(id, a, services, agents));
             services.forEach((id, s) -> notice(id, s, assignments));
+            RoadNetwork network = roads();
+            if (network != null) offRoad(network, routes, sites, hubs);
             if (!errors.isEmpty()) return new Result(null, errors);
-            return new Result(new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, notices), List.of());
+            return new Result(new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, network, notices), List.of());
+        }
+
+        /** road-network/ 폴더의 길망. 없으면 null */
+        RoadNetwork roads() {
+            Path dir = root.resolve("road-network");
+            try {
+                List<Path> files = List.of();
+                if (Files.isDirectory(dir)) {
+                    try (Stream<Path> s = Files.list(dir)) {
+                        files = s.filter(p -> p.toString().endsWith(".json")).sorted().toList();
+                    }
+                }
+                if (files.isEmpty()) {
+                    notices.add("길망 파일(road-network/*.json)이 없어 이동 시간을 직선 거리로 어림합니다");
+                    return null;
+                }
+                Path f = files.getFirst();
+                if (files.size() > 1) notices.add("길망 파일이 여러 개라 " + f.getFileName() + "만 씁니다");
+                String version = f + " " + Files.size(f) + " " + Files.getLastModifiedTime(f);
+                if (!version.equals(roadsRead)) {
+                    roads = RoadNetwork.load(f, ConfigSnapshot.FRAME);
+                    roadsRead = version;
+                }
+                return roads;
+            } catch (IOException | RuntimeException e) {
+                errors.add("road-network: 길망을 읽지 못함: " + e.getMessage());
+                return null;
+            }
+        }
+
+        /** 길에서 멀리 떨어진 곳은 이동 시간이 어긋나므로 알린다 */
+        void offRoad(RoadNetwork network, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> sites, Map<String, Map<String, Object>> hubs) {
+            List<String> far = new ArrayList<>();
+            routes.values().forEach(r -> Stream.concat(Docs.maps(r, "stops").stream(), Docs.maps(r, "returnStops").stream()).forEach(s -> off(network, RoadNetwork.Mode.CAR, "정류장", s, far)));
+            sites.values().forEach(s -> off(network, "robotBase".equals(s.get("kind")) ? RoadNetwork.Mode.WALK : RoadNetwork.Mode.CAR, "거점", s, far));
+            hubs.values().forEach(h -> {
+                off(network, RoadNetwork.Mode.CAR, "중계거점(차도)", h, far);
+                off(network, RoadNetwork.Mode.WALK, "중계거점(보도)", h, far);
+            });
+            if (!far.isEmpty()) notices.add("길에서 " + (int) OFF_ROAD_M + "m 넘게 떨어져 이동 시간이 실제와 다를 수 있는 곳: " + String.join(", ", new LinkedHashSet<>(far)));
+        }
+
+        void off(RoadNetwork network, RoadNetwork.Mode mode, String what, Map<String, Object> at, List<String> far) {
+            double d = network.offRoad(mode, Docs.num(Docs.get(at, "location", "x")), Docs.num(Docs.get(at, "location", "y")));
+            if (d > OFF_ROAD_M) far.add(what + " " + at.get("name") + (Double.isInfinite(d) ? "(300m 안에 길이 없어 직선으로 계산)" : "(" + Math.round(d) + "m)"));
         }
 
         Map<String, Map<String, Object>> docs(String folder, String kind, String idKey) {

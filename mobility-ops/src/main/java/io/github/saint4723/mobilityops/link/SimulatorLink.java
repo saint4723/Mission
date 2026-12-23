@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
 
 /** 가상 차량. 주문의 단계를 차례로 수행하며 상태를 보고한다. 시간은 advance로만 간다. */
 @Component
@@ -29,14 +30,18 @@ public class SimulatorLink implements VehicleLink {
         boolean held, faulted;
         VehicleState.Outcome outcome;
         String ridingIn; // 타고 있는 PBV
+        Route route; // 지금 단계에서 가는 길
+        int leg; // 다음에 닿을 점
     }
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
     private final Set<String> noRecipient = new HashSet<>();
     private final PlatformProperties.Sim cfg;
+    private final Travel travel;
 
-    public SimulatorLink(PlatformProperties props) {
+    public SimulatorLink(PlatformProperties props, Travel travel) {
         this.cfg = props.sim();
+        this.travel = travel;
     }
 
     /** 차량을 놓는다. 이미 있으면 등록 정보만 바꾼다. last가 있으면 그 상태에서 시작한다. */
@@ -58,6 +63,7 @@ public class SimulatorLink implements VehicleLink {
             vehicles.put(a.id(), v);
         }
         v.agent = a;
+        v.route = null; // 길망이 바뀌었을 수 있다
     }
 
     public void clear() {
@@ -82,6 +88,7 @@ public class SimulatorLink implements VehicleLink {
         v.lastOrderId = o.orderId();
         v.step = o.from();
         v.elapsed = 0;
+        v.route = null;
         v.outcome = null;
     }
 
@@ -151,6 +158,7 @@ public class SimulatorLink implements VehicleLink {
             left -= used;
             v.step++;
             v.elapsed = 0;
+            v.route = null;
         }
     }
 
@@ -179,19 +187,29 @@ public class SimulatorLink implements VehicleLink {
     /** 끝냈으면 쓴 시간, 아니면 -1 */
     private double move(Vehicle v, Step s, double left) {
         v.ridingIn = null; // 임무가 실패한 뒤 거점으로 보내는 로봇은 운영자가 PBV에서 꺼낸 것으로 본다
-        double mps = Travel.speedMps(v.agent.maxSpeedKph(), s.maxSpeedKph(), cfg.cruiseFactor());
-        double d = Math.hypot(s.x() - v.x, s.y() - v.y);
-        double go = Math.min(d, mps * left);
-        if (go > 0) {
-            v.x += (s.x() - v.x) * go / d;
-            v.y += (s.y() - v.y) * go / d;
-            v.battery = Math.max(0, v.battery - go / 1000 * cfg.batteryPctPerKm());
-            v.speedKph = mps * 3.6;
+        if (v.route == null) {
+            v.route = travel.route(v.agent, s.maxSpeedKph(), v.x, v.y, s.x(), s.y());
+            v.leg = 1;
         }
-        if (go < d) return -1;
+        double used = 0;
+        while (v.leg < v.route.x().length) {
+            double tx = v.route.x()[v.leg], ty = v.route.y()[v.leg];
+            double mps = travel.speedMps(v.route.kph()[v.leg - 1]);
+            double d = Math.hypot(tx - v.x, ty - v.y);
+            double go = Math.min(d, mps * (left - used));
+            if (go > 0) {
+                v.x += (tx - v.x) * go / d;
+                v.y += (ty - v.y) * go / d;
+                v.battery = Math.max(0, v.battery - go / 1000 * cfg.batteryPctPerKm());
+                v.speedKph = mps * 3.6;
+            }
+            if (go < d) return -1;
+            used += d / mps;
+            v.leg++;
+        }
         v.x = s.x();
         v.y = s.y();
-        return d / mps;
+        return used;
     }
 
     private static double stay(Vehicle v, double need, double left) {

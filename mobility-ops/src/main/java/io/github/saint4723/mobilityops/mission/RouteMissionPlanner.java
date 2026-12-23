@@ -14,7 +14,6 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mission.core.Docs;
-import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.fleet.Agent;
@@ -26,10 +25,10 @@ import io.github.saint4723.mobilityops.link.Travel;
 public class RouteMissionPlanner {
     public static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private final double cruise;
+    private final Travel travel;
 
-    public RouteMissionPlanner(PlatformProperties props) {
-        this.cruise = props.sim().cruiseFactor();
+    public RouteMissionPlanner(Travel travel) {
+        this.travel = travel;
     }
 
     /** date에 after 이후 출발하는 회차의 임무. 배정된 차량이 달라지는 시각에서 임무를 나눈다. */
@@ -67,7 +66,7 @@ public class RouteMissionPlanner {
     private String shortage(Mission m, Agent a, double headway) {
         List<Step> trip = m.tasks.stream().flatMap(t -> t.steps.stream()).filter(s -> s.trip() != null && s.trip() == 0 && s.type() != Step.Type.WAIT_UNTIL).toList();
         if (trip.isEmpty()) return null;
-        double min = Duration.between(Instant.EPOCH, Travel.finish(Instant.EPOCH, trip.getFirst().x(), trip.getFirst().y(), trip, 0, trip.size(), a.maxSpeedKph(), cruise)).toSeconds() / 60.0;
+        double min = Duration.between(Instant.EPOCH, travel.finish(Instant.EPOCH, trip.getFirst().x(), trip.getFirst().y(), trip, 0, trip.size(), a)).toSeconds() / 60.0;
         int need = (int) Math.min(m.trips.size(), Math.ceil(min / headway));
         long have = m.tasks.stream().mapToInt(t -> t.slot).distinct().count();
         return have >= need ? null : String.format("차량 부족: 한 회차에 약 %.0f분이 걸려 %s분 간격으로 운행하려면 %d대가 필요한데 %d대만 배정됨",

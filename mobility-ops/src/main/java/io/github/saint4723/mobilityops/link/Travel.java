@@ -4,24 +4,65 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
-/** 직선 거리와 평균 속도로 이동 시간을 어림한다. 도로망은 아직 쓰지 않는다. */
-public final class Travel {
-    private Travel() {}
+import org.springframework.stereotype.Component;
 
-    public static double speedMps(double agentMaxKph, Double stepMaxKph, double cruiseFactor) {
-        double kph = stepMaxKph == null ? agentMaxKph : Math.min(agentMaxKph, stepMaxKph);
-        return kph * cruiseFactor / 3.6;
+import io.github.saint4723.mobilityops.PlatformProperties;
+import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.road.RoadNetwork;
+import io.github.saint4723.mobilityops.road.RoadNetwork.Mode;
+import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
+
+/**
+ * 이동 시간과 거리. PBV는 차도로, 배송로봇은 보도로 가는 길을 따라 잰다. 신호와 정체는 평균 속도(제한 속도에 cruiseFactor를 곱한 값)로 어림한다.
+ * 길망이 없거나 길에서 먼 곳은 직선으로 잰다.
+ */
+@Component
+public class Travel {
+    private final double cruise;
+    private volatile RoadNetwork roads;
+
+    public Travel(PlatformProperties props) {
+        this.cruise = props.sim().cruiseFactor();
+    }
+
+    /** @param r 길망. 없으면 null */
+    public void use(RoadNetwork r) {
+        roads = r;
+    }
+
+    public static Mode mode(Agent a) {
+        return a.capabilities().contains("navigate.road") ? Mode.CAR : Mode.WALK;
+    }
+
+    /** 지나갈 길. 속도는 차량, 구역, 도로의 제한 가운데 가장 낮은 것이다 */
+    public Route route(Mode m, double kph, double x, double y, double tx, double ty) {
+        RoadNetwork r = roads;
+        Route found = r == null ? null : r.route(m, kph, x, y, tx, ty);
+        return found == null ? RoadNetwork.straight(kph, x, y, tx, ty) : found;
+    }
+
+    Route route(Agent a, Double stepMaxKph, double x, double y, double tx, double ty) {
+        return route(mode(a), stepMaxKph == null ? a.maxSpeedKph() : Math.min(a.maxSpeedKph(), stepMaxKph), x, y, tx, ty);
+    }
+
+    /** 실제로 낼 것으로 보는 속도 (m/s) */
+    double speedMps(double kph) {
+        return kph * cruise / 3.6;
+    }
+
+    /** a가 (x, y)에서 (tx, ty)까지 가는 거리 (m) */
+    public double metres(Agent a, double x, double y, double tx, double ty) {
+        return route(a, null, x, y, tx, ty).metres();
     }
 
     /** now에 (x, y)에서 steps[from..to)를 하면 끝나는 시각. WAIT_UNTIL은 그 시각까지 기다린다. */
-    public static Instant finish(Instant now, double x, double y, List<Step> steps, int from, int to, double agentMaxKph, double cruise) {
+    public Instant finish(Instant now, double x, double y, List<Step> steps, int from, int to, Agent a) {
         Instant t = now;
         for (int i = from; i < to; i++) {
             Step s = steps.get(i);
             switch (s.type()) {
                 case MOVE -> {
-                    double d = Math.hypot(s.x() - x, s.y() - y);
-                    t = t.plus(Duration.ofMillis(Math.round(d / speedMps(agentMaxKph, s.maxSpeedKph(), cruise) * 1000)));
+                    t = t.plus(Duration.ofMillis(Math.round(route(a, s.maxSpeedKph(), x, y, s.x(), s.y()).seconds() / cruise * 1000)));
                     x = s.x();
                     y = s.y();
                 }
