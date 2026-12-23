@@ -479,11 +479,104 @@ $('speed').onchange = (e) => {
   post('/clock', { speed: Number(e.target.value) });
   e.target.blur();
 };
-$('reload').onclick = () => post('/config/reload');
+$('reload').onclick = applyScenarios;
 $('reset').onsubmit = (e) => {
   e.preventDefault();
   if (confirm('지금 시뮬레이션을 끝내고 이 시각부터 다시 시작할까요? 지난 기록은 DB에 남습니다.')) post('/sim/reset', { start: $('start').value });
 };
+
+// ---------- 시나리오 ----------
+/** 서비스 에디터에서 만든 서비스. 지금 운행하는 설정이 아니라 저장된 파일을 보여 주고, 고칠 곳을 에디터에서 연다. */
+const SERVICE = { 'pbv-route': 'PBV 노선', drt: '호출형', 'robot-delivery': '배송로봇', 'relay-delivery': '연계 배송' };
+const DAYS = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
+const EDITABLE = /^(YAML\/)?(routes|odd|fleet|services|assignments|relay-hubs|lockers)\//;
+const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); // 에디터는 서버가 있는 컴퓨터에서만 열린다
+let wanted = null; // 에디터가 켜지면 열 항목 { file, title }
+
+function days(list) {
+  const key = Object.keys(DAYS).filter((d) => list?.includes(d)).join();
+  return { 'mon,tue,wed,thu,fri,sat,sun': '매일', 'mon,tue,wed,thu,fri': '평일', 'sat,sun': '주말' }[key] || key.split(',').map((d) => DAYS[d]).join('·');
+}
+
+/** 이미 연 에디터 탭이 있으면 그 탭을 쓴다 */
+const showEditor = (editor, file) => window.open(editor.url + '/' + (file ? '#open=' + encodeURIComponent(file) : ''), 'mission-service-editor');
+
+async function startEditor(want) {
+  wanted = want;
+  await call('/config/editor', {}, 'scenarioError');
+  await loadScenarios();
+}
+
+function editButton(editor, file, title, label) {
+  if (!here || me.role !== 'ADMIN' || (file && !EDITABLE.test(file))) return null;
+  const on = editor.state === 'ON' || editor.state === 'OTHER_FOLDER';
+  return el('button', { type: 'button', textContent: label, disabled: editor.state === 'STARTING', onclick: () => (on ? showEditor(editor, file) : startEditor({ file, title })) });
+}
+
+const FOLDER = { routes: '노선', odd: 'ODD 구역', fleet: '차량', services: '서비스', assignments: '배정표', 'relay-hubs': '중계거점', lockers: '무인보관함' };
+const folderOf = (file) => FOLDER[file.split('/').at(-2)];
+
+function scenarioCard(s, x) {
+  const [state, word] = x.problems.length ? ['FAILED', `오류 ${x.problems.length}건`] : x.changed ? ['HELD', '반영 전'] : !x.assigned.length ? ['HELD', '차량 미배정'] : ['COMPLETED', '불러옴'];
+  // 배정이 잘못된 것도 서비스의 차량 할당 단계에서 고친다
+  const targets = [...new Set(x.problems.filter((p) => p.file).map((p) => (folderOf(p.file) === '배정표' ? x.file : p.file)))];
+  return el('div', { class: 'scenario' },
+    el('div', { class: 'row' }, el('b', { textContent: x.title }), el('span', { class: 'state s-' + state, textContent: word })),
+    el('div', { class: 'soft', textContent: [SERVICE[x.type] || x.type, x.route, ...x.hours.map((h) => `${days(h.days)} ${h.from}~${h.to}`)].filter(Boolean).join(', ') }),
+    el('div', { class: 'row' }, el('div', {}, ...x.assigned.map((a) => el('div', { class: 'soft', textContent: `${a.agents.join(', ')} (${a.from}~${a.to})` }))),
+      targets.length ? null : editButton(s.editor, x.file, x.title, '에디터에서 열기')),
+    x.problems.length ? el('ul', { class: 'ALERT' }, ...x.problems.map((p) => el('li', { textContent: p.message }))) : null,
+    x.notices.length ? el('ul', { class: 'WARN' }, ...x.notices.map((p) => el('li', { textContent: p.message }))) : null,
+    targets.length ? el('div', { class: 'actions' }, ...targets.map((f) => editButton(s.editor, f, x.title, `에디터에서 ${folderOf(f) || '파일'} 고치기`))) : null);
+}
+
+function editorLine(e) {
+  if (!here) return el('p', { class: 'soft', textContent: '고치려면 서버가 있는 컴퓨터에서 관제 화면을 여세요. 시나리오 에디터는 그 컴퓨터에서만 열립니다.' });
+  if (me.role !== 'ADMIN') return null;
+  if (e.state === 'STARTING') return el('p', { class: 'soft', textContent: '시나리오 에디터를 켜는 중입니다. 처음에는 몇 분 걸릴 수 있습니다.' });
+  if (e.state === 'OFF') {
+    return el('div', {}, e.problem ? el('p', { class: 'ALERT', textContent: e.problem }) : null,
+      el('div', { class: 'actions' }, el('span', { class: 'soft', textContent: '시나리오 에디터가 꺼져 있습니다.' }), el('button', { type: 'button', textContent: '에디터 켜기', onclick: () => startEditor(null) })));
+  }
+  return el('div', {},
+    e.state === 'OTHER_FOLDER' ? el('p', { class: 'WARN', textContent: `에디터가 다른 폴더(${e.folder})를 고치고 있어 저장해도 여기에 나오지 않습니다. 에디터의 저장 폴더를 위의 폴더로 바꾸세요.` }) : null,
+    wanted?.file ? el('div', { class: 'actions' }, el('span', { textContent: '에디터가 켜졌습니다.' }), el('button', { type: 'button', class: 'primary', textContent: `${wanted.title} 열기`, onclick: () => { showEditor(e, wanted.file); wanted = null; loadScenarios(); } }))
+      : el('div', { class: 'actions' }, editButton(e, null, '', '시나리오 에디터 열기')));
+}
+
+function applyLine(s) {
+  const errors = s.problems.length + s.scenarios.reduce((n, x) => n + x.problems.length, 0);
+  const using = s.running ? '지금은 이전 설정으로 운행합니다.' : '그때까지는 운행하지 않습니다.';
+  if (errors) return el('p', { class: 'ALERT', textContent: `저장된 설정에 오류가 ${errors}건 있습니다. 고친 뒤 운행에 반영하세요. ${using}` });
+  if (!s.changed.length) return el('p', { class: 'soft', textContent: `시나리오 ${s.scenarios.length}개를 모두 불러왔습니다.` });
+  return el('div', {},
+    el('p', { class: 'WARN', title: s.changed.join('\n'), textContent: `저장했지만 아직 운행에 반영하지 않은 파일이 ${s.changed.length}개 있습니다. 이미 시작한 임무는 전의 설정으로 끝까지 갑니다.` }),
+    me.role === 'ADMIN' ? el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', textContent: '운행에 반영', onclick: applyScenarios })) : null);
+}
+
+async function loadScenarios() {
+  let s;
+  try {
+    const r = await fetch('/api/scenarios');
+    if (!r.ok) return;
+    s = await r.json();
+  } catch {
+    return; // 연결이 끊긴 것은 상태를 받는 쪽이 알린다
+  }
+  paint('scenarios', [s, wanted], () => [
+    el('div', { class: 'soft', textContent: `폴더: ${s.folder}` }),
+    applyLine(s),
+    ...s.problems.map((p) => el('div', { class: 'scenario' }, el('div', { class: 'ALERT', textContent: p.where ? `${p.where}: ${p.message}` : p.message }),
+      p.file ? el('div', { class: 'actions' }, editButton(s.editor, p.file, folderOf(p.file) || p.file, `에디터에서 ${folderOf(p.file) || '파일'} 고치기`)) : null)),
+    editorLine(s.editor) ?? '',
+    ...s.scenarios.toSorted((a, b) => !!b.problems.length - !!a.problems.length).map((x) => scenarioCard(s, x)), // 고칠 것부터
+  ]);
+}
+
+async function applyScenarios() {
+  await post('/config/reload');
+  await loadScenarios();
+}
 
 // ---------- 계정 ----------
 const ROLE = { VIEWER: '보기만', OPERATOR: '운영자', ADMIN: '관리자' };
@@ -553,5 +646,8 @@ async function start() {
   $('who').textContent = `${me.username} (${ROLE[me.role]})`;
   refresh();
   setInterval(refresh, 1000);
+  loadScenarios();
+  setInterval(loadScenarios, 5000);
+  window.addEventListener('focus', loadScenarios); // 에디터에서 저장하고 돌아오면 바로 보인다
 }
 start().catch(() => { $('net').textContent = '서버와 연결이 끊겼습니다. 화면을 새로 고쳐 주세요.'; });

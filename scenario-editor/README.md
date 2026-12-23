@@ -49,6 +49,8 @@ https://saint4723.github.io/Mission/service-editor/
 - **jar 하나로**: `./gradlew :server:bootJar` 후 `java -jar server/build/libs/service-editor.jar --editor.repo=C:\work\Mission`
   (`--editor.repo`를 빼면 실행한 폴더에서 위로 올라가며 `spec/schema/`가 있는 폴더를 찾습니다).
 
+통합 운영 플랫폼의 관제 화면에서도 켜고 고칠 항목을 바로 열 수 있습니다(주소의 `#open=YAML/services/<파일>.yaml`).
+
 서버는 이 컴퓨터(127.0.0.1)에서만 열리고, 포트는 mobility-ops 플랫폼(8080)과 겹치지 않게 8765입니다. 설정은 `server/src/main/resources/application.yaml`.
 저장은 `routes/ examples/ odd/ fleet/ services/ assignments/ relay-hubs/ lockers/` 폴더의 `.yaml`에만 합니다. 템플릿은 저작 도구(`tools/editor/`)에서 고칩니다.
 

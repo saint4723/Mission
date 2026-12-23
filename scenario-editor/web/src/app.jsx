@@ -3,7 +3,7 @@ import { useState, useEffect, useReducer } from 'preact/hooks';
 import { state, subscribe, activeFile, setActive, addDoc, loadFiles, isDirty, notify, undo, redo, replaceText, closeFile, renamePath, setBackend, setSchemas, context } from './store.js';
 import { GROUPS, groupOf, titleOf, viewOf, suggestPath } from './kinds.js';
 import { parseYaml } from './yamlio.js';
-import { canUseFolder, openFolder, download, pickLocalFiles } from './backend.js';
+import { server, canUseFolder, openFolder, download, pickLocalFiles } from './backend.js';
 import { GitHubDialog } from './ghconnect.jsx';
 import { rememberedDir } from './savedir.js';
 import { SaveDirButton } from './savedirui.jsx';
@@ -12,7 +12,7 @@ import { newRoute, newPbvPlan, newFleet, newService as newServiceDoc, newAssignm
 import { latestTemplate } from './validate.js';
 import { RouteEditor, SpecEditor } from './pbv.jsx';
 import { FleetEditor } from './fleet.jsx';
-import { ServiceWizard, TYPE_INFO } from './wizard.jsx';
+import { ServiceWizard, TYPE_INFO, serviceStatus } from './wizard.jsx';
 import { ServicesHome, NewServiceDialog } from './home.jsx';
 import { OddEditor } from './odd.jsx';
 import { Select } from './form.jsx';
@@ -31,6 +31,8 @@ const TABS = [
   ['files', '파일'],
 ];
 
+const DOC_TABS = { Fleet: 'fleet', OddZoneSet: 'odd', Assignment: 'assign' };
+
 export function App() {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -47,6 +49,7 @@ export function App() {
   const [tab, setTab] = useState('services');
   const [wiz, setWiz] = useState(null); // { path, step }
   const [routeId, setRouteId] = useState(null);
+  const [picked, setPicked] = useState({}); // { path }: 차량·ODD·배정표 화면에서 열 파일
 
   useEffect(() => {
     const onKey = (e) => {
@@ -76,6 +79,39 @@ export function App() {
     if (f) setActive(f.path);
     setRouteId(id);
     setTab('routes');
+  };
+  // 주소의 #open=YAML/services/x.yaml: 관제 화면이 고칠 파일을 바로 연다
+  const loaded = state.files.length > 0;
+  useEffect(() => {
+    const open = async () => {
+      const want = new URLSearchParams(location.hash.slice(1)).get('open');
+      if (!want) return;
+      history.replaceState(null, '', location.pathname + location.search);
+      try {
+        // 열어 둔 동안 다른 곳에서 바뀌었을 수 있다
+        if (state.backend?.type === 'server' && !state.files.some(isDirty)) loadFiles(await server.list(), { replace: true });
+      } catch (e) {
+        notify(`파일을 다시 읽지 못했습니다: ${e.message}`, 'error');
+      }
+      // 저장 폴더가 YAML 폴더 자체이면 경로 앞에 YAML/이 없다
+      const f = state.files.find((x) => x.path === want) || state.files.find((x) => want === `YAML/${x.path}`);
+      if (!f) return notify(`${want} 파일이 이 에디터가 연 폴더에 없습니다`, 'error');
+      openFile(f);
+    };
+    if (loaded) open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, [loaded]);
+  const openFile = (f) => {
+    const kind = f.errors.length ? null : f.doc?.kind;
+    if (kind === 'ServiceConfig' && TYPE_INFO[f.doc.serviceType]) openWizard(f.path, serviceStatus(f).checks.findIndex((c) => !c.ok));
+    else if (kind === 'Route') openRoute(f.doc.metadata?.id);
+    else if (kind === 'RelayHubSet' || kind === 'LockerSet') setTab('relay');
+    else if (DOC_TABS[kind]) {
+      setActive(f.path);
+      setPicked({ path: f.path });
+      setTab(DOC_TABS[kind]);
+    } else showFile(f.path);
   };
   const newService = (type, routeFor) => {
     const ctx = context();
@@ -135,8 +171,8 @@ export function App() {
             <ServicesHome onOpen={openWizard} onNew={() => setShowNew(true)} onOpenRoute={openRoute} />
           ))}
         {tab === 'routes' && <RoutesScreen routeId={routeId} setRouteId={setRouteId} onOpenService={(p) => openWizard(p, 0)} onNewService={(rid) => newService('pbv-route', rid)} />}
-        {tab === 'fleet' && <DocScreen kind="Fleet" label="차량·로봇 등록" make={(taken) => newFleet(taken)} render={(f) => <FleetEditor file={f} key={f.path} />} />}
-        {tab === 'odd' && <DocScreen kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
+        {tab === 'fleet' && <DocScreen picked={picked} kind="Fleet" label="차량·로봇 등록" make={(taken) => newFleet(taken)} render={(f) => <FleetEditor file={f} key={f.path} />} />}
+        {tab === 'odd' && <DocScreen picked={picked} kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
         {tab === 'relay' && (
           <div class="screen">
             <div class="screen-body">
@@ -144,7 +180,7 @@ export function App() {
             </div>
           </div>
         )}
-        {tab === 'assign' && <DocScreen kind="Assignment" label="할당" make={(taken) => newAssignment(taken)} render={(f) => <AssignmentEditor file={f} key={f.path} onOpenService={(p) => openWizard(p, 3)} />} />}
+        {tab === 'assign' && <DocScreen picked={picked} kind="Assignment" label="할당" make={(taken) => newAssignment(taken)} render={(f) => <AssignmentEditor file={f} key={f.path} onOpenService={(p) => openWizard(p, 3)} />} />}
         {tab === 'files' && <FilesScreen onOpenService={(p) => openWizard(p, 0)} onOpenRelay={() => setTab('relay')} />}
       </div>
       {state.notice && <Notice n={state.notice} />}
@@ -156,9 +192,10 @@ export function App() {
 }
 
 // 한 종류의 문서를 고르는 화면 (파일이 여러 개면 위에서 고른다)
-function DocScreen({ kind, label, make, render }) {
+function DocScreen({ picked, kind, label, make, render }) {
   const files = state.files.filter((f) => f.doc?.kind === kind);
-  const [pick, setPick] = useState(null);
+  const [pick, setPick] = useState(picked.path);
+  useEffect(() => setPick(picked.path), [picked]);
   const f = files.find((x) => x.path === pick) || files[0];
   const create = () => {
     const path = addDoc(make(new Set(state.files.map((x) => x.doc?.metadata?.id).filter(Boolean))), `# ${label} (서비스 에디터에서 만듦)`);

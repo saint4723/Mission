@@ -7,7 +7,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mobility")
-public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security) {
+public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security, @DefaultValue Editor editor) {
+    /** url: 이 컴퓨터에서 도는 서비스 에디터의 주소 */
+    public record Editor(@DefaultValue("http://localhost:8765") String url) {}
+
     /** allowHttp: 다른 컴퓨터에서 암호화하지 않은 http로 들어오는 것도 받을지 */
     public record Security(@DefaultValue("false") boolean allowHttp) {}
 

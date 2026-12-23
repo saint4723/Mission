@@ -92,7 +92,7 @@ class LoginTest extends PlatformTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/snapshot", "/api/map", "/api/accounts", "/app.js", "/", "/index.html"})
+    @ValueSource(strings = {"/api/snapshot", "/api/scenarios", "/api/map", "/api/accounts", "/app.js", "/", "/index.html"})
     void nothingIsShownWithoutLogin(String path) {
         var r = new Browser("127.0.0.1").get(path);
         assertEquals(path.startsWith("/api/") ? 401 : 302, r.statusCode());
@@ -122,7 +122,7 @@ class LoginTest extends PlatformTest {
         assertEquals(403, view.post("/api/deliveries/random", order).statusCode());
         assertEquals(200, oper.post("/api/deliveries/random", order).statusCode());
         assertEquals(403, view.post("/api/vehicles/DR-01/fault", "{}").statusCode());
-        for (String path : List.of("/api/clock", "/api/sim/reset", "/api/config/reload", "/api/accounts", "/api/accounts/view", "/api/accounts/view/delete")) assertEquals(403, oper.post(path, "{}").statusCode(), path);
+        for (String path : List.of("/api/clock", "/api/sim/reset", "/api/config/reload", "/api/config/editor", "/api/accounts", "/api/accounts/view", "/api/accounts/view/delete")) assertEquals(403, oper.post(path, "{}").statusCode(), path);
         assertEquals(403, oper.get("/api/accounts").statusCode());
         assertEquals(200, boss.get("/api/accounts").statusCode());
         assertFalse(boss.get("/api/accounts").body().contains("$2"), "비밀번호를 내보내지 않는다");
