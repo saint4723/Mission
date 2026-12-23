@@ -14,7 +14,8 @@
    - 무인보관함: id 중복
 
 사용법:
-  python tools/validate.py                      # routes/, lockers/, relay-hubs/, templates/, examples/ 전체
+  python tools/validate.py                      # routes/, lockers/, relay-hubs/, templates/, examples/, odd/, fleet/, services/, assignments/ 전체
+                                                # (YAML/ 아래의 같은 이름 폴더도 함께 읽는다)
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -28,6 +29,8 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
+import service_rules
+
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIR = ROOT / "spec" / "schema"
 KIND_TO_SCHEMA = {
@@ -36,9 +39,16 @@ KIND_TO_SCHEMA = {
     "Route": "route.schema.json",
     "RelayHubSet": "relay-hubs.schema.json",
     "LockerSet": "lockers.schema.json",
+    "Fleet": "fleet.schema.json",
+    "ServiceConfig": "service-config.schema.json",
+    "Assignment": "assignment.schema.json",
+    "OddZoneSet": "odd-zones.schema.json",
 }
 NOTIFY_TARGETS = {"affected", "operator", "passengers", "customer"}
 INPUT_REF = re.compile(r"\$\{inputs\.([a-zA-Z0-9]+)")
+
+
+SERVICES = {}    # ODD 구역·노선·차량 등록·서비스 설정 참조 (odd/, routes/, fleet/, services/): service_rules.load_registry
 
 
 def load_schemas():
@@ -63,7 +73,7 @@ def load_templates():
 
 def load_routes():
     out = {}
-    for p in sorted((ROOT / "routes").glob("*.y*ml")):
+    for p in service_rules.data_files(ROOT, "routes"):
         doc = yaml.safe_load(p.read_text(encoding="utf-8"))
         if isinstance(doc, dict) and doc.get("kind") == "Route":
             out[doc.get("metadata", {}).get("id")] = doc
@@ -348,6 +358,14 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_relay_hubs(doc, routes)
     if doc["kind"] == "LockerSet":
         return _dup([lk["id"] for lk in doc["lockers"]], "무인보관함")
+    if doc["kind"] == "Fleet":
+        return service_rules.check_fleet(doc, SERVICES)
+    if doc["kind"] == "ServiceConfig":
+        return service_rules.check_service(doc, SERVICES, templates)
+    if doc["kind"] == "Assignment":
+        return service_rules.check_assignment(doc, SERVICES)
+    if doc["kind"] == "OddZoneSet":
+        return service_rules.check_odd(doc)
     base = "https://github.com/saint4723/Mission/spec/schema/common.schema.json#/$defs/"
     loc = {k: Draft202012Validator({"$ref": base + k}, registry=registry) for k in ("location", "parcel")}
     return check_spec(doc, templates, routes, loc)
@@ -363,6 +381,7 @@ def main():
     routes = load_routes()
     LOCKERS.update(_load_registry("lockers", "LockerSet", "lockers"))
     RELAY_HUBS.update(_load_registry("relay-hubs", "RelayHubSet", "hubs"))
+    SERVICES.update(service_rules.load_registry(ROOT))
 
     if args.expect_fail:
         files = sorted(Path(args.expect_fail).glob("*.y*ml"))
@@ -372,7 +391,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "lockers", "relay-hubs", "templates", "examples") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "lockers", "relay-hubs", "templates", "examples", "odd", "fleet", "services", "assignments") for f in service_rules.data_files(ROOT, d)])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)

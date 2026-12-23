@@ -1,0 +1,28 @@
+# 노선 예시 (좌표와 정류장은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: Route
+metadata:
+  id: route-demo-01
+  version: "0.1.0"
+  title: 시험 노선 01
+  description: 정류장 4개의 왕복 노선. 실증 노선이 정해지면 실제 좌표로 교체한다.
+odd: road-zone
+shape: round-trip
+defaultDwellSec: 30
+stops:
+  - id: S01
+    name: 기점
+    location: { mapId: demo-map, x: 81.9, y: -107.1, lat: 36.4791384, lon: 127.2899147 }
+    dwellSec: 60
+  - id: S02
+    name: 정류장 2
+    location: { mapId: demo-map, x: 754.2, y: 238.5, lat: 36.4822429, lon: 127.2974257 }
+    via:
+      - { mapId: demo-map, x: 1034.6, y: 538.1, lat: 36.4849342, lon: 127.3005588 }
+  - id: S03
+    name: 정류장 3
+    location: { mapId: demo-map, x: 1242.1, y: 1056.6, lat: 36.4895921, lon: 127.3028771 }
+  - id: S04
+    name: 종점
+    location: { mapId: demo-map, x: 1618.7, y: 1770.9, lat: 36.4960088, lon: 127.3070843 }
+    dwellSec: 60

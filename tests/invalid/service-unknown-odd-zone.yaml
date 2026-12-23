@@ -1,0 +1,19 @@
+# 실패해야 함: odd/에 없는 ODD 구역을 요구함
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-odd-zone
+  title: 실패 시험
+serviceType: robot-delivery
+hours:
+  - { days: [mon], from: "10:00", to: "18:00" }
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+odd: { zones: [moon-zone] }
+robotDelivery:
+  hubs: [base-naseong]
+  maxWeightKg: 20
+  sizes: [S]
+  handoverMethods: [pin]

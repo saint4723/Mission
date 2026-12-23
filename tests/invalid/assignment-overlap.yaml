@@ -1,0 +1,19 @@
+# 실패해야 함: 같은 차량이 월요일 09~10시에 노선과 DRT에 겹쳐 할당됨
+apiVersion: mission.platform/v1alpha1
+kind: Assignment
+metadata:
+  id: bad-overlap
+  title: 실패 시험
+validFrom: "2027-03-01"
+validTo: "2027-03-31"
+entries:
+  - service: { kind: pbvRoute, ref: pbv-weekday-commute }
+    agents: [PBV-01]
+    days: [mon]
+    from: "06:00"
+    to: "10:00"
+  - service: { kind: drt, ref: drt-sejong-north }
+    agents: [PBV-01]
+    days: [mon]
+    from: "09:00"
+    to: "12:00"

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/odd-zones.schema.json",
+  "title": "ODD 구역 정의 (OddZoneSet)",
+  "description": "자율주행 운행 설계 영역(ODD) 구역과 조건. 서비스는 필요한 ODD를, 차량은 운행할 수 있는 ODD를 이 구역 id로 적는다. 항목: 지도 구역, 도로 종류, 제한 속도, 시간대, 날씨, 보도 폭·경사.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "zones"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "OddZoneSet"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "zones": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/zone"
+      }
+    }
+  },
+  "$defs": {
+    "timeOfDay": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "day",
+          "night"
+        ]
+      },
+      "description": "시간대: day=주간, night=야간"
+    },
+    "weather": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "clear",
+          "rain",
+          "snow",
+          "fog"
+        ]
+      },
+      "description": "날씨: clear=맑음, rain=비, snow=눈, fog=안개"
+    },
+    "zoneIds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "description": "ODD 구역 id (odd/의 zones)"
+    },
+    "zone": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "area",
+        "roadTypes",
+        "maxSpeedKph",
+        "timeOfDay",
+        "weather"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "area": {
+          "type": "array",
+          "minItems": 3,
+          "description": "지도 구역: 다각형 꼭짓점 (순서대로)",
+          "items": {
+            "$ref": "common.schema.json#/$defs/location"
+          }
+        },
+        "roadTypes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "general",
+              "busOnly",
+              "sidewalk",
+              "crosswalk"
+            ]
+          },
+          "description": "도로 종류: general=일반 도로, busOnly=버스 전용 도로, sidewalk=보도, crosswalk=횡단보도"
+        },
+        "maxSpeedKph": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "구역의 제한 속도(km/h)"
+        },
+        "timeOfDay": {
+          "$ref": "#/$defs/timeOfDay",
+          "description": "이 구역에서 자율주행을 허용하는 시간대"
+        },
+        "weather": {
+          "$ref": "#/$defs/weather",
+          "description": "이 구역에서 자율주행을 허용하는 날씨"
+        },
+        "sidewalk": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "보도 폭·경사 (보도가 있는 구역)",
+          "properties": {
+            "minWidthM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "가장 좁은 보도 폭(m)"
+            },
+            "maxSlopePct": {
+              "type": "number",
+              "minimum": 0,
+              "description": "가장 가파른 경사(%)"
+            }
+          }
+        }
+      }
+    },
+    "need": {
+      "type": "object",
+      "required": [
+        "zones"
+      ],
+      "additionalProperties": false,
+      "description": "서비스가 필요로 하는 ODD",
+      "properties": {
+        "zones": {
+          "$ref": "#/$defs/zoneIds"
+        },
+        "timeOfDay": {
+          "$ref": "#/$defs/timeOfDay",
+          "description": "운행해야 하는 시간대"
+        },
+        "weather": {
+          "$ref": "#/$defs/weather",
+          "description": "운행해야 하는 날씨"
+        }
+      }
+    },
+    "capability": {
+      "type": "object",
+      "required": [
+        "zones"
+      ],
+      "additionalProperties": false,
+      "description": "차량이 운행할 수 있는 ODD. 시간대·날씨를 적지 않으면 제한 없음",
+      "properties": {
+        "zones": {
+          "$ref": "#/$defs/zoneIds"
+        },
+        "timeOfDay": {
+          "$ref": "#/$defs/timeOfDay",
+          "description": "운행할 수 있는 시간대"
+        },
+        "weather": {
+          "$ref": "#/$defs/weather",
+          "description": "운행할 수 있는 날씨"
+        },
+        "maxSpeedKph": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "자율주행 최고 속도(km/h)"
+        },
+        "minSidewalkWidthM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "지나갈 수 있는 가장 좁은 보도 폭(m, 배송로봇)"
+        },
+        "maxSlopePct": {
+          "type": "number",
+          "minimum": 0,
+          "description": "오를 수 있는 가장 가파른 경사(%, 배송로봇)"
+        }
+      }
+    }
+  }
+}

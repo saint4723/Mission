@@ -12,6 +12,11 @@
 | 노선 (Route) | 정류장 순서, 정차 시간, 경유 지점 | 운영자, 지도 담당 | `routes/` |
 | 중계거점 목록 (RelayHubSet) | 위치, 가능한 환적 방식, 현장요원 근무 시간, 연결된 무인보관함, 거점 보관 가능 여부, 접근 ODD, 동시 환적 수, 운영 시간, 최대 화물 크기 | 운영자, 지도 담당 | `relay-hubs/` |
 | 무인보관함 목록 (LockerSet) | 칸 크기, 인계 방식(솔루션 주도 / DR 주도), 정지 지점 | 운영자, 지도 담당 | `lockers/` |
+| ODD 구역 (OddZoneSet) | 구역별 지도 다각형, 도로 종류, 제한 속도, 허용 시간대·날씨, 보도 폭·경사 | 운영자, 안전 담당 | `odd/` |
+| 서비스 설정 (ServiceConfig) | PBV 노선 서비스(노선·시간표·배차 간격), 호출형 DRT(합승 없는 문 앞 운행), 배송로봇 배송의 운영 조건과 필요한 ODD | 서비스 운영자 | `services/` |
+| 차량 등록 (Fleet), 할당 (Assignment) | 차량·로봇과 운행 가능한 ODD, 기간·요일·시간대별 서비스 배정 | 운영자 | `fleet/`, `assignments/` |
+
+`routes/`, `odd/`, `fleet/`, `services/`, `assignments/`는 서비스 에디터의 저장 폴더인 `YAML/` 아래에 있습니다(예: `YAML/routes/`). 검사 도구는 저장소 최상위의 같은 이름 폴더도 함께 읽습니다.
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
@@ -27,7 +32,7 @@
 1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
    - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
-   - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `routes/route-demo-01.yaml`
+   - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `YAML/routes/route-demo-01.yaml`
 2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.2.0)
    - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
    - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
@@ -103,5 +108,15 @@ PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 ## 저작 도구
 `tools/editor/mission-editor.html`을 Chrome이나 Edge에서 열면 템플릿, 주문, 노선, 중계거점, 무인보관함 파일을 폼과 태스크 흐름 그래프로 편집하고 바로 검증할 수 있습니다.
 저장소 폴더를 열면 파일을 그 자리에 저장합니다. 자세한 사용법은 [tools/editor/README.md](tools/editor/README.md)에 있습니다.
+
+## 서비스 에디터 (PBV·DRT·배송로봇)
+`scenario-editor/`는 PBV 노선 서비스, 호출형 DRT, 배송로봇 배송을 서비스별로 단계를 따라 설정하고, 차량·로봇과 ODD 구역을 등록해 서비스에 할당하는 웹 에디터입니다.
+- 바로 열기: https://saint4723.github.io/Mission/service-editor/ (서버 없이 브라우저에서 동작, 저장은 내려받기 또는 Chrome·Edge의 폴더 열기)
+- 로컬 실행: IntelliJ에서 `scenario-editor` 폴더를 열어 `server > Tasks > application > bootRun` (저장소 폴더에 바로 저장, 서술로 PBV 노선 만들기)
+
+자세한 사용법은 [scenario-editor/README.md](scenario-editor/README.md)에 있습니다. ODD 구역(`odd/`), 차량 등록(`fleet/`), 서비스 설정(`services/`), 할당(`assignments/`) 파일 형식도 거기에 정리했습니다.
+
+## 플랫폼 서버
+`mobility-ops/`는 `YAML/`의 설정을 읽어 임무를 만들고 가상 차량으로 운행하는 플랫폼 서버입니다. 실행 방법은 [mobility-ops/README.md](mobility-ops/README.md)에 있습니다.
 
 VS Code에서는 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치하면 `.vscode/settings.json`의 스키마 연결로 자동완성과 오류 표시가 됩니다.

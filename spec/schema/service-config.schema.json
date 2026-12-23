@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/service-config.schema.json",
+  "title": "서비스 설정 (ServiceConfig)",
+  "description": "서비스 하나의 운영 조건. PBV 노선 서비스(pbv-route)는 저장된 노선을 요일·시간대별 배차 간격으로 반복 운행하고, 플랫폼이 날마다 운행 임무를 만든다. 요청형 서비스(DRT, 배송로봇 배송)는 승객 요청·배송 주문이 들어오면 플랫폼이 이 조건 안에서 임무를 만들고 할당된 차량 중에서 배차한다.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "serviceType",
+    "hours"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "common.schema.json#/$defs/apiVersion"
+    },
+    "kind": {
+      "const": "ServiceConfig"
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "serviceType": {
+      "enum": [
+        "pbv-route",
+        "drt",
+        "robot-delivery"
+      ],
+      "description": "pbv-route=PBV 노선 반복 운행, drt=호출형 승객 운송(합승 없이 요청 지점에서 목적지까지, 한 번에 한 팀), robot-delivery=실외 배송로봇 배송"
+    },
+    "hours": {
+      "type": "array",
+      "minItems": 1,
+      "description": "운영 시간 (요일별). pbv-route에서는 from=첫차 출발, to=막차 출발",
+      "items": {
+        "type": "object",
+        "required": [
+          "days",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "description": "요일"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "시각 HH:MM (한국 표준시)"
+          }
+        }
+      }
+    },
+    "area": {
+      "type": "array",
+      "minItems": 3,
+      "description": "운행 구역 다각형 꼭짓점 (순서대로). DRT·배송로봇에 필요",
+      "items": {
+        "$ref": "common.schema.json#/$defs/location"
+      }
+    },
+    "odd": {
+      "$ref": "odd-zones.schema.json#/$defs/need"
+    },
+    "pbvRoute": {
+      "type": "object",
+      "required": [
+        "route",
+        "headwayMin"
+      ],
+      "additionalProperties": false,
+      "description": "PBV 노선 서비스 운행 조건",
+      "properties": {
+        "route": {
+          "type": "string",
+          "description": "운행할 노선 id (routes/)"
+        },
+        "headwayMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "배차 간격(분)"
+        },
+        "minPassengerCapacity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "투입 차량의 최소 승객 정원"
+        },
+        "minBatteryPct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "출발 전 최소 배터리(%)"
+        },
+        "depot": {
+          "type": "string",
+          "description": "출발·복귀 차고지 (fleet의 sites id, 생략하면 차량의 home)"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "날마다 운행 임무를 만들 템플릿 (기본 pbv-fixed-route)"
+        }
+      }
+    },
+    "drt": {
+      "type": "object",
+      "required": [
+        "maxWaitMin"
+      ],
+      "additionalProperties": false,
+      "description": "호출형 승객 운송(DRT): 합승 없이 한 번에 한 팀만 태우고, 운행 구역 안의 요청 지점에서 태워 목적지 문 앞까지 간다. 요청 지점이 정차 금지 구역이면 플랫폼이 가장 가까운 정차 가능 지점으로 안내한다.",
+      "properties": {
+        "maxWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "호출 후 탑승까지 최대 대기(분)"
+        },
+        "advanceBookingMin": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "사전 예약 가능 범위(분). 0이면 즉시 호출만"
+        },
+        "maxPartySize": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "호출 1건(한 팀)의 최대 인원. 배정 차량 정원보다 클 수 없다"
+        },
+        "noStopZones": {
+          "type": "array",
+          "description": "운행 구역 안에서 승하차할 수 없는 구역 (교차로, 버스 정류장, 공사 구간 등)",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "area"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "area": {
+                "type": "array",
+                "minItems": 3,
+                "description": "다각형 꼭짓점 (순서대로)",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/location"
+                }
+              }
+            }
+          }
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "호출마다 임무를 만들 템플릿 (기본 drt-trip)"
+        }
+      }
+    },
+    "robotDelivery": {
+      "type": "object",
+      "required": [
+        "hubs",
+        "maxWeightKg",
+        "sizes",
+        "handoverMethods"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hubs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "픽업·복귀 거점 (fleet의 sites id)"
+        },
+        "maxWeightKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sizes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        },
+        "temperatures": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ambient",
+              "chilled",
+              "frozen"
+            ]
+          }
+        },
+        "handoverMethods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "pin",
+              "qr"
+            ]
+          },
+          "description": "허용 수령인 인증 방식"
+        },
+        "handoverWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "수령인 대기 시간(분)"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "주문마다 임무를 만들 템플릿 (기본 robot-parcel-delivery)"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "pbv-route"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "pbvRoute"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "drt"
+              ]
+            },
+            {
+              "required": [
+                "robotDelivery"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "drt"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "drt",
+          "area"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "pbvRoute"
+              ]
+            },
+            {
+              "required": [
+                "robotDelivery"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "robot-delivery"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "robotDelivery",
+          "area"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "pbvRoute"
+              ]
+            },
+            {
+              "required": [
+                "drt"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

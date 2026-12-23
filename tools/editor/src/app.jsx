@@ -170,7 +170,7 @@ function Toolbar({ f, lastDir }) {
 function FileList() {
   const groups = {};
   for (const f of ws.files) {
-    const d = f.path.includes('/') ? f.path.split('/')[0] : '';
+    const d = f.path.includes('/') ? f.path.split('/').at(-2) : '';
     (groups[d] ||= []).push(f);
   }
   const order = ['templates', 'examples', 'routes', 'relay-hubs', 'lockers', ''];

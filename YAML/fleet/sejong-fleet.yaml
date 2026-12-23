@@ -1,0 +1,80 @@
+# 차량·로봇 등록 예시: 세종 실증 차량과 배송로봇 (좌표·식별자는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: Fleet
+metadata:
+  id: sejong-fleet
+  title: 세종 실증 차량·로봇
+sites:
+  - id: depot-city-hall
+    name: 세종시청 차고지
+    kind: depot
+    location: { mapId: demo-map, x: -300, y: -150 }
+  - id: base-naseong
+    name: 나성동 로봇 거점
+    kind: robotBase
+    location: { mapId: demo-map, x: 100, y: 60 }
+agents:
+  - id: PBV-01
+    type: pbv
+    name: PBV 1호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-city-hall
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone, sidewalk-zone]
+      timeOfDay: [day, night]
+      weather: [clear, rain, snow, fog]
+      maxSpeedKph: 50
+  - id: PBV-02
+    type: pbv
+    name: PBV 2호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-city-hall
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone]
+      timeOfDay: [day, night]
+      weather: [clear, rain, fog]
+      maxSpeedKph: 50
+  - id: PBV-03
+    type: pbv
+    name: PBV 3호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-city-hall
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone, sidewalk-zone]
+      timeOfDay: [day]
+      weather: [clear, rain]
+      maxSpeedKph: 40
+  - id: DR-01
+    type: robot
+    name: 배송로봇 1호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+      temperatures: [ambient, chilled]
+    home: base-naseong
+    odd:
+      zones: [sidewalk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10
+  - id: DR-02
+    type: robot
+    name: 배송로봇 2호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+    home: base-naseong
+    odd:
+      zones: [sidewalk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10

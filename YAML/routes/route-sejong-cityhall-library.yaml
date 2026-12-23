@@ -1,0 +1,28 @@
+# 세종시청에서 세종호수공원, 정부세종청사 남측을 거쳐 국립세종도서관까지 왕복하는 새 PBV 노선을 만들었습니다. 2026-12-24 오전 7시부터 15분 간격으로 12회, PBV 3대를 세종시청 주차장에서 투입해 운행합니다.
+# 서술로 만든 초안 (시나리오 에디터). 좌표와 값을 확인한 뒤 저장한다.
+apiVersion: mission.platform/v1alpha1
+kind: Route
+metadata:
+  id: route-sejong-cityhall-library
+  version: "0.1.0"
+  title: 세종시청–국립세종도서관 왕복 노선
+  description: 세종시청에서 출발해 세종호수공원, 정부세종청사 남측을 거쳐 국립세종도서관까지 왕복하는 노선
+odd: zone-1
+shape: round-trip
+defaultDwellSec: 30
+stops:
+  - id: S01
+    name: 세종시청
+    location: { mapId: demo-map, x: 81.9, y: -53.3, lat: 36.4796212, lon: 127.2899147 }
+  - id: S02
+    name: 세종호수공원
+    location: { mapId: demo-map, x: 1603.1, y: 1705.8, lat: 36.4954235, lon: 127.3069096 }
+  - id: S03
+    name: 정부세종청사 남측
+    location: { mapId: demo-map, x: -1923.3, y: 3087.9, lat: 36.5078389, lon: 127.2675125 }
+  - id: S04
+    name: 국립세종도서관
+    location: { mapId: demo-map, x: -2099.8, y: 2327.8, lat: 36.5010113, lon: 127.2655407 }
+  - id: S05
+    name: 정류장 5
+    location: { mapId: demo-map, x: -1847.4, y: 2162.4, lat: 36.4995249, lon: 127.2683606 }

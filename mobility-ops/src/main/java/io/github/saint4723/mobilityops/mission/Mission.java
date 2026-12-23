@@ -1,0 +1,128 @@
+package io.github.saint4723.mobilityops.mission;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.link.Step;
+
+/** 임무 한 건. 만들 때의 설정을 모두 담고 있어, 나중에 설정이 바뀌어도 끝까지 그대로 수행한다. DB에 JSON으로 저장한다. */
+public class Mission {
+    /** 임무 7상태 (spec/schema/common.schema.json) */
+    public enum State {
+        CREATED, PLANNED, RUNNING, SUSPENDED, REPLANNING, COMPLETED, FAILED, CANCELLED;
+
+        public boolean isFinal() {
+            return this == COMPLETED || this == FAILED || this == CANCELLED;
+        }
+    }
+
+    /** 태스크 5상태 */
+    public enum TaskState {
+        WAITING, ASSIGNED, RUNNING, COMPLETED, FAILED;
+
+        public boolean isFinal() {
+            return this == COMPLETED || this == FAILED;
+        }
+    }
+
+    public enum TripState { PLANNED, RUNNING, COMPLETED, INTERRUPTED, CANCELLED }
+
+    public static class Trip {
+        public int index;
+        public int slot; // 차량 자리 (템플릿의 replicas)
+        public Instant departure;
+        public Instant actualDeparture;
+        public TripState state = TripState.PLANNED;
+        public String agentId;
+        public boolean riskNotified;
+    }
+
+    public enum DeliveryResult { DELIVERED, RETURNED, FAILED }
+
+    /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
+    public static class Delivery {
+        public int no;
+        public String pickupName;
+        public double pickupX, pickupY, destX, destY;
+        public double weightKg;
+        public String size;
+        public String temperature;
+        public String handoverMethod;
+        public Instant deadline;
+        public boolean loaded; // 화물이 로봇에 실려 있음
+        public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
+        public DeliveryResult result; // 끝나기 전에는 null
+        public Instant finishedAt; // 전달하거나 반송한 시각
+        public boolean riskNotified;
+        public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
+    }
+
+    public static class Task {
+        public String id;
+        public String templateTask;
+        public String title;
+        public int slot;
+        public TaskState state = TaskState.WAITING;
+        public List<String> after = new ArrayList<>();
+        public String sameAgentAs;
+        public List<String> requires = new ArrayList<>();
+        public String zone;
+        public Integer minBatteryPct;
+        public Integer minPassengerCapacity;
+        public Double maxWeightKg; // 실을 화물의 무게
+        public String parcelSize;
+        public List<Step> steps = new ArrayList<>();
+        public int progress; // 다음에 끝낼 단계
+        public String agentId;
+        public String orderId;
+        public int orderSeq;
+        public Instant startedAt;
+        public Instant endedAt;
+        public boolean waitingReported;
+    }
+
+    /** 예외 규칙을 실행하는 중인 기록. 재할당을 기다리는 동안 서버가 꺼져도 이어 갈 수 있게 저장한다. */
+    public static class RuleRun {
+        public String event;
+        public String taskId;
+        public String agentId;
+        public int next;
+        public boolean previousFailed;
+        public Instant reassignUntil;
+    }
+
+    public String id;
+    public int run;
+    public String serviceId;
+    public String title;
+    public String template;
+    public String routeId;
+    public State state = State.CREATED;
+    public boolean held; // 운영자가 보류함
+    public boolean withdrawn; // 시작하기 전에 설정이 바뀌어 새 임무로 대신함. 화면에는 보이지 않는다
+    public String warning; // 계획 단계에서 발견한 문제 (차량 부족 등)
+    public Instant startAt; // 첫 회차 출발
+    public int toleranceSec;
+    public List<String> allowedAgents = new ArrayList<>();
+    public Agent.Odd serviceOdd;
+    public Delivery delivery; // 배송 임무가 아니면 null
+    public List<Trip> trips = new ArrayList<>();
+    public List<Task> tasks = new ArrayList<>();
+    public Map<String, List<Map<String, Object>>> exceptions = Map.of();
+    public List<RuleRun> rules = new ArrayList<>();
+
+    public Task task(String taskId) {
+        return tasks.stream().filter(t -> t.id.equals(taskId)).findFirst().orElse(null);
+    }
+
+    public Trip trip(int index) {
+        return trips.stream().filter(t -> t.index == index).findFirst().orElse(null);
+    }
+
+    public List<Task> slot(int slot) {
+        return tasks.stream().filter(t -> t.slot == slot).toList();
+    }
+}

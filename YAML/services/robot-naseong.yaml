@@ -1,0 +1,28 @@
+# 서비스 설정 예시: 실외 배송로봇 배송 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: robot-naseong
+  title: 나성동 로봇 배송
+serviceType: robot-delivery
+hours:
+  - days: [mon, tue, wed, thu, fri, sat, sun]
+    from: "10:00"
+    to: "20:00"
+area:
+  - { mapId: demo-map, x: -200, y: -200 }
+  - { mapId: demo-map, x: 900, y: -200 }
+  - { mapId: demo-map, x: 900, y: 700 }
+  - { mapId: demo-map, x: -200, y: 700 }
+odd:
+  zones: [sidewalk-zone]
+  timeOfDay: [day]
+  weather: [clear]
+robotDelivery:
+  hubs: [base-naseong]
+  maxWeightKg: 20
+  sizes: [S, M]
+  temperatures: [ambient, chilled]
+  handoverMethods: [pin, qr]
+  handoverWaitMin: 10
+  template: robot-parcel-delivery

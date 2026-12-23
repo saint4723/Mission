@@ -1,0 +1,116 @@
+# 임무 템플릿: 호출형 승객 운송(DRT) 1건
+# 임무 한 건 = 호출 한 건(한 팀). 합승하지 않으므로 차량은 이 임무를 마칠 때까지 다른 호출을 받지 않는다.
+# 운행 구역, 정차 금지 구역, 최대 대기, 요청당 최대 인원은 서비스 설정(services/)에서 정하고, 엔진이 호출을 받을 때 대조한다.
+# 탑승지·하차지가 정차 금지 구역이면 엔진이 가장 가까운 정차 가능 지점으로 옮겨 승객에게 안내한 뒤 이 임무를 만든다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: drt-trip
+  version: "0.2.0"
+  title: 호출형 승객 운송 (DRT)
+  serviceType: demand-responsive
+  description: >
+    호출한 승객 한 팀만 태워 요청 지점에서 목적지 문 앞까지 간다(합승 없음).
+    차량은 서비스에 할당된 PBV 가운데 비어 있는 차량을 플랫폼이 실시간으로 고른다.
+
+inputs:
+  service:
+    type: string
+    description: 서비스 설정 id (services/)
+  pickup:
+    type: location
+    description: 탑승지 (정차 금지 구역이면 엔진이 옮긴 정차 가능 지점)
+  dropoff:
+    type: location
+    description: 하차지 (정차 금지 구역이면 엔진이 옮긴 정차 가능 지점)
+  passengers:
+    type: integer
+    minimum: 1
+    description: 탑승 인원 (한 팀)
+  requestedPickupTime:
+    type: datetime
+    required: false
+    description: 희망 탑승 시각 (없으면 즉시 호출)
+  maxWaitMin:
+    type: integer
+    minimum: 1
+    required: false
+    default: 15
+    description: 최대 대기(분). 서비스 설정 값을 쓴다
+
+sla:
+  onTimeToleranceSec: 300        # 탑승 예정 시각보다 5분 이상 늦을 것으로 예측되면 deadlineRisk
+
+tasks:
+  - id: go-pickup
+    title: 탑승지로 이동
+    requires: [navigate.road, passenger.board, passenger.carry]
+    constraints:
+      minPassengerCapacity: "${inputs.passengers}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pickup}" }
+
+  - id: board
+    title: 승객 탑승
+    after: [go-pickup]
+    assign: { sameAgentAs: go-pickup }
+    requires: [passenger.board]
+    actions:
+      - action: openDoor
+      - action: dwell
+        params: { seconds: 60 }
+      - action: closeDoor
+
+  - id: ride
+    title: 하차지로 이동
+    after: [board]
+    assign: { sameAgentAs: go-pickup }
+    requires: [navigate.road, passenger.carry]
+    actions:
+      - action: navigate
+        params: { to: "${inputs.dropoff}" }
+
+  - id: alight
+    title: 승객 하차
+    after: [ride]
+    assign: { sameAgentAs: go-pickup }
+    requires: [passenger.board]
+    actions:
+      - action: openDoor
+      - action: dwell
+        params: { seconds: 60 }
+      - action: closeDoor
+
+exceptions:
+  # 차량 고장 (추천안): 태우기 전이면 다른 차량에 재할당, 태운 뒤면 안전 정지 후 대체 차량을 보내고 운영자에게 알린다
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: notify
+      target: passengers
+      params: { message: vehicleFault, includeEta: true }
+    - do: reassign
+      target: affected
+      params: { timeoutMin: 10 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+  deadlineRisk:
+    - do: notify
+      target: passengers
+      params: { includeEta: true }
+  oddViolation:
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:
+    - do: replan
+      target: affected
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

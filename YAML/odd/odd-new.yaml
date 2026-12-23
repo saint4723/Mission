@@ -1,0 +1,29 @@
+# ODD 구역 정의 (서비스 에디터에서 만듦)
+apiVersion: mission.platform/v1alpha1
+kind: OddZoneSet
+metadata:
+  id: odd-new
+  title: 새 ODD 구역 정의
+zones:
+  - id: zone-1
+    name: 국립박물관 세종시청
+    area:
+      - { mapId: demo-map, x: -2876.3, y: 1890, lat: 36.497078, lon: 127.2568658 }
+      - { mapId: demo-map, x: -2202.8, y: 3401.9, lat: 36.5106603, lon: 127.2643894 }
+      - { mapId: demo-map, x: 1959.4, y: 1667.1, lat: 36.4950757, lon: 127.3108909 }
+      - { mapId: demo-map, x: -571.4, y: -676, lat: 36.4740279, lon: 127.2826163 }
+    roadTypes: [general]
+    maxSpeedKph: 30
+    timeOfDay: [day]
+    weather: [clear]
+  - id: zone-2
+    name: 반곡동 집현동 출근 지역
+    area:
+      - { mapId: demo-map, x: 1672.2, y: 1175.9, lat: 36.4906631, lon: 127.307682 }
+      - { mapId: demo-map, x: 1295.8, y: 1920.8, lat: 36.4973548, lon: 127.3034773 }
+      - { mapId: demo-map, x: 3497.7, y: 2707.2, lat: 36.5044191, lon: 127.3280765 }
+      - { mapId: demo-map, x: 3777.2, y: 2258.8, lat: 36.5003908, lon: 127.3311994 }
+    roadTypes: [general, busOnly]
+    maxSpeedKph: 30
+    timeOfDay: [day]
+    weather: [clear]

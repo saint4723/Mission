@@ -1,0 +1,23 @@
+# 서비스 설정 예시: PBV 노선 서비스. 평일 출근 시간대에 시험 노선 01을 15분 간격으로 반복 운행한다.
+# 플랫폼이 날마다 이 설정으로 운행 임무(pbv-fixed-route)를 만든다.
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: pbv-weekday-commute
+  title: 평일 오전 출근 노선
+serviceType: pbv-route
+hours:
+  - days: [mon, tue, wed, thu, fri]
+    from: "06:30"
+    to: "09:45"
+odd:
+  zones: [zone-2, road-zone]
+  timeOfDay: [day]
+  weather: [clear, rain]
+pbvRoute:
+  route: route-new
+  headwayMin: 15
+  minPassengerCapacity: 8
+  minBatteryPct: 60
+  depot: depot-city-hall
+  template: pbv-fixed-route

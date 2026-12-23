@@ -1,0 +1,20 @@
+# 실패해야 함: 배송 거점이 로봇 거점이 아닌 차고지
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-robot-service
+  title: 실패 시험
+serviceType: robot-delivery
+hours:
+  - days: [mon]
+    from: "10:00"
+    to: "18:00"
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+robotDelivery:
+  hubs: [depot-city-hall]
+  maxWeightKg: 20
+  sizes: [S]
+  handoverMethods: [pin]

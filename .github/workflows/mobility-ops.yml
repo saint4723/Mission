@@ -1,0 +1,27 @@
+name: mobility-ops
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", ".github/workflows/mobility-ops.yml"]
+  pull_request:
+    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", ".github/workflows/mobility-ops.yml"]
+
+jobs:
+  test:
+    # 사용자 PC가 Windows이므로 내장 PostgreSQL이 뜨는지 두 곳에서 확인한다
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test bootJar
+        working-directory: mobility-ops
+        shell: bash

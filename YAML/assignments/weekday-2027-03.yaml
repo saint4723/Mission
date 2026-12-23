@@ -1,0 +1,26 @@
+# 할당 예시: 2027년 3월 평일. 오전에는 PBV 2대를 노선 서비스에, 낮부터는 2대를 DRT에 돌려 쓴다.
+apiVersion: mission.platform/v1alpha1
+kind: Assignment
+metadata:
+  id: weekday-2027-03
+  title: 2027년 3월 할당
+validFrom: "2027-03-01"
+validTo: "2027-03-31"
+entries:
+  - service: { kind: pbvRoute, ref: pbv-weekday-commute }
+    agents: [PBV-01]
+    days: [mon, tue, wed, thu, fri]
+    from: "06:30"
+    to: "10:00"
+  - service: { kind: drt, ref: drt-sejong-north }
+    agents: [PBV-01, PBV-02]
+    days: [mon, tue, wed, thu, fri]
+    from: "10:00"
+    to: "22:00"
+  - service: { kind: robotDelivery, ref: robot-naseong }
+    agents: [DR-01, DR-02]
+  - service: { kind: pbvRoute, ref: pbv-new }
+    agents: [PBV-03]
+    days: [mon, tue, wed, thu, fri]
+    from: "07:00"
+    to: "10:45"

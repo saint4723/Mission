@@ -1,0 +1,20 @@
+# PBV 노선 서비스 (서술로 만들기)
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: pbv-new
+  title: 세종시청–국립세종도서관 왕복 노선 노선 서비스
+serviceType: pbv-route
+hours:
+  - days: [mon, tue, wed, thu, fri]
+    from: "07:00"
+    to: "09:45"
+odd:
+  zones: [zone-1]
+  timeOfDay: [day]
+  weather: [clear]
+pbvRoute:
+  route: route-sejong-cityhall-library
+  headwayMin: 15
+  minPassengerCapacity: 12
+  minBatteryPct: 30
