@@ -53,6 +53,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } // 자동 검사 기록만 보고 원인을 알 수 있게
     systemProperty("mission.repo", projectDir.parentFile.absolutePath)
     // -PtestDb=jdbc:postgresql://... 로 이미 있는 DB를 쓸 수 있다 (없으면 내장 PostgreSQL)
     // 이때는 시험마다 새 데이터베이스를 만들므로 셋으로 나누어 함께 돌린다
