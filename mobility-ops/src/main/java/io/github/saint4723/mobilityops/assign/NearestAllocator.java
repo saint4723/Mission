@@ -1,29 +1,37 @@
 package io.github.saint4723.mobilityops.assign;
 
+import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-import io.github.saint4723.mobilityops.fleet.Agent;
-import io.github.saint4723.mobilityops.link.Travel;
-
-/** 시작 위치까지 길을 따라 가장 가까운 차량. 거리가 같으면 배터리가 많은 차량, 그다음은 id 순. */
+/** 먼저 들어온 일부터 가장 빨리 닿는 빈 차량을 준다. 한번 정하면 바꾸지 않는다. 비교 기준으로 남겨 둔다. */
 @Component
+@ConditionalOnProperty(name = "mobility.allocator", havingValue = "nearest")
 public class NearestAllocator implements Allocator {
-    private final Travel travel;
-
-    public NearestAllocator(Travel travel) {
-        this.travel = travel;
+    @Override
+    public Map<String, String> assign(Instant now, List<Job> jobs) {
+        Map<String, String> out = new LinkedHashMap<>();
+        Set<String> used = new HashSet<>();
+        for (Job j : jobs) {
+            j.options().stream().filter(o -> !used.contains(o.agent().id()))
+                    .min(Comparator.comparingDouble((Option o) -> Math.rint(o.seconds())).thenComparing(o -> -Math.rint(o.state().batteryPct())).thenComparing(o -> o.agent().id()))
+                    .ifPresent(o -> {
+                        used.add(o.agent().id());
+                        out.put(j.missionId(), o.agent().id());
+                    });
+        }
+        return out;
     }
 
     @Override
-    public Optional<Agent> choose(Request r, List<Candidate> candidates) {
-        return candidates.stream()
-                .min(Comparator.comparingDouble((Candidate c) -> Math.rint(travel.metres(c.agent(), c.state().x(), c.state().y(), r.x(), r.y())))
-                        .thenComparing(c -> -Math.rint(c.state().batteryPct()))
-                        .thenComparing(c -> c.agent().id()))
-                .map(Candidate::agent);
+    public boolean revises() {
+        return false;
     }
 }

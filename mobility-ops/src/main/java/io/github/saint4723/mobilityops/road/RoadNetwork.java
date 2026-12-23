@@ -154,6 +154,21 @@ public final class RoadNetwork {
     /** (x, y)에서 (tx, ty)로 가는 길. 어느 한쪽이라도 길에서 멀면 null */
     public Route route(Mode m, double cap, double x, double y, double tx, double ty) {
         if (Math.hypot(tx - x, ty - y) <= NEAR) return straight(cap, x, y, tx, ty);
+        Way w = way(m, cap, x, y, tx, ty);
+        return w == null ? null : trace(w, m, cap, x, y, tx, ty);
+    }
+
+    /** 제한 속도를 꽉 채워 달릴 때 걸리는 시간(초). route의 seconds와 같지만 지나는 점들을 만들지 않아 빠르다. 길이 없으면 NaN */
+    public double seconds(Mode m, double cap, double x, double y, double tx, double ty) {
+        if (Math.hypot(tx - x, ty - y) <= NEAR) return straight(cap, x, y, tx, ty).seconds();
+        Way w = way(m, cap, x, y, tx, ty);
+        return w == null ? Double.NaN : w.cost() * 3.6;
+    }
+
+    /** 가장 빠른 길의 첫 길과 방향. direct는 갈림길까지 가지 않고 빠지는 곳 */
+    private record Way(Tree tree, Access from, boolean forward, Access direct, double cost) {}
+
+    private Way way(Mode m, double cap, double x, double y, double tx, double ty) {
         Tree t = tree(m, tx, ty, cap);
         if (t.gates().isEmpty()) return null;
         double best = Double.POSITIVE_INFINITY;
@@ -184,7 +199,13 @@ public final class RoadNetwork {
                 }
             }
         }
-        if (from == null || best == Double.POSITIVE_INFINITY) return null;
+        return from == null || best == Double.POSITIVE_INFINITY ? null : new Way(t, from, forward, direct, best);
+    }
+
+    private Route trace(Way w, Mode m, double cap, double x, double y, double tx, double ty) {
+        Tree t = w.tree();
+        Access from = w.from(), direct = w.direct();
+        boolean forward = w.forward();
         Trace out = new Trace(x, y);
         out.to(from.x(), from.y(), cap);
         Edge e = edges[from.edge()];
@@ -250,10 +271,17 @@ public final class RoadNetwork {
 
     // ---------- 목적지까지의 시간 ----------
 
-    private synchronized Tree tree(Mode m, double x, double y, double cap) {
+    /** 여러 스레드가 서로 다른 목적지를 함께 구할 수 있도록, 구하는 동안에는 잠그지 않는다 */
+    private Tree tree(Mode m, double x, double y, double cap) {
         Key k = new Key(m, x, y, cap);
-        Tree t = trees.get(k);
-        if (t == null) trees.put(k, t = grow(m, x, y, cap));
+        synchronized (trees) {
+            Tree t = trees.get(k);
+            if (t != null) return t;
+        }
+        Tree t = grow(m, x, y, cap);
+        synchronized (trees) {
+            trees.put(k, t);
+        }
         return t;
     }
 

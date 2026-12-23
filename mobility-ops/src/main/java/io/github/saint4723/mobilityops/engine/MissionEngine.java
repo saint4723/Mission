@@ -17,13 +17,16 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.assign.Allocator;
+import io.github.saint4723.mobilityops.assign.MatchingAllocator;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.Agent;
@@ -74,6 +77,10 @@ public class MissionEngine {
     private static final double BAY_M = 10;
     /** 차량 자리마다 가까운 순서로 따져 볼 후보 수 */
     private static final int TEAM_CHOICES = 6;
+    /** 할당 시간의 목표 (과제의 정량 목표 1초) */
+    private static final long SLOW_MS = 1000;
+    /** 바꿔 끼운 알고리즘의 답을 쓸 수 없을 때 대신한다 */
+    private static final Allocator SPARE = new MatchingAllocator();
 
     private final FleetRegistry fleet;
     private final Allocator allocator;
@@ -86,6 +93,10 @@ public class MissionEngine {
     private final Set<Mission> dirty = new LinkedHashSet<>();
     private ConfigSnapshot config;
     private Instant now = Instant.EPOCH;
+    private final Set<String> dispatched = new HashSet<>(); // 이번 처리에서 이미 차량을 찾아 본 배송
+    private List<List<String>> revised = List.of(); // 마지막으로 다시 따졌을 때 가는 중이던 일과 빈 차량
+    private String allocatorFault;
+    private long allocationMs; // 마지막 할당에서 후보를 추리고 이동 시간을 구해 짝을 정하기까지 걸린 시간
     private int homeSeq;
     private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
@@ -147,6 +158,10 @@ public class MissionEngine {
             if (m.state.isFinal()) continue;
             for (Task t : m.tasks) if (t.state == TaskState.RUNNING || t.state == TaskState.ASSIGNED) send(t);
         }
+    }
+
+    public long allocationMs() {
+        return allocationMs;
     }
 
     public boolean busy(String agentId) {
@@ -255,6 +270,7 @@ public class MissionEngine {
     public void tick(Instant t) {
         now = t;
         bayPlan = null;
+        dispatched.clear();
         for (Mission m : missions.values()) {
             if (m.state.isFinal()) continue;
             progress(m);
@@ -266,6 +282,7 @@ public class MissionEngine {
             }
             derive(m);
         }
+        revise();
     }
 
     /** 차량 보고로 태스크와 회차를 진행시킨다. */
@@ -490,28 +507,187 @@ public class MissionEngine {
         }
     }
 
+    // ---------- 할당 ----------
+
+    /** 일 하나에 차량 하나를 고른다. */
     private Optional<Agent> choose(Mission m, Task t, double x, double y, FleetRegistry.Candidates c) {
-        List<Allocator.Candidate> list = c.agents().stream().map(a -> new Allocator.Candidate(a, fleet.state(a.id()))).toList();
-        return list.isEmpty() ? Optional.empty() : allocator.choose(new Allocator.Request(m.id, t.id, x, y), list);
+        if (c.agents().isEmpty()) return Optional.empty();
+        String id = solve(List.of(new Allocator.Job(m.id, t.id, x, y, null, null, options(c.agents(), x, y)))).get(m.id);
+        return Optional.ofNullable(id).map(fleet::agent);
+    }
+
+    private List<Allocator.Option> options(List<Agent> agents, double x, double y) {
+        return agents.stream().map(a -> {
+            VehicleState v = fleet.state(a.id());
+            return new Allocator.Option(a, v, travel.seconds(a, v.x(), v.y(), x, y));
+        }).toList();
+    }
+
+    /** 알고리즘을 부르고 답을 확인한다. 답이 규칙에 어긋나거나 알고리즘이 멈추면 기본 알고리즘으로 대신한다. */
+    private Map<String, String> solve(List<Allocator.Job> jobs) {
+        try {
+            Map<String, String> out = allocator.assign(now, jobs);
+            String wrong = wrong(jobs, out);
+            if (wrong == null) return out;
+            allocatorFailed(wrong);
+        } catch (RuntimeException e) {
+            allocatorFailed(e.toString());
+        }
+        return SPARE.assign(now, jobs);
+    }
+
+    private void allocatorFailed(String why) {
+        if (why.equals(allocatorFault)) return; // 같은 문제를 매초 알리지 않는다
+        allocatorFault = why;
+        events.add("allocatorFailed", ALERT, null, null, null, "할당 알고리즘(" + allocator.getClass().getSimpleName() + ")의 답을 쓸 수 없어 기본 알고리즘으로 대신함: " + why);
+    }
+
+    private static String wrong(List<Allocator.Job> jobs, Map<String, String> out) {
+        if (out == null) return "답이 없음";
+        Set<String> used = new HashSet<>();
+        int known = 0;
+        for (Allocator.Job j : jobs) {
+            String id = out.get(j.missionId());
+            if (id == null) {
+                if (j.current() != null) return "이미 가고 있는 " + j.missionId() + "의 차량을 빼앗음";
+                continue;
+            }
+            known++;
+            if (j.options().stream().noneMatch(o -> o.agent().id().equals(id))) return j.missionId() + "에 후보가 아닌 " + id + "를 정함";
+            if (!used.add(id)) return id + "를 두 번 정함";
+        }
+        return known == out.size() ? null : "묻지 않은 임무가 들어 있음";
+    }
+
+    /** 배송이나 호출의 시작 지점으로 가는 중이라 아직 차량을 바꿀 수 있는지 */
+    private boolean switchable(Mission m) {
+        if (m.request() == null || m.relay != null || m.held || m.state.isFinal() || !m.rules.isEmpty()) return false;
+        if (m.call != null && (m.call.reservedAt != null || m.call.stranded)) return false; // 예약은 시각에 맞춰 떠난 것이다
+        Task t = m.tasks.getFirst();
+        if (t.agentId == null || t.progress > 0 || t.state != TaskState.RUNNING && t.state != TaskState.ASSIGNED || t.steps.getFirst().type() != Step.Type.MOVE) return false;
+        VehicleState v = fleet.state(t.agentId);
+        return v != null && !v.faulted();
+    }
+
+    /** 배송이 기한에 맞으려면 늦어도 언제 픽업지에 닿아야 하는지 */
+    private Instant due(Mission m, Agent a) {
+        if (m.call != null) return m.call.deadline;
+        List<Step> rest = new ArrayList<>();
+        for (Task t : m.tasks) rest.addAll(t.steps);
+        int to = 0;
+        while (to < rest.size() && rest.get(to).type() != Step.Type.HANDOVER) to++;
+        Step first = rest.getFirst();
+        Instant end = travel.finish(now, first.x(), first.y(), rest, 1, Math.min(to + 1, rest.size()), a);
+        return m.delivery.deadline.minus(Duration.between(now, end));
+    }
+
+    /**
+     * 기다리는 배송과, 시작 지점으로 가는 중인 배송과 호출을 한꺼번에 놓고 차량을 정한다.
+     *
+     * @param from 이 배송부터 먼저 들어온 순서로. 연계 배송이 기다리고 있으면 그 앞까지만 정해 차례를 지킨다. null이면 가는 중인 것만 다시 따진다
+     */
+    private void dispatch(Mission from) {
+        long start = System.nanoTime();
+        List<Mission> moving = allocator.revises() ? missions.values().stream().filter(this::switchable).toList() : List.of();
+        List<Mission> waiting = new ArrayList<>();
+        Set<String> promised = new HashSet<>(); // 다음 호출이 기다리는 차량은 하던 일을 바꾸지 않는다
+        boolean on = false;
+        for (Mission m : missions.values()) {
+            if (m.state.isFinal()) continue;
+            if (m.call != null && m.call.plannedAgent != null && m.tasks.getFirst().agentId == null) promised.add(m.call.plannedAgent);
+            if (m == from) on = true;
+            Task t = m.tasks.getFirst();
+            if (!on || m.held || t.agentId != null || t.state != TaskState.WAITING) continue;
+            if (m.relay != null) on = false;
+            else if (m.delivery != null) waiting.add(m);
+        }
+        waiting.forEach(m -> dispatched.add(m.id));
+        moving = moving.stream().filter(m -> !promised.contains(m.tasks.getFirst().agentId)).toList();
+        Set<String> movable = new HashSet<>();
+        moving.forEach(m -> movable.add(m.tasks.getFirst().agentId));
+        Set<String> busy = busyAgents();
+        ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
+        Map<String, List<String>> assigned = new LinkedHashMap<>();
+        List<Mission> all = new ArrayList<>(moving);
+        all.addAll(waiting);
+        all.forEach(m -> assigned.computeIfAbsent(m.serviceId, s -> config.assignedAgents(s, local.toLocalDate(), local.toLocalTime())));
+        // 처음 가는 곳은 길을 새로 찾아야 해서 여럿이면 나누어 구한다. 읽기만 하고 아무것도 바꾸지 않는다
+        List<Allocator.Job> jobs = all.parallelStream().map(m -> job(m, assigned.get(m.serviceId), id -> busy.contains(id) && !movable.contains(id) || promised.contains(id))).filter(Objects::nonNull).toList();
+        if (jobs.stream().allMatch(j -> j.options().size() == 1 && j.current() != null)) return;
+        Map<String, String> picks = solve(jobs);
+        allocationMs = (System.nanoTime() - start) / 1_000_000;
+        if (allocationMs > SLOW_MS) events.add("allocationSlow", WARN, null, null, null, "차량 할당에 " + allocationMs + "ms가 걸림 (일 " + jobs.size() + "건, 목표 " + SLOW_MS + "ms)");
+        List<Mission> change = new ArrayList<>();
+        for (Mission m : moving) if (!picks.get(m.id).equals(m.tasks.getFirst().agentId)) change.add(m);
+        Map<String, String> before = new LinkedHashMap<>();
+        for (Mission m : change) before.put(m.id, m.tasks.getFirst().agentId);
+        for (Mission m : change) for (Task t : m.tasks) rewind(t); // 차량을 서로 바꿀 수 있으므로 모두 멈춘 뒤에 새로 준다
+        for (Mission m : waiting) if (picks.containsKey(m.id)) change.add(m);
+        for (Mission m : change) {
+            Task t = m.tasks.getFirst();
+            Agent a = fleet.agent(picks.get(m.id));
+            m.allowedAgents = new ArrayList<>(assigned.get(m.serviceId));
+            give(m, t, a);
+            String old = before.get(m.id);
+            start(m, t);
+            if (old == null) continue;
+            event("switched", INFO, m, t, a.id(), m.title + "을 " + old + " 대신 더 빨리 닿는 " + a.id() + "가 맡음");
+            if (m.call != null) event("notice", INFO, m, t, a.id(), "승객 알림: 차량이 " + a.id() + "로 바뀜, 도착 예상 " + hm(callEta(m)));
+        }
+        before.values().forEach(this::sendHome); // 다른 일을 받았으면 그 일을 한다
+    }
+
+    /** m의 시작 지점으로 갈 수 있는 차량과 걸리는 시간. 갈 차량이 없으면 null */
+    private Allocator.Job job(Mission m, List<String> ids, Predicate<String> taken) {
+        Task t = m.tasks.getFirst();
+        Step go = t.steps.getFirst();
+        List<Agent> fit = new ArrayList<>(fleet.candidates(ids, FleetRegistry.need(m, t), taken).agents());
+        if (t.agentId != null && fit.stream().noneMatch(a -> a.id().equals(t.agentId))) fit.add(fleet.agent(t.agentId)); // 떠날 때는 조건에 맞았다
+        if (fit.isEmpty()) return null;
+        List<Allocator.Option> options = options(fit, go.x(), go.y());
+        if (m.call != null) { // 승객과 약속한 시각이나 지금 가는 차량보다 늦어지면 바꾸지 않는다
+            double current = options.stream().filter(o -> o.agent().id().equals(t.agentId)).findFirst().orElseThrow().seconds();
+            double limit = Math.max(current, Duration.between(now, m.call.deadline).toSeconds());
+            options = options.stream().filter(o -> o.seconds() <= limit).toList();
+        }
+        return new Allocator.Job(m.id, t.id, go.x(), go.y(), due(m, options.getFirst().agent()), t.agentId, options);
+    }
+
+    private Set<String> busyAgents() {
+        Set<String> out = new HashSet<>();
+        for (Mission m : missions.values()) {
+            if (m.state.isFinal()) continue;
+            if (m.call != null && m.call.strandedIn != null) out.add(m.call.strandedIn);
+            for (Task t : m.tasks) if (t.agentId != null && !t.state.isFinal()) out.add(t.agentId);
+        }
+        return out;
+    }
+
+    /** 떠난 차량의 일을 다시 따져 볼 만한 변화가 있었는지. 빈 차량이나 가는 중인 일이 달라졌을 때만 본다 */
+    private void revise() {
+        if (!allocator.revises()) return;
+        List<String> moving = missions.values().stream().filter(this::switchable).map(m -> m.id + "=" + m.tasks.getFirst().agentId).toList();
+        Set<String> busy = busyAgents();
+        List<String> free = moving.isEmpty() ? List.of() : fleet.agents().stream().map(Agent::id).filter(id -> !busy.contains(id) && fleet.state(id) != null && !fleet.state(id).faulted()).toList();
+        List<List<String>> scene = List.of(moving, free);
+        if (scene.equals(revised)) return;
+        revised = scene;
+        if (!moving.isEmpty()) dispatch(null);
     }
 
     /** 배송 요청에는 바로 로봇을 정한다. 모두 바쁘면 먼저 들어온 요청부터 차례를 기다리고, 기한이 지나면 포기한다. */
     private void assignDelivery(Mission m, Task t) {
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
+        if (!dispatched.contains(m.id)) dispatch(m);
+        if (t.agentId != null) return;
         List<String> ids = config.assignedAgents(m.serviceId, local.toLocalDate(), local.toLocalTime());
-        var c = fleet.candidates(ids, FleetRegistry.need(m, t), this::busy);
-        Optional<Agent> pick = choose(m, t, m.delivery.pickupX, m.delivery.pickupY, c);
-        if (pick.isPresent()) {
-            m.allowedAgents = new ArrayList<>(ids);
-            give(m, t, pick.get());
-            start(m, t);
-        } else if (now.isAfter(m.delivery.deadline)) {
+        if (now.isAfter(m.delivery.deadline)) {
             event("deliveryFailed", ALERT, m, t, null, m.title + ": 기한까지 로봇을 찾지 못해 배송하지 못함. 고객 안내 필요");
             killSlot(m, t.slot);
         } else if (!t.waitingReported && ids.stream().noneMatch(this::busy)) {
             t.waitingReported = true;
             dirty.add(m);
-            event("noCandidate", ALERT, m, t, null, m.title + "에 보낼 로봇이 없음: " + (ids.isEmpty() ? "지금 배정된 로봇이 없음" : c.rejected()));
+            event("noCandidate", ALERT, m, t, null, m.title + "에 보낼 로봇이 없음: " + (ids.isEmpty() ? "지금 배정된 로봇이 없음" : fleet.candidates(ids, FleetRegistry.need(m, t), this::busy).rejected()));
         }
     }
 
@@ -762,7 +938,7 @@ public class MissionEngine {
     }
 
     /**
-     * 차량 자리마다 서로 다른 차량을, 첫 이동 거리의 합이 가장 짧게 고른다. 채울 수 없으면 null이고 why에 이유를 담는다.
+     * 차량 자리마다 서로 다른 차량을, 첫 이동 시간의 합이 가장 짧게 고른다. 채울 수 없으면 null이고 why에 이유를 담는다.
      *
      * @param nowFree 지금 바로 보낼 수 있는 차량만 고른다. false면 바쁘거나 배터리가 모자란 차량도 넣는다
      */
@@ -819,8 +995,12 @@ public class MissionEngine {
 
     private double distance(Agent a, Task t) {
         VehicleState v = fleet.state(a.id());
-        Step to = t.steps.stream().filter(s -> s.type() == Step.Type.MOVE && !s.home()).findFirst().orElseThrow();
-        return travel.metres(a, v.x(), v.y(), to.x(), to.y());
+        return travel.seconds(a, v.x(), v.y(), target(t).x(), target(t).y());
+    }
+
+    /** 태스크를 시작하러 처음 가는 곳 */
+    private static Step target(Task t) {
+        return t.steps.stream().filter(s -> s.type() == Step.Type.MOVE && !s.home()).findFirst().orElseThrow();
     }
 
     private Map<String, Instant> forecast(Mission m) {
@@ -880,7 +1060,7 @@ public class MissionEngine {
     private void retryRelay(Mission m, RuleRun r, Task t, List<String> ids) {
         Task first = m.slot(t.slot).getFirst();
         var c = fleet.candidates(ids, FleetRegistry.need(m, first), this::busy);
-        Optional<Agent> pick = m.held ? Optional.empty() : c.agents().stream().min(Comparator.comparingDouble(a -> distance(a, first)));
+        Optional<Agent> pick = m.held ? Optional.empty() : choose(m, first, target(first).x(), target(first).y(), c);
         if (pick.isPresent()) {
             link.command(r.agentId, VehicleLink.Command.CANCEL_ORDER);
             for (Task o : m.slot(t.slot)) {
@@ -1275,8 +1455,7 @@ public class MissionEngine {
         Step next = t.steps.get(from);
         var c = fleet.candidates(ids, FleetRegistry.need(m, t), this::busy);
         Optional<Agent> pick = c.agents().isEmpty() ? Optional.empty()
-                : allocator.choose(new Allocator.Request(m.id, t.id, next.home() ? 0 : next.x(), next.home() ? 0 : next.y()),
-                        c.agents().stream().map(a -> new Allocator.Candidate(a, fleet.state(a.id()))).toList());
+                : choose(m, t, next.home() ? 0 : next.x(), next.home() ? 0 : next.y(), c);
         if (pick.isPresent() && !m.held) {
             link.command(r.agentId, VehicleLink.Command.CANCEL_ORDER);
             // 마지막 정류장에서 멈춰 건너뛰는 단계에 회차의 끝이 있으면 그 회차는 마친 것으로 본다
