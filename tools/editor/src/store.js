@@ -3,8 +3,9 @@ import { parseYaml, toText, yamlErrors } from './yamlio.js';
 import { createValidator, buildContext, KIND_TO_SCHEMA } from './validate.js';
 import { makeResolver } from './schema.js';
 
-export const REPO_DIRS = ['templates', 'examples', 'routes', 'transfer-points'];
-export const KIND_DIR = { MissionTemplate: 'templates', MissionSpec: 'examples', Route: 'routes', TransferPointSet: 'transfer-points' };
+// 노선은 서비스 에디터의 저장 폴더(YAML/routes)와 저장소 최상위(routes) 두 곳에서 읽고, 새 노선은 YAML/routes에 저장한다
+export const REPO_DIRS = ['templates', 'examples', 'YAML/routes', 'routes', 'transfer-points'];
+export const KIND_DIR = { MissionTemplate: 'templates', MissionSpec: 'examples', Route: 'YAML/routes', TransferPointSet: 'transfer-points' };
 
 let nextId = 1;
 const listeners = new Set();
@@ -154,6 +155,12 @@ export function closeFile(f) {
 // ---------- 저장소 폴더 (Chrome, Edge의 File System Access API) ----------
 export const canUseFolder = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
+async function subDir(dir, path, opts) {
+  let h = dir;
+  for (const part of path.split('/')) h = await h.getDirectoryHandle(part, opts);
+  return h;
+}
+
 async function readDir(dir) {
   const schemas = {};
   try {
@@ -168,7 +175,7 @@ async function readDir(dir) {
   for (const d of REPO_DIRS) {
     let sub;
     try {
-      sub = await dir.getDirectoryHandle(d);
+      sub = await subDir(dir, d);
     } catch {
       continue;
     }
@@ -213,9 +220,11 @@ export async function saveFile(f) {
   if (ws.dir && (f.source === 'new' || f.source === 'folder' || f.source === 'bundled')) {
     let handle = f.source === 'folder' ? f.handle : null;
     if (!handle) {
-      const [d, name] = f.path.split('/');
+      const cut = f.path.lastIndexOf('/');
+      const d = f.path.slice(0, Math.max(cut, 0));
+      const name = f.path.slice(cut + 1);
       if (!name || !REPO_DIRS.includes(d)) throw new Error(`저장 위치는 ${REPO_DIRS.map((x) => x + '/').join(', ')} 중 하나여야 합니다: ${f.path}`);
-      const sub = await ws.dir.getDirectoryHandle(d, { create: true });
+      const sub = await subDir(ws.dir, d, { create: true });
       let exists = true;
       try {
         await sub.getFileHandle(name);

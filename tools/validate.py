@@ -10,6 +10,7 @@
 
 사용법:
   python tools/validate.py                      # routes/, transfer-points/, templates/, examples/, odd/, fleet/, services/, assignments/ 전체
+                                                # (YAML/ 아래의 같은 이름 폴더도 함께 읽는다)
   python tools/validate.py FILE...              # 지정 파일
   python tools/validate.py --expect-fail DIR    # DIR의 파일이 모두 실패해야 통과
 """
@@ -66,7 +67,7 @@ def load_templates():
 
 def load_routes():
     out = {}
-    for p in sorted((ROOT / "routes").glob("*.y*ml")):
+    for p in service_rules.data_files(ROOT, "routes"):
         doc = yaml.safe_load(p.read_text(encoding="utf-8"))
         if isinstance(doc, dict) and doc.get("kind") == "Route":
             out[doc.get("metadata", {}).get("id")] = doc
@@ -274,7 +275,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "transfer-points", "templates", "examples", "odd", "fleet", "services", "assignments") for f in (ROOT / d).glob("*.y*ml")])
+        [f for d in ("routes", "transfer-points", "templates", "examples", "odd", "fleet", "services", "assignments") for f in service_rules.data_files(ROOT, d)])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)

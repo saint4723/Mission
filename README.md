@@ -15,13 +15,15 @@
 | 서비스 설정 (ServiceConfig) | PBV 노선 서비스(노선·시간표·배차 간격), 호출형 DRT(합승 없는 문 앞 운행), 배송로봇 배송의 운영 조건과 필요한 ODD | 서비스 운영자 | `services/` |
 | 차량 등록 (Fleet), 할당 (Assignment) | 차량·로봇과 운행 가능한 ODD, 기간·요일·시간대별 서비스 배정 | 운영자 | `fleet/`, `assignments/` |
 
+`routes/`, `odd/`, `fleet/`, `services/`, `assignments/`는 서비스 에디터의 저장 폴더인 `YAML/` 아래에 있습니다(예: `YAML/routes/`). 검사 도구는 저장소 최상위의 같은 이름 폴더도 함께 읽습니다.
+
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
 ## 대상 임무 (작성 순서)
 1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
    - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
-   - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `routes/route-demo-01.yaml`
+   - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `YAML/routes/route-demo-01.yaml`
 2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.2.0)
    - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
    - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
