@@ -24,6 +24,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiControllerTest {
     static Path repo;
+    static Path settings;
+    static Path other;
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) throws IOException {
@@ -37,15 +39,20 @@ class ApiControllerTest {
                 for (Path p : s.toList()) Files.copy(p, repo.resolve(d).resolve(p.getFileName()));
             }
         }
+        settings = Files.createTempDirectory("mission-settings");
+        other = Files.createTempDirectory("mission-out");
         r.add("editor.repo", repo::toString);
+        r.add("editor.settings-dir", settings::toString);
         r.add("editor.open-browser", () -> "false");
         r.add("server.port", () -> "0");
     }
 
     @AfterAll
     static void clean() throws IOException {
-        try (Stream<Path> s = Files.walk(repo)) {
-            s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        for (Path d : new Path[] {repo, settings, other}) {
+            try (Stream<Path> s = Files.walk(d)) {
+                s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
         }
     }
 
@@ -87,5 +94,23 @@ class ApiControllerTest {
         var r = send("POST", "/api/generate", "{\"description\":\"\"}");
         assertEquals(400, r.statusCode());
         assertTrue(r.body().contains("서술이 비어"));
+    }
+
+    @Test
+    void switchesSaveFolderAndRemembersIt() throws Exception {
+        var sw = send("POST", "/api/repo", "{\"path\":\"" + other.toString().replace("\\", "\\\\") + "\"}");
+        assertEquals(200, sw.statusCode(), sw.body());
+        assertTrue(sw.body().contains("\"isRepo\":false"), sw.body());
+        var ok = send("PUT", "/api/files", "{\"path\":\"services/out.yaml\",\"text\":\"# 밖\\n\"}");
+        assertEquals(200, ok.statusCode(), ok.body());
+        assertEquals("# 밖\n", Files.readString(other.resolve("services/out.yaml")));
+        var f = send("GET", "/api/files", null);
+        assertTrue(f.body().contains("services/out.yaml") && f.body().contains("templates/"), f.body());
+        assertTrue(send("GET", "/api/schemas", null).body().contains("fleet.schema.json"));
+        assertTrue(Files.readString(settings.resolve("server.properties")).contains("saveDir"));
+        assertEquals(400, send("POST", "/api/repo", "{\"path\":\"" + other.resolve("nope").toString().replace("\\", "\\\\") + "\"}").statusCode());
+        var back = send("POST", "/api/repo", "{\"path\":\"\"}");
+        assertTrue(back.body().contains("\"isRepo\":true"), back.body());
+        assertTrue(!Files.readString(settings.resolve("server.properties")).contains("saveDir"));
     }
 }

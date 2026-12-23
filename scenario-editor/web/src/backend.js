@@ -34,6 +34,14 @@ export const server = {
   async save(path, text) {
     return json(await fetch('api/files', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, text }) }));
   },
+  // 저장 폴더 바꾸기 (빈 값이면 처음 저장소로). 바뀐 capabilities를 돌려준다
+  async switchRepo(path) {
+    return json(await fetch('api/repo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }));
+  },
+  // 서버 컴퓨터에 폴더 선택 창을 띄운다 → { path } 또는 { cancelled: true }
+  async browse() {
+    return json(await fetch('api/repo/browse', { method: 'POST' }));
+  },
   async generate(req) {
     return json(await fetch('api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) }));
   },
