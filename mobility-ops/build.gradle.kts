@@ -48,10 +48,10 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("mission.repo", projectDir.parentFile.absolutePath)
     // -PtestDb=jdbc:postgresql://... 로 이미 있는 DB를 쓸 수 있다 (없으면 내장 PostgreSQL)
-    // -PtestDb의 주소에 {n}이 있으면 0, 1, 2로 바꾼 데이터베이스 셋으로 나누어 함께 돌린다
+    // 이때는 시험마다 새 데이터베이스를 만들므로 셋으로 나누어 함께 돌린다
     findProperty("testDb")?.let {
         systemProperty("test.db", it)
-        if ("{n}" in it.toString()) maxParallelForks = 3
+        maxParallelForks = 3
     }
 }
 

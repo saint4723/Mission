@@ -2,10 +2,12 @@ package io.github.saint4723.mobilityops;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,13 +28,17 @@ abstract class PlatformTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) throws Exception {
-        repo = Files.createTempDirectory("mission-repo");
+        if (repo == null) repo = Files.createTempDirectory("mission-repo"); // 설정이 다른 시험도 한 폴더를 쓴다. 바꾸면 먼저 띄운 플랫폼이 옛 폴더를 본다
         r.add("mobility.repo", repo::toString);
         r.add("mobility.sim.loop", () -> "false");
         String db = System.getProperty("test.db");
         if (db != null) {
             r.add("mobility.db.mode", () -> "external");
-            r.add("spring.datasource.url", () -> db.replace("{n}", String.valueOf(Long.getLong("org.gradle.test.worker", 0L) % 3)));
+            String own = "test_" + UUID.randomUUID().toString().replace("-", "");
+            try (var c = DriverManager.getConnection(db); var s = c.createStatement()) {
+                s.execute("create database " + own);
+            }
+            r.add("spring.datasource.url", () -> db.replaceFirst("(//[^/]+/)[^?]*", "$1" + own));
         } else {
             Path pg = Files.createTempDirectory("mobility-pg").resolve("data");
             r.add("mobility.db.dir", pg::toString);
