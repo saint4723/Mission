@@ -47,11 +47,24 @@ class EmbeddedDatabase {
     static EmbeddedPostgres.Builder builder(Path data) {
         return EmbeddedPostgres.builder()
                 .setDataDirectory(data)
+                .setOverrideWorkingDirectory(programs().toFile())
                 .setCleanDataDirectory(false)
                 .setLocaleConfig("locale", "C") // 한국어 Windows의 기본 로캘(949)은 UTF-8 DB와 맞지 않는다
                 .setLocaleConfig("encoding", "UTF8")
                 .setServerConfig("fsync", "on") // 라이브러리는 시험용이라 끄고 띄운다. 끄면 정전 때 데이터가 깨질 수 있다
                 .setPGStartupWait(Duration.ofSeconds(60)); // 강제로 꺼진 뒤에는 복구하느라 오래 걸릴 수 있다
+    }
+
+    /**
+     * PostgreSQL 실행 파일을 푸는 곳. 보통은 임시 폴더다. Windows에서는 이 경로에 한글이 있으면 데이터베이스를 처음 만들 때
+     * 경로가 UTF-8이 아니라며 실패하므로, 임시 폴더가 한글 이름의 사용자 폴더 안이면 공용 폴더에 푼다. 데이터 폴더의 한글은 괜찮다.
+     */
+    private static Path programs() {
+        Path temp = Path.of(System.getProperty("java.io.tmpdir"), "embedded-pg").toAbsolutePath();
+        String shared = System.getenv("ProgramData");
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
+        if (!windows || shared == null || temp.toString().chars().allMatch(c -> c < 128)) return temp;
+        return Path.of(shared, "mobility-ops", "embedded-pg");
     }
 
     /** 같은 데이터 폴더로 서버를 두 번 띄우지 못하게 한다. 서버가 강제로 꺼져도 운영체제가 잠금을 푼다. */
