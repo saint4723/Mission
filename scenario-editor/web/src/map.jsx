@@ -6,13 +6,15 @@ import 'leaflet/dist/leaflet.css';
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // points: [{ key, loc, label, kind, selected, draggable, title }]
+// focus: { key, loc } key가 바뀌면 그 위치로 다가간다
+// placing: 새 위치를 찍는 중이면 표시 위를 눌러도 지도를 누른 것으로 본다
 // lines: [{ locs, color, dash, weight }]   polygons: [{ locs, color }]
-export function MapView({ frame, fitKey, points = [], lines = [], polygons = [], onMapClick, onPointClick, onPointDrag, onPointContext, hint, height }) {
+export function MapView({ frame, fitKey, points = [], lines = [], polygons = [], focus, placing, onMapClick, onPointClick, onPointDrag, onPointContext, hint, height }) {
   const el = useRef(null);
   const map = useRef(null);
   const layer = useRef(null);
   const cb = useRef({});
-  cb.current = { onMapClick, onPointClick, onPointDrag, onPointContext };
+  cb.current = { placing, onMapClick, onPointClick, onPointDrag, onPointContext };
   const fitted = useRef(null);
 
   useEffect(() => {
@@ -53,7 +55,10 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
       const mk = L.marker(ll(p.loc), { icon, draggable: !!p.draggable, title: p.title || '', keyboard: false, riseOnHover: true }).addTo(g);
       mk.on('click', (e) => {
         L.DomEvent.stopPropagation(e);
-        cb.current.onPointClick && cb.current.onPointClick(p.key);
+        if (cb.current.placing && cb.current.onMapClick) {
+          const at = map.current.mouseEventToLatLng(e.originalEvent);
+          cb.current.onMapClick(at.lat, at.lng);
+        } else cb.current.onPointClick && cb.current.onPointClick(p.key);
       });
       mk.on('dragend', (e) => {
         const { lat, lng } = e.target.getLatLng();
@@ -71,6 +76,10 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
       else map.current.setView(all[0] || frame.toLatLon(0, 0), 15);
     }
   });
+
+  useEffect(() => {
+    if (focus) map.current.setView(frame.latLngOf(focus.loc), 19);
+  }, [focus?.key]);
 
   return (
     <div class="map-wrap" style={height ? { height } : null}>

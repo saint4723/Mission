@@ -4,7 +4,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import localizeKo from 'ajv-i18n/localize/ko/index.js';
 import { buildRegistry, checkFleet, checkService, checkAssignment, checkOdd } from './rules.js';
-import { checkRelayHubs, checkSpec, checkTemplate, dupIds, err } from '../../../tools/editor/src/spec-rules.js';
+import { checkLockers, checkRelayHubs, checkSpec, checkTemplate, dupIds, err } from '../../../tools/editor/src/spec-rules.js';
 
 export const KIND_TO_SCHEMA = {
   MissionTemplate: 'mission-template.schema.json',
@@ -46,7 +46,7 @@ export function createValidator(schemas) {
       case 'RelayHubSet':
         return checkRelayHubs(doc, ctx);
       case 'LockerSet':
-        return dupIds(doc.lockers, 'lockers', '무인보관함 id 중복');
+        return checkLockers(doc);
       case 'Fleet':
         return checkFleet(doc, ctx.registry);
       case 'OddZoneSet':

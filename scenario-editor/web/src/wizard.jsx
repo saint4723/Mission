@@ -98,7 +98,7 @@ export function serviceStatus(f) {
   return { checks, badge, agents };
 }
 
-export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onShowFile }) {
+export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpenRelay, onShowFile }) {
   const f = state.files.find((x) => x.path === path);
   if (!f || !f.doc || f.doc.kind !== 'ServiceConfig' || !TYPE_INFO[f.doc.serviceType]) {
     return (
@@ -114,10 +114,10 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onSho
   if (assignmentIssues(doc).length) badSteps.add(3);
   const last = info.steps.length - 1;
   const related = relatedPaths(f);
-  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
+  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
 }
 
-function WizardBody({ f, step, setStep, onClose, onOpenRoute, onShowFile, info, badSteps, last, related }) {
+function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onShowFile, info, badSteps, last, related }) {
   const doc = f.doc;
   const draw = useDraw(doc);
   return (
@@ -144,7 +144,7 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onShowFile, info, 
           <h2 class="step-title">
             {step + 1}. {info.steps[step]}
           </h2>
-          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onShowFile={onShowFile} draw={draw} />
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} draw={draw} />
           <div class="wiz-foot">
             <button disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
@@ -201,7 +201,7 @@ function RouteMap({ svc }) {
   );
 }
 
-function StepBody({ f, step, onOpenRoute, onShowFile, draw }) {
+function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const issues = f.issues;
@@ -242,7 +242,7 @@ function StepBody({ f, step, onOpenRoute, onShowFile, draw }) {
         {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
         {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
         {t === 'robot-delivery' && <RobotAreaStep f={f} />}
-        {t === 'relay-delivery' && <RelayAreaStep f={f} />}
+        {t === 'relay-delivery' && <RelayAreaStep f={f} onOpenRelay={onOpenRelay} />}
         <h3 class="sub">서비스 ODD</h3>
         <ServiceOddHint f={f} />
         <OddNeedFields odd={doc.odd} issues={issuesAt(issues, 'odd')} onChange={(v) => up((d) => setOrDelete(d, 'odd', v))} />
@@ -438,7 +438,7 @@ function RobotAreaStep({ f }) {
   );
 }
 
-function RelayAreaStep({ f }) {
+function RelayAreaStep({ f, onOpenRelay }) {
   const doc = f.doc;
   const picked = doc.relayDelivery.relayHubs || [];
   const hubs = [...context().registry.relayHubs.values()];
@@ -459,7 +459,8 @@ function RelayAreaStep({ f }) {
           </PickCard>
         ))}
       </div>
-      {!hubs.length && <p class="warn-box">등록된 중계거점이 없습니다. 중계거점은 이 에디터에서 추가할 수 없어 저장소의 relay-hubs 폴더에 파일로 등록해야 합니다.</p>}
+      {!hubs.length && <p class="warn-box">등록된 중계거점이 없습니다. 먼저 지도에서 추가하세요.</p>}
+      <button onClick={onOpenRelay}>중계거점 추가·고치기</button>
       {issuesAt(f.issues, 'relayDelivery', 'relayHubs').map((i) => (
         <div class="err">{i.msg}</div>
       ))}

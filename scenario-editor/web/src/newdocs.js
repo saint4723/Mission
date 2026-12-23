@@ -91,6 +91,15 @@ export function newOddSet(taken) {
   return { apiVersion: API, kind: 'OddZoneSet', metadata: { id: unique('odd-new', taken), title: '새 ODD 구역 정의' }, zones: [] };
 }
 
+// 스키마가 항목을 하나 이상 요구하므로 첫 항목과 함께 만든다
+export function newRelayHubSet(taken, hub) {
+  return { apiVersion: API, kind: 'RelayHubSet', metadata: { id: unique('relay-hubs', taken), version: '0.1.0', title: '중계거점' }, hubs: [hub] };
+}
+
+export function newLockerSet(taken, locker) {
+  return { apiVersion: API, kind: 'LockerSet', metadata: { id: unique('lockers', taken), version: '0.1.0', title: '무인보관함' }, lockers: [locker] };
+}
+
 export function newAssignment(taken) {
   const t = kstNow();
   const last = new Date(Date.UTC(t.y, Number(t.m), 0)).getUTCDate();

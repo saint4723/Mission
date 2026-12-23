@@ -34,6 +34,9 @@ export function viewOf(doc) {
       return 'assignment';
     case 'OddZoneSet':
       return 'odd';
+    case 'RelayHubSet':
+    case 'LockerSet':
+      return 'relay';
     default:
       return 'raw';
   }
@@ -44,6 +47,7 @@ export const GROUPS = [
   { id: 'service', label: '서비스', hint: 'PBV 노선 서비스, 호출형 DRT, 배송로봇 배송, 연계 배송', match: (d) => d?.kind === 'ServiceConfig' },
   { id: 'pbv', label: '노선·운행 계획', hint: '지도에서 그린 노선과 1회성 PBV 운행 계획', match: (d) => d?.kind === 'Route' || (d?.kind === 'MissionSpec' && d.template?.name === 'pbv-fixed-route') },
   { id: 'odd', label: 'ODD 구역', hint: '구역별 도로 종류, 제한 속도, 시간대, 날씨, 보도 폭·경사', match: (d) => d?.kind === 'OddZoneSet' },
+  { id: 'relay', label: '중계거점·무인보관함', hint: 'PBV와 배송로봇이 화물을 넘기는 곳과 무인보관함', match: (d) => d?.kind === 'RelayHubSet' || d?.kind === 'LockerSet' },
   { id: 'fleet', label: '차량·로봇 등록', hint: '차량과 로봇, 차고지·거점', match: (d) => d?.kind === 'Fleet' },
   { id: 'assignment', label: '할당', hint: '등록한 차량을 서비스에 요일·시간별로 배정', match: (d) => d?.kind === 'Assignment' },
   { id: 'other', label: '기타 (읽기 전용)', hint: '템플릿, 다른 주문', match: () => true },
@@ -73,6 +77,10 @@ export function suggestPath(doc) {
       return `${dataPrefix}assignments/${safe(m.id)}.yaml`;
     case 'OddZoneSet':
       return `${dataPrefix}odd/${safe(m.id)}.yaml`;
+    case 'RelayHubSet':
+      return `relay-hubs/${safe(m.id)}.yaml`;
+    case 'LockerSet':
+      return `lockers/${safe(m.id)}.yaml`;
     case 'MissionSpec':
       return `examples/${safe(doc.template?.name || 'order')}.${safe(m.id)}.yaml`;
     case 'MissionTemplate':

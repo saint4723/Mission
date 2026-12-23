@@ -67,6 +67,11 @@ export function zonesForRoute(route, zones) {
   return match(densify(pts), zones, 'road');
 }
 
+// 한 지점이 드는 구역 가운데 가장 작은 것. 없으면 null
+export function zoneAt(loc, zones, kind) {
+  return match([ll(loc)], zones, kind).best;
+}
+
 // 운행 구역(다각형)이 드는 구역. 꼭짓점과 변을 모두 본다
 export function zonesForArea(area, zones, kind) {
   if (!area || area.length < 3) return null;

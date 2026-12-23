@@ -1,0 +1,12 @@
+# 실패해야 하는 예시: 시작이 끝보다 늦어 한 번도 열리지 않는 근무 시간
+apiVersion: mission.platform/v1alpha1
+kind: RelayHubSet
+metadata: { id: bad-hubs-3, version: "0.1.0", title: 잘못된 중계거점 }
+hubs:
+  - id: HUBZ
+    name: 밤샘 근무를 한 줄로 적은 거점
+    location: { mapId: demo-map, x: 0, y: 0 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [staffManual]
+    staffHours: ["22:00-06:00"]
