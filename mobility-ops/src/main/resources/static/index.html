@@ -56,6 +56,27 @@
           <div class="actions"><button type="submit">요청 넣기</button><button id="random" type="button">무작위 요청</button></div>
         </form>
       </details>
+      <details id="relay" hidden>
+        <summary>연계 배송 요청 넣기</summary>
+        <form id="relayForm" class="request">
+          <label id="relaySvcRow">서비스 <select id="relaySvc"></select></label>
+          <div class="row"><span>픽업지 <span id="relayFromText" class="soft"></span></span><button id="pickRelayFrom" type="button"></button></div>
+          <div class="row"><span>수령지 <span id="relayToText" class="soft"></span></span><button id="pickRelayTo" type="button"></button></div>
+          <label>환적 방식 <select id="relayMethod"></select></label>
+          <div class="pair">
+            <label>무게(kg) <input id="relayWeight" type="number" min="0.1" step="0.1" value="2" required></label>
+            <label>기한(분) <input id="relayDeadline" type="number" min="1" max="1440" value="90" required></label>
+          </div>
+          <div class="pair">
+            <label>크기 <select id="relaySize"></select></label>
+            <label>온도 <select id="relayTemperature"></select></label>
+          </div>
+          <label>수령 인증 <select id="relayHandover"></select></label>
+          <label class="check"><input id="relayNoRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
+          <div id="relayError" class="ALERT" role="alert"></div>
+          <div class="actions"><button type="submit">요청 넣기</button><button id="relayRandom" type="button">무작위 요청</button></div>
+        </form>
+      </details>
       <h2>임무</h2>
       <div id="missions"></div>
     </section>

@@ -16,7 +16,7 @@ import io.github.saint4723.mobilityops.fleet.Agent;
 @Component
 public class SimulatorLink implements VehicleLink {
     static final int DOOR_SEC = 5;
-    /** 화물을 싣거나 수령인이 인증하고 꺼내는 시간 */
+    /** 화물을 싣거나 옮기는 시간, 수령인이 인증하고 꺼내는 시간, 로봇이 PBV에 타거나 내리는 시간 */
     static final int CARGO_SEC = 60;
 
     private static final class Vehicle {
@@ -28,6 +28,7 @@ public class SimulatorLink implements VehicleLink {
         double elapsed; // 지금 단계에서 지난 시간(초)
         boolean held, faulted;
         VehicleState.Outcome outcome;
+        String ridingIn; // 타고 있는 PBV
     }
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
@@ -52,6 +53,7 @@ public class SimulatorLink implements VehicleLink {
                 v.lastOrderId = last.orderId();
                 v.step = last.stepIndex();
                 v.outcome = last.outcome();
+                v.ridingIn = last.ridingIn();
             }
             vehicles.put(a.id(), v);
         }
@@ -107,6 +109,13 @@ public class SimulatorLink implements VehicleLink {
     public void advance(double sec, Instant now, StateListener out) {
         for (Vehicle v : vehicles.values()) {
             run(v, sec, now);
+        }
+        for (Vehicle v : vehicles.values()) {
+            Vehicle carrier = v.ridingIn == null ? null : vehicles.get(v.ridingIn);
+            if (carrier != null) {
+                v.x = carrier.x;
+                v.y = carrier.y;
+            }
             out.onState(state(v, now));
         }
     }
@@ -131,7 +140,10 @@ public class SimulatorLink implements VehicleLink {
                 case MOVE -> move(v, s, left);
                 case DWELL -> stay(v, s.seconds(), left);
                 case OPEN_DOOR, CLOSE_DOOR -> stay(v, DOOR_SEC, left);
-                case LOAD, UNLOAD -> stay(v, CARGO_SEC, left);
+                case LOAD, UNLOAD, DROP -> stay(v, CARGO_SEC, left);
+                case GIVE, RECEIVE, BOARD, ALIGHT -> together(v, s, left);
+                case WAIT_BOARDED -> rider(v) ? 0 : -1;
+                case WAIT_ALIGHTED -> rider(v) ? -1 : 0;
                 case HANDOVER -> handover(v, s, left);
                 case WAIT_UNTIL -> s.until().isAfter(now) ? -1 : 0;
             };
@@ -140,6 +152,21 @@ public class SimulatorLink implements VehicleLink {
             v.step++;
             v.elapsed = 0;
         }
+    }
+
+    /** 두 차량이 함께 하는 단계. 상대가 고장 나거나 멈춰 있으면 나아가지 않는다. */
+    private double together(Vehicle v, Step s, double left) {
+        Vehicle other = vehicles.get(s.with());
+        if (other == null || other.faulted || other.held) return -1;
+        double used = stay(v, CARGO_SEC, left);
+        if (used >= 0 && s.type() == Step.Type.BOARD) v.ridingIn = other.agent.id();
+        if (used >= 0 && s.type() == Step.Type.ALIGHT) v.ridingIn = null;
+        return used;
+    }
+
+    /** 이 차량에 탄 로봇이 있는지 */
+    private boolean rider(Vehicle v) {
+        return vehicles.values().stream().anyMatch(o -> v.agent.id().equals(o.ridingIn));
     }
 
     private double handover(Vehicle v, Step s, double left) {
@@ -151,6 +178,7 @@ public class SimulatorLink implements VehicleLink {
 
     /** 끝냈으면 쓴 시간, 아니면 -1 */
     private double move(Vehicle v, Step s, double left) {
+        v.ridingIn = null; // 임무가 실패한 뒤 거점으로 보내는 로봇은 운영자가 PBV에서 꺼낸 것으로 본다
         double mps = Travel.speedMps(v.agent.maxSpeedKph(), s.maxSpeedKph(), cfg.cruiseFactor());
         double d = Math.hypot(s.x() - v.x, s.y() - v.y);
         double go = Math.min(d, mps * left);
@@ -175,6 +203,6 @@ public class SimulatorLink implements VehicleLink {
     private static VehicleState state(Vehicle v, Instant now) {
         VehicleState.Mode m = v.faulted ? VehicleState.Mode.FAULT : v.held ? VehicleState.Mode.HELD
                 : v.order == null ? VehicleState.Mode.IDLE : v.speedKph > 0 ? VehicleState.Mode.MOVING : VehicleState.Mode.AT_STOP;
-        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, v.outcome, now);
+        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, v.outcome, now, v.ridingIn);
     }
 }

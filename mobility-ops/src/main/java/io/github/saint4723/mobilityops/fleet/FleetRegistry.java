@@ -92,7 +92,7 @@ public class FleetRegistry implements VehicleLink.StateListener {
             caps.addAll(o.requires);
             if (o.minPassengerCapacity != null) seats = seats == null ? o.minPassengerCapacity : Integer.valueOf(Math.max(seats, o.minPassengerCapacity));
         }
-        Parcel parcel = m.delivery == null ? null : new Parcel(t.maxWeightKg, t.parcelSize, m.delivery.temperature);
+        Parcel parcel = m.delivery == null || t.maxWeightKg == null && t.parcelSize == null ? null : new Parcel(t.maxWeightKg, t.parcelSize, m.delivery.temperature);
         return new Need(caps, t.zone, battery, seats, m.serviceOdd, parcel);
     }
 

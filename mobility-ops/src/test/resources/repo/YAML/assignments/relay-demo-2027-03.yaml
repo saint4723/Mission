@@ -1,0 +1,11 @@
+# 할당 예시: 2027년 3월 연계 배송. PBV와 배송로봇을 한 항목에 함께 배정한다
+apiVersion: mission.platform/v1alpha1
+kind: Assignment
+metadata:
+  id: relay-demo-2027-03
+  title: 2027년 3월 연계 배송 할당
+validFrom: "2027-03-01"
+validTo: "2027-03-31"
+entries:
+  - service: { kind: relayDelivery, ref: relay-sejong-demo }
+    agents: [PBV-11, PBV-12, DR-11, DR-12, DR-13, DR-14]

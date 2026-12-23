@@ -1,0 +1,11 @@
+# 승객용 PBV(PBV-01)는 화물도 로봇도 실을 수 없어 연계 배송에 배정할 수 없음
+apiVersion: mission.platform/v1alpha1
+kind: Assignment
+metadata:
+  id: bad-relay-assignment
+  title: 잘못된 연계 배정
+validFrom: "2027-04-01"
+validTo: "2027-04-30"
+entries:
+  - service: { kind: relayDelivery, ref: relay-sejong-demo }
+    agents: [PBV-01]

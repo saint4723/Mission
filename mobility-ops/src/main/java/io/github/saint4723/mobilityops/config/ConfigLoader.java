@@ -31,7 +31,7 @@ public class ConfigLoader {
     /** snapshot은 오류가 있으면 null */
     public record Result(ConfigSnapshot snapshot, List<String> errors) {}
 
-    private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery");
+    private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery", "relayDelivery", "relay-delivery");
     private static final Map<String, String> DEFAULT_TEMPLATE = Map.of("pbv-route", "pbv-fixed-route", "drt", "drt-trip", "robot-delivery", "robot-parcel-delivery");
 
     private final Path root;
@@ -72,12 +72,19 @@ public class ConfigLoader {
             var fleets = docs("fleet", "Fleet", "id");
             var services = docs("services", "ServiceConfig", "id");
             var assignments = docs("assignments", "Assignment", "id");
+            var hubSets = docs("relay-hubs", "RelayHubSet", "id");
+            var lockerSets = docs("lockers", "LockerSet", "id");
             var templates = docs("templates", "MissionTemplate", "name");
             if (!errors.isEmpty()) return new Result(null, errors);
 
             Map<String, Map<String, Object>> zones = new LinkedHashMap<>();
             Map<String, Map<String, Object>> sites = new LinkedHashMap<>();
             Map<String, Agent> agents = new LinkedHashMap<>();
+            Map<String, Map<String, Object>> hubs = new LinkedHashMap<>();
+            Map<String, Map<String, Object>> lockers = new LinkedHashMap<>();
+            hubSets.values().forEach(d -> Docs.maps(d, "hubs").forEach(h -> put(hubs, Docs.str(h, "id"), h, "중계거점")));
+            lockerSets.values().forEach(d -> Docs.maps(d, "lockers").forEach(l -> put(lockers, Docs.str(l, "id"), l, "무인보관함")));
+            hubs.forEach((id, h) -> ConfigSnapshot.strings(h.get("lockers")).stream().filter(l -> !lockers.containsKey(l)).forEach(l -> errors.add("중계거점 " + id + ": 없는 무인보관함 '" + l + "'")));
             odd.values().forEach(d -> Docs.maps(d, "zones").forEach(z -> put(zones, Docs.str(z, "id"), z, "ODD 구역")));
             fleets.values().forEach(d -> Docs.maps(d, "sites").forEach(s -> put(sites, Docs.str(s, "id"), s, "거점")));
             fleets.values().forEach(d -> Docs.maps(d, "agents").forEach(a -> agent(a, sites, agents)));
@@ -86,11 +93,14 @@ public class ConfigLoader {
             agents.values().forEach(a -> {
                 if (a.odd() != null) a.odd().zones().forEach(z -> zone(zones, z, "차량 " + a.id()));
             });
-            services.forEach((id, s) -> service(id, s, routes, zones, sites, templates));
+            services.forEach((id, s) -> {
+                if ("relay-delivery".equals(s.get("serviceType"))) relayService(id, s, zones, hubs, templates);
+                else service(id, s, routes, zones, sites, templates);
+            });
             assignments.forEach((id, a) -> assignment(id, a, services, agents));
             services.forEach((id, s) -> notice(id, s, assignments));
             if (!errors.isEmpty()) return new Result(null, errors);
-            return new Result(new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, notices), List.of());
+            return new Result(new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, notices), List.of());
         }
 
         Map<String, Map<String, Object>> docs(String folder, String kind, String idKey) {
@@ -158,9 +168,7 @@ public class ConfigLoader {
         void service(String id, Map<String, Object> s, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
                      Map<String, Map<String, Object>> sites, Map<String, Map<String, Object>> templates) {
             String where = "서비스 " + id;
-            for (Map<String, Object> h : Docs.maps(s, "hours")) {
-                if (ConfigSnapshot.minutes(h.get("from")) >= ConfigSnapshot.minutes(h.get("to"))) errors.add(where + ": 운영 시작이 끝보다 늦거나 같음");
-            }
+            hours(s, where);
             ConfigSnapshot.strings(Docs.get(s, "odd", "zones")).forEach(z -> zone(zones, z, where));
             String tplName = templateOf(s);
             Map<String, Object> tpl = templates.get(tplName);
@@ -189,6 +197,24 @@ public class ConfigLoader {
             if (depot != null && !sites.containsKey(depot)) errors.add(where + ": 없는 차고지 '" + depot + "'");
         }
 
+        void relayService(String id, Map<String, Object> s, Map<String, Map<String, Object>> zones, Map<String, Map<String, Object>> hubs, Map<String, Map<String, Object>> templates) {
+            String where = "서비스 " + id;
+            hours(s, where);
+            ConfigSnapshot.strings(Docs.get(s, "odd", "zones")).forEach(z -> zone(zones, z, where));
+            ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "relayHubs")).stream().filter(h -> !hubs.containsKey(h)).forEach(h -> errors.add(where + ": 없는 중계거점 '" + h + "'"));
+            for (String m : ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "transferMethods"))) {
+                List<Map<String, Object>> found = templates.values().stream().filter(t -> m.equals(Docs.str(t, "metadata", "transferMethod"))).toList();
+                if (found.isEmpty()) errors.add(where + ": 환적 방식 " + m + "의 템플릿이 없음");
+                else TemplateExpander.unsupported(found.getFirst()).forEach(u -> errors.add("템플릿 " + Docs.str(found.getFirst(), "metadata", "name") + ": " + u));
+            }
+        }
+
+        void hours(Map<String, Object> s, String where) {
+            for (Map<String, Object> h : Docs.maps(s, "hours")) {
+                if (ConfigSnapshot.minutes(h.get("from")) >= ConfigSnapshot.minutes(h.get("to"))) errors.add(where + ": 운영 시작이 끝보다 늦거나 같음");
+            }
+        }
+
         void assignment(String id, Map<String, Object> a, Map<String, Map<String, Object>> services, Map<String, Agent> agents) {
             for (Map<String, Object> e : Docs.maps(a, "entries")) {
                 String ref = Docs.str(e, "service", "ref");
@@ -201,9 +227,17 @@ public class ConfigLoader {
                 for (String aid : ConfigSnapshot.strings(e.get("agents"))) {
                     Agent v = agents.get(aid);
                     if (v == null) errors.add(where + ": 등록되지 않은 차량 '" + aid + "'");
-                    else OddMatch.gaps(v, ConfigSnapshot.odd(Docs.map(svc, "odd"))).forEach(g -> errors.add(where + ": " + aid + " ODD 불일치: " + g));
+                    else OddMatch.gaps(v, needed(svc, v)).forEach(g -> errors.add(where + ": " + aid + " ODD 불일치: " + g));
                 }
             }
+        }
+
+        /** 차량이 갖춰야 할 ODD. 연계 배송은 도로와 보도를 나눠 맡으므로 서비스 구역 가운데 다닐 수 있는 곳만 따진다 */
+        Agent.Odd needed(Map<String, Object> svc, Agent v) {
+            Agent.Odd odd = ConfigSnapshot.odd(Docs.map(svc, "odd"));
+            if (odd == null || v.odd() == null || !"relay-delivery".equals(svc.get("serviceType"))) return odd;
+            List<String> shared = odd.zones().stream().filter(z -> v.odd().zones().contains(z)).toList();
+            return shared.isEmpty() ? odd : new Agent.Odd(shared, odd.timeOfDay(), odd.weather(), odd.maxSpeedKph());
         }
 
         void notice(String id, Map<String, Object> s, Map<String, Map<String, Object>> assignments) {

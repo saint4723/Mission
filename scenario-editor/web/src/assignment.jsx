@@ -1,4 +1,4 @@
-// 할당 (Assignment): 등록한 차량을 PBV 노선 서비스·DRT·배송로봇 서비스에 요일·시간별로 배정한다.
+// 할당 (Assignment): 등록한 차량을 PBV 노선 서비스·DRT·배송로봇·연계 서비스에 요일·시간별로 배정한다.
 // 실시간 배차는 플랫폼이 이 할당 안에서 한다.
 import { useState } from 'preact/hooks';
 import { Field, Text, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
@@ -9,6 +9,7 @@ const KIND_OPTS = [
   ['pbvRoute', 'PBV 노선 서비스'],
   ['drt', '호출형 DRT'],
   ['robotDelivery', '배송로봇 배송'],
+  ['relayDelivery', '연계 배송'],
 ];
 const KIND_LABEL = Object.fromEntries(KIND_OPTS);
 const COLORS = ['#2563eb', '#7c3aed', '#059669', '#d97706', '#db2777', '#0891b2', '#65a30d', '#9333ea'];
@@ -70,8 +71,8 @@ export function AssignmentEditor({ file, onOpenService }) {
         {!agents.length && <p class="err">차량 등록 파일이 없습니다. ‘차량·로봇 등록’에서 먼저 차량을 등록하세요.</p>}
         <div class="entries">
           {entries.map((e, i) => {
-            const [type, caps] = SERVICE_NEEDS[e.service.kind] || ['', []];
-            const fit = agents.filter((a) => a.type === type);
+            const needs = SERVICE_NEEDS[e.service.kind] || {};
+            const fit = agents.filter((a) => a.type in needs);
             const bad = issuesAt(issues, 'entries', i);
             const allDay = !e.from;
             const everyDay = !e.days;
@@ -102,7 +103,7 @@ export function AssignmentEditor({ file, onOpenService }) {
                   </button>
                 </div>
                 <div class="entry-body">
-                  <Field label={`차량 (${type === 'pbv' ? 'PBV' : '배송로봇'}, 필요 능력 ${caps.join(', ')})`} wide>
+                  <Field label={`차량 (${Object.entries(needs).map(([type, caps]) => `${type === 'pbv' ? 'PBV' : '배송로봇'}, 필요 능력 ${caps.join(', ')}`).join(' / ')})`} wide>
                     <Chips value={e.agents} options={fit.map((a) => [a.id, a.id])} onChange={(v) => up((d) => (d.entries[i].agents = v))} />
                   </Field>
                   <Field label="요일">

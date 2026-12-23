@@ -4,8 +4,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,6 +32,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.RelayPlanner;
 
 /**
  * 관제 화면이 부르는 API. 바꾸는 요청은 JSON 본문만 받는다. 그러면 다른 웹사이트가 이 서버에 몰래 요청을 보낼 때
@@ -60,7 +63,10 @@ public class ApiController {
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay) {}
+
+    /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
+    public record RelayView(String method, String methodName, List<String> hubs, List<double[]> line, List<String> agents, String holder, String at, String ridingIn) {}
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
@@ -117,13 +123,23 @@ public class ApiController {
     private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
-                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call));
+                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m));
     }
 
     private DeliveryView view(Mission m, Mission.Delivery d) {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
                 d.deadline, m.state.isFinal() ? null : engine.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
+    }
+
+    private static RelayView relay(Mission m) {
+        if (m.relay == null) return null;
+        List<double[]> line = new ArrayList<>();
+        line.add(latLon(m.delivery.pickupX, m.delivery.pickupY));
+        m.relay.hubs.forEach(h -> line.add(latLon(h.x(), h.y())));
+        line.add(latLon(m.delivery.destX, m.delivery.destY));
+        return new RelayView(m.relay.method, RelayPlanner.METHOD.get(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(), line,
+                m.tasks.stream().filter(t -> t.agentId != null).map(t -> t.agentId).distinct().toList(), m.relay.holder, m.relay.heldAt, m.relay.ridingIn);
     }
 
     private CallView view(Mission m, Mission.Call c) {
@@ -136,7 +152,7 @@ public class ApiController {
     @GetMapping("/map")
     public Map<String, Object> map() {
         ConfigSnapshot c = platform.read(platform::config);
-        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of(), "calls", List.of());
+        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of(), "calls", List.of(), "relays", List.of(), "hubs", List.of());
         List<Object> routes = new ArrayList<>();
         c.routes().forEach((id, r) -> {
             List<double[]> line = new ArrayList<>();
@@ -170,7 +186,19 @@ public class ApiController {
                     "noStop", Docs.maps(b, "noStopZones").stream().map(z -> Map.of("name", z.get("name"), "area", Docs.maps(z, "area").stream().map(ApiController::latLon).toList())).toList(),
                     "maxPartySize", b.getOrDefault("maxPartySize", 99), "advanceBookingMin", b.getOrDefault("advanceBookingMin", 0)));
         });
-        return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries, "calls", calls);
+        List<Object> relays = new ArrayList<>(); // 연계 배송 요청을 받을 서비스
+        Set<String> used = new LinkedHashSet<>();
+        c.services().forEach((id, s) -> {
+            if (!"relay-delivery".equals(s.get("serviceType"))) return;
+            Map<String, Object> b = Docs.map(s, "relayDelivery");
+            used.addAll(ConfigSnapshot.strings(b.get("relayHubs")));
+            relays.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
+                    "methods", ConfigSnapshot.strings(b.get("transferMethods")).stream().map(m -> Map.of("id", m, "name", RelayPlanner.METHOD.get(m))).toList(),
+                    "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods")));
+        });
+        List<Object> hubs = used.stream().map(c.relayHubs()::get).map(h -> (Object) Map.of("name", h.get("name"), "at", latLon(Docs.map(h, "location")),
+                "methods", ConfigSnapshot.strings(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList())).toList();
+        return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries, "calls", calls, "relays", relays, "hubs", hubs);
     }
 
     private static double[] latLon(Map<String, Object> loc) {
@@ -221,6 +249,21 @@ public class ApiController {
     @PostMapping(path = "/deliveries/random", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> deliverRandom(@RequestBody RandomRequest r) {
         return Map.of("missionId", platform.randomOrder(r.serviceId()));
+    }
+
+    /** method: 환적 방식. 비우면 가장 빠른 방식을 플랫폼이 고른다 */
+    public record RelayRequest(String serviceId, LatLon pickup, LatLon destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin,
+                               String method, Boolean noRecipient) {}
+
+    @PostMapping(path = "/relays", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> relay(@RequestBody RelayRequest r) {
+        return Map.of("missionId", platform.relay(new RelayPlanner.Request(r.serviceId(), point(r.pickup()), point(r.destination()), r.weightKg(), r.size(), r.temperature(),
+                r.handoverMethod(), r.deadlineMin(), r.method() == null || r.method().isBlank() ? null : r.method(), Boolean.TRUE.equals(r.noRecipient()))));
+    }
+
+    @PostMapping(path = "/relays/random", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> relayRandom(@RequestBody RandomRequest r) {
+        return Map.of("missionId", platform.randomRelay(r.serviceId()));
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00 */

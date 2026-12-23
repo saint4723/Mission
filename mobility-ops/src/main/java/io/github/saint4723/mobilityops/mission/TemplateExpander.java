@@ -3,6 +3,7 @@ package io.github.saint4723.mobilityops.mission;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,28 +12,35 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.github.saint4723.mission.core.Docs;
+import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.link.Step;
 
 /**
  * 임무 템플릿을 태스크와 단계로 펼친다. replicas는 차량 자리마다 태스크를 복제하고, repeat는 회차를 자리에 순서대로 나눈다.
- * 지금은 PBV 노선, 배송로봇, 호출형 템플릿이 쓰는 액션만 지원한다. sync는 연계 단계에서 더한다.
+ * sameAgentAs가 없는 태스크마다 차량 자리를 따로 두므로 연계 임무에는 차량이 여러 대 들어간다.
  */
 public final class TemplateExpander {
     /** 위치 입력에 이 값을 주면 차량마다 자기 거점으로 간다 */
     public static final String AGENT_HOME = "agent.home";
-    private static final Set<String> ACTIONS = Set.of("navigate", "followRoute", "openDoor", "dwell", "closeDoor", "load", "unload");
+    private static final Set<String> ACTIONS = Set.of("navigate", "followRoute", "openDoor", "dwell", "closeDoor", "load", "unload",
+            "handover", "board", "alight", "waitFor");
     private static final Pattern EXPR = Pattern.compile("^\\$\\{([^}]+)}$");
     private static final Pattern INDEXED = Pattern.compile("^(\\w+)\\[(\\d+)]$");
 
     private final Map<String, Object> template;
     private final Map<String, Object> route;
-    private final Double zoneMaxKph;
+    private final Map<String, Double> zoneKph;
+    private Double zoneMaxKph; // 지금 펼치는 태스크의 구역 제한 속도
     private final Map<String, Object> root = new LinkedHashMap<>();
+    private final Map<Integer, Map<String, Object>> at = new LinkedHashMap<>(); // 차량 자리마다 마지막으로 간 곳
+    private final Set<String> storage = new HashSet<>(); // 보관할 수 있는 거점에서 하는 태스크
+    private Map<String, Object> meetingAt; // 지금 펼치는 태스크가 상대와 만나는 곳
 
-    private TemplateExpander(Map<String, Object> template, Map<String, Object> params, Map<String, Object> route, Double zoneMaxKph) {
+    private TemplateExpander(Map<String, Object> template, Map<String, Object> params, Map<String, Object> route, Double zoneMaxKph, Map<String, Double> zoneKph) {
         this.template = template;
         this.route = route;
         this.zoneMaxKph = zoneMaxKph;
+        this.zoneKph = zoneKph;
         Map<String, Object> inputs = new LinkedHashMap<>();
         Docs.map(template, "inputs").forEach((k, v) -> {
             Object given = params.get(k);
@@ -43,18 +51,18 @@ public final class TemplateExpander {
         });
         root.put("inputs", inputs);
         root.put("route", route);
+        root.put("agent", Map.of("home", AGENT_HOME)); // ${agent.home}: 차량을 정한 뒤에 채운다
     }
 
     /** 아직 실행할 수 없는 부분 */
     public static List<String> unsupported(Map<String, Object> tpl) {
         List<String> out = new ArrayList<>();
         for (Map<String, Object> t : Docs.maps(tpl, "tasks")) {
-            if (t.containsKey("sync")) out.add("태스크 " + t.get("id") + ": sync는 아직 지원하지 않음");
             for (Map<String, Object> a : Docs.maps(t, "actions")) {
                 String name = String.valueOf(a.get("action"));
                 if (!ACTIONS.contains(name)) out.add("태스크 " + t.get("id") + ": 액션 " + name + "은 아직 지원하지 않음");
                 String none = Docs.str(a, "params", "onNoRecipient");
-                if (none != null && !"returnToPickup".equals(none)) out.add("태스크 " + t.get("id") + ": onNoRecipient " + none + "은 아직 지원하지 않음");
+                if (none != null && !none.equals("returnToPickup") && !none.equals("returnToBase")) out.add("태스크 " + t.get("id") + ": onNoRecipient " + none + "은 아직 지원하지 않음");
             }
         }
         return out;
@@ -62,7 +70,12 @@ public final class TemplateExpander {
 
     /** mission에 회차와 태스크, 예외 규칙을 채운다. */
     public static void expand(Mission mission, Map<String, Object> template, Map<String, Object> params, Map<String, Object> route, Double zoneMaxKph) {
-        new TemplateExpander(template, params, route, zoneMaxKph).run(mission);
+        new TemplateExpander(template, params, route, zoneMaxKph, null).run(mission);
+    }
+
+    /** 차량마다 다니는 구역이 다른 임무. 태스크의 구역에 맞는 제한 속도를 쓴다. */
+    public static void expand(Mission mission, Map<String, Object> template, Map<String, Object> params, Map<String, Double> zoneKph) {
+        new TemplateExpander(template, params, null, null, zoneKph).run(mission);
     }
 
     private void run(Mission m) {
@@ -80,7 +93,9 @@ public final class TemplateExpander {
                 m.trips.add(trip);
             }
         }
-        for (int s = 0; s < slots; s++) for (Map<String, Object> t : Docs.maps(template, "tasks")) m.tasks.add(task(m, t, s));
+        List<String> roots = Docs.maps(template, "tasks").stream().filter(t -> Docs.str(t, "assign", "sameAgentAs") == null).map(t -> Docs.str(t, "id")).toList();
+        for (int s = 0; s < slots; s++) for (Map<String, Object> t : Docs.maps(template, "tasks")) m.tasks.add(task(m, t, s, roots));
+        meetWithoutStorage(m);
         Object tol = Docs.get(template, "sla", "onTimeToleranceSec");
         m.toleranceSec = tol instanceof Number n ? n.intValue() : 180;
         Map<String, List<Map<String, Object>>> rules = new LinkedHashMap<>();
@@ -88,12 +103,28 @@ public final class TemplateExpander {
         m.exceptions = rules;
     }
 
-    private Mission.Task task(Mission m, Map<String, Object> t, int slot) {
+    /** 보관할 수 없는 거점에서는 받아 갈 차량이 와 있어야 현장요원에게 넘긴다. */
+    private void meetWithoutStorage(Mission m) {
+        for (Mission.Task load : m.tasks) {
+            if (at.get(load.slot) == null || load.staffHours.isEmpty() || load.steps.stream().noneMatch(s -> s.type() == Step.Type.LOAD) || storage.contains(load.id)) continue;
+            List<Mission.Task> before = load.after.stream().map(m::task).toList();
+            before.stream().filter(d -> d.slot != load.slot && !d.staffHours.isEmpty() && d.steps.stream().anyMatch(s -> s.type() == Step.Type.DROP))
+                    .forEach(d -> before.stream().filter(a -> a.slot == load.slot).forEach(a -> d.after.add(a.id)));
+        }
+    }
+
+    private static int root(Map<String, Object> template, Map<String, Object> t, List<String> roots) {
+        String same = Docs.str(t, "assign", "sameAgentAs");
+        if (same == null) return roots.indexOf(Docs.str(t, "id"));
+        return root(template, Docs.maps(template, "tasks").stream().filter(o -> same.equals(o.get("id"))).findFirst().orElseThrow(), roots);
+    }
+
+    private Mission.Task task(Mission m, Map<String, Object> t, int slot, List<String> roots) {
         Mission.Task out = new Mission.Task();
         out.templateTask = Docs.str(t, "id");
         out.id = out.templateTask + "-" + (slot + 1);
         out.title = Docs.str(t, "title");
-        out.slot = slot;
+        out.slot = slot * roots.size() + root(template, t, roots);
         if (t.get("after") instanceof List<?> l) l.forEach(a -> out.after.add(a + "-" + (slot + 1)));
         String same = Docs.str(t, "assign", "sameAgentAs");
         out.sameAgentAs = same == null ? null : same + "-" + (slot + 1);
@@ -104,8 +135,11 @@ public final class TemplateExpander {
         out.minPassengerCapacity = c.containsKey("minPassengerCapacity") ? intOf(eval(c.get("minPassengerCapacity"))) : null;
         out.maxWeightKg = c.containsKey("maxWeightKg") ? Docs.num(eval(c.get("maxWeightKg"))) : null;
         out.parcelSize = c.containsKey("parcelSize") ? String.valueOf(eval(c.get("parcelSize"))) : null;
+        if (zoneKph != null && out.zone != null) zoneMaxKph = zoneKph.get(out.zone);
+        sync(out, t, slot);
         List<Integer> trips = t.containsKey("repeat") ? m.trips.stream().filter(x -> x.slot == slot).map(x -> x.index).toList() : List.of();
         for (Map<String, Object> a : Docs.maps(t, "actions")) {
+            relay(m, out, a);
             if (trips.isEmpty()) {
                 out.steps.addAll(action(a, null, null));
             } else {
@@ -113,6 +147,33 @@ public final class TemplateExpander {
             }
         }
         return out;
+    }
+
+    private void sync(Mission.Task out, Map<String, Object> t, int slot) {
+        meetingAt = null;
+        if (!t.containsKey("sync")) return;
+        ConfigSnapshot.strings(Docs.get(t, "sync", "with")).forEach(w -> out.syncWith.add(w + "-" + (slot + 1)));
+        Object wait = Docs.get(t, "sync", "waitMin");
+        out.waitMin = wait == null ? null : intOf(eval(wait));
+        meetingAt = Docs.map(asMap(eval(Docs.get(t, "sync", "at"))), "location");
+    }
+
+    /** 액션에서 단계로 남지 않는 것: 떠날 시각을 맞출 상대, 현장요원의 근무 시간, 수령인이 없을 때 갈 곳 */
+    private void relay(Mission m, Mission.Task out, Map<String, Object> a) {
+        Map<String, Object> p = Docs.map(a, "params");
+        switch (String.valueOf(a.get("action"))) {
+            case "navigate" -> {
+                if (p.containsKey("arriveWith")) out.arriveWith = p.get("arriveWith") + "-1";
+                if (eval(p.get("to")) instanceof Map<?, ?>) at.put(out.slot, asMap(eval(p.get("to"))));
+            }
+            case "load", "unload" -> {
+                Map<String, Object> hub = at.getOrDefault(out.slot, Map.of());
+                if ("staff".equals(p.get("confirmBy")) || "staff".equals(p.get("to"))) out.staffHours.addAll(ConfigSnapshot.strings(hub.get("staffHours")));
+                if (Boolean.TRUE.equals(hub.get("storage"))) storage.add(out.id);
+                if ("returnToBase".equals(p.get("onNoRecipient")) && m.delivery != null) m.delivery.returnToBase = true;
+            }
+            default -> {}
+        }
     }
 
     private List<Step> action(Map<String, Object> a, Mission.Trip trip, Map<String, Object> stop) {
@@ -135,7 +196,17 @@ public final class TemplateExpander {
                 yield List.of(Step.act(Step.Type.DWELL, intOf(v), null, no));
             }
             case "load" -> List.of(Step.act(Step.Type.LOAD, null, null, no));
-            case "unload" -> List.of(Step.act(Step.Type.HANDOVER, intOf(eval(Docs.get(a, "params", "waitMin"))) * 60, null, no));
+            case "handover" -> List.of(Step.act("give".equals(Docs.str(a, "params", "role")) ? Step.Type.GIVE : Step.Type.RECEIVE, null, null, no));
+            case "board" -> List.of(Step.act(Step.Type.BOARD, null, null, no));
+            case "alight" -> List.of(Step.act(Step.Type.ALIGHT, null, null, no).at(Docs.num(meetingAt.get("x")), Docs.num(meetingAt.get("y"))));
+            case "waitFor" -> List.of(Step.act(switch (String.valueOf(Docs.str(a, "params", "event"))) {
+                case "robotBoarded" -> Step.Type.WAIT_BOARDED;
+                case "robotAlighted" -> Step.Type.WAIT_ALIGHTED;
+                default -> throw new IllegalArgumentException("지원하지 않는 waitFor: " + Docs.str(a, "params", "event"));
+            }, null, null, no));
+            // 넘길 곳(to)이 있으면 현장요원이나 보관함에, 없으면 수령인에게 건넨다
+            case "unload" -> Docs.get(a, "params", "to") != null ? List.of(Step.act(Step.Type.DROP, null, null, no))
+                    : List.of(Step.act(Step.Type.HANDOVER, intOf(eval(Docs.get(a, "params", "waitMin"))) * 60, null, no));
             case "followRoute" -> trip(a, trip);
             default -> throw new IllegalArgumentException("지원하지 않는 액션: " + a.get("action"));
         };

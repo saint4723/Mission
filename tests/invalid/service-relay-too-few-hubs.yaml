@@ -1,0 +1,21 @@
+# 로봇 탑승은 거점 두 곳이 필요한데 HUB01은 로봇 탑승을 지원하지 않음
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-relay
+  title: 잘못된 연계 배송
+serviceType: relay-delivery
+hours:
+  - { days: [mon], from: "10:00", to: "18:00" }
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+odd:
+  zones: [road-zone, sidewalk-zone]
+relayDelivery:
+  relayHubs: [HUB01, HUB02]
+  transferMethods: [robotBoarding]
+  maxWeightKg: 10
+  sizes: [S]
+  handoverMethods: [pin]

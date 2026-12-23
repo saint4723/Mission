@@ -43,9 +43,10 @@
       "enum": [
         "pbv-route",
         "drt",
-        "robot-delivery"
+        "robot-delivery",
+        "relay-delivery"
       ],
-      "description": "pbv-route=PBV 노선 반복 운행, drt=호출형 승객 운송(합승 없이 요청 지점에서 목적지까지, 한 번에 한 팀), robot-delivery=실외 배송로봇 배송"
+      "description": "pbv-route=PBV 노선 반복 운행, drt=호출형 승객 운송(합승 없이 요청 지점에서 목적지까지, 한 번에 한 팀), robot-delivery=실외 배송로봇 배송, relay-delivery=PBV와 배송로봇이 중계거점에서 화물을 넘기는 연계 배송"
     },
     "hours": {
       "type": "array",
@@ -270,6 +271,82 @@
           "description": "주문마다 임무를 만들 템플릿 (기본 robot-parcel-delivery)"
         }
       }
+    },
+    "relayDelivery": {
+      "type": "object",
+      "required": [
+        "relayHubs",
+        "transferMethods",
+        "maxWeightKg",
+        "sizes",
+        "handoverMethods"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "relayHubs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/registryId"
+          },
+          "description": "쓸 수 있는 중계거점 id (relay-hubs/)"
+        },
+        "transferMethods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/transferMethod"
+          },
+          "description": "허용 환적 방식. 요청이 방식을 정하지 않으면 이 가운데 가장 빨리 전달할 수 있는 것을 플랫폼이 고른다"
+        },
+        "maxWeightKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sizes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        },
+        "temperatures": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ambient",
+              "chilled",
+              "frozen"
+            ]
+          }
+        },
+        "handoverMethods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "pin",
+              "qr"
+            ]
+          },
+          "description": "허용 수령인 인증 방식"
+        },
+        "handoverWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "수령인 대기 시간(분)"
+        }
+      }
     }
   },
   "allOf": [
@@ -295,6 +372,11 @@
             {
               "required": [
                 "robotDelivery"
+              ]
+            },
+            {
+              "required": [
+                "relayDelivery"
               ]
             }
           ]
@@ -325,6 +407,11 @@
               "required": [
                 "robotDelivery"
               ]
+            },
+            {
+              "required": [
+                "relayDelivery"
+              ]
             }
           ]
         }
@@ -353,6 +440,45 @@
             {
               "required": [
                 "drt"
+              ]
+            },
+            {
+              "required": [
+                "relayDelivery"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "serviceType": {
+            "const": "relay-delivery"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "relayDelivery",
+          "area"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "pbvRoute"
+              ]
+            },
+            {
+              "required": [
+                "drt"
+              ]
+            },
+            {
+              "required": [
+                "robotDelivery"
               ]
             }
           ]

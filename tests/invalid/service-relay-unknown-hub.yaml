@@ -1,0 +1,21 @@
+# relay-hubs/에 없는 중계거점
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-relay
+  title: 잘못된 연계 배송
+serviceType: relay-delivery
+hours:
+  - { days: [mon], from: "10:00", to: "18:00" }
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+odd:
+  zones: [road-zone, sidewalk-zone]
+relayDelivery:
+  relayHubs: [HUB99]
+  transferMethods: [direct]
+  maxWeightKg: 10
+  sizes: [S]
+  handoverMethods: [pin]

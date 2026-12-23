@@ -74,6 +74,11 @@ async function drawMap(version, missions) {
     for (const z of s.noStop) L.polygon(z.area, { color: '#b3261e', weight: 1.5, fillOpacity: 0.15, bubblingMouseEvents: true }).bindTooltip(text(`정차 금지: ${z.name}`), { sticky: true }).addTo(base);
     all.push(...s.area);
   }
+  for (const s of d.relays) {
+    L.polygon(s.area, { color: '#7a3fa0', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
+    all.push(...s.area);
+  }
+  for (const h of d.hubs) L.circleMarker(h.at, { radius: 9, color: '#7a3fa0', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`${h.name} (${h.methods.join(', ')})`)).addTo(base);
   for (const s of d.sites) {
     L.circleMarker(s.at, { radius: 5, color: '#1b2330', weight: 2, fillColor: '#ffd666', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
     if (all.length) all.push(s.at);
@@ -90,14 +95,14 @@ function drawRequests(list) {
   const pin = (at, s, go) => L.marker(at, { icon: L.divIcon({ html: el('span', { class: go ? 'pin go' : 'pin', textContent: s }), className: '', iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(parcels);
   for (const m of list) {
     const r = m.delivery || m.call;
-    L.polyline([r.pickup, r.destination], { color: m.call ? '#1f5fbf' : '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
+    L.polyline(m.relay ? m.relay.line : [r.pickup, r.destination], { color: m.call ? '#1f5fbf' : m.relay ? '#7a3fa0' : '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
     if (m.call && !m.call.boardedAt) pin(r.pickup, `${m.title} 탑승`, true);
     pin(r.destination, m.call ? `${m.title} 하차` : m.title);
   }
 }
 
 // ---------- 배송 요청과 호출 ----------
-let services = { deliveries: [], calls: [] };
+let services = { deliveries: [], calls: [], relays: [] };
 
 function options(id, list, label = (x) => x) {
   const before = $(id).value;
@@ -115,6 +120,20 @@ function fillRequests(d) {
   $('callSvcRow').hidden = d.calls.length < 2;
   options('callSvc', d.calls);
   fillCall();
+  $('relay').hidden = !d.relays.length;
+  $('relaySvcRow').hidden = d.relays.length < 2;
+  options('relaySvc', d.relays);
+  fillRelay();
+}
+
+function fillRelay() {
+  const s = services.relays.find((x) => x.id === $('relaySvc').value);
+  if (!s) return;
+  options('relayMethod', [{ id: '', name: '가장 빠른 방식으로' }, ...s.methods]);
+  options('relaySize', s.sizes);
+  options('relayTemperature', s.temperatures, (x) => TEMPERATURE[x]);
+  options('relayHandover', s.handoverMethods, (x) => METHOD[x]);
+  $('relayWeight').max = s.maxWeightKg;
 }
 
 function fillDelivery() {
@@ -164,6 +183,8 @@ function picker(button, text, name) {
 const dest = picker('pickDest', 'destText', '새 수령지');
 const from = picker('pickFrom', 'fromText', '새 탑승지');
 const to = picker('pickTo', 'toText', '새 하차지');
+const relayFrom = picker('pickRelayFrom', 'relayFromText', '새 픽업지');
+const relayTo = picker('pickRelayTo', 'relayToText', '새 수령지');
 map.on('click', (e) => picking?.set(e.latlng));
 
 /** 요청을 보낸다. 거절된 이유는 양식 바로 아래에 보여 준다. */
@@ -184,6 +205,20 @@ $('delivery').onsubmit = async (e) => {
   if (ok) dest.set(null);
 };
 $('random').onclick = () => request('/deliveries/random', { serviceId: $('svc').value }, 'orderError');
+
+$('relaySvc').onchange = fillRelay;
+$('relayForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const ok = await request('/relays', {
+    serviceId: $('relaySvc').value, pickup: relayFrom.point(), destination: relayTo.point(), weightKg: Number($('relayWeight').value), size: $('relaySize').value,
+    temperature: $('relayTemperature').value, handoverMethod: $('relayHandover').value, deadlineMin: Number($('relayDeadline').value), method: $('relayMethod').value,
+    noRecipient: $('relayNoRecipient').checked,
+  }, 'relayError');
+  if (!ok) return;
+  relayFrom.set(null);
+  relayTo.set(null);
+};
+$('relayRandom').onclick = () => request('/relays/random', { serviceId: $('relaySvc').value }, 'relayError');
 
 $('callSvc').onchange = fillCall;
 $('callForm').onsubmit = async (e) => {
@@ -231,7 +266,7 @@ function missionActions(m, what) {
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' },
     m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
-    m.call?.onboard || m.call?.stranded || m.call?.result ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }));
+    m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }));
 }
 
 function deliveryCard(m) {
@@ -247,6 +282,40 @@ function deliveryCard(m) {
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    missionActions(m, '배송'));
+}
+
+/** 화물이 지금 어디 있는지 */
+function parcelWhere(m) {
+  const r = m.relay;
+  if (m.delivery.result) return '';
+  if (r.ridingIn) return `화물: ${r.holder}에 실려 ${r.ridingIn}에 타고 있음`;
+  if (r.holder) return `화물: ${r.holder}에 실려 있음`;
+  return r.at ? `화물: ${r.at}에 있음` : '화물: 아직 픽업지에 있음';
+}
+
+function relayCard(m) {
+  const d = m.delivery;
+  const final = FINAL.includes(m.state);
+  const working = m.relay.agents.map((a) => {
+    const mine = m.tasks.filter((x) => x.agentId === a);
+    const now = mine.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED');
+    const next = mine.find((x) => x.state === 'WAITING');
+    return `${a}: ${now ? now.title : next ? `다음 일 기다림 (${next.title})` : '맡은 일을 마침'}`;
+  });
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && m.relay.agents.length ? `, 도착 예상 ${t(d.eta)}` : '';
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: m.title }),
+      final && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] })
+        : el('span', { class: 'state s-' + m.state, textContent: m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state] })),
+    el('div', { textContent: `${m.relay.methodName}: ${m.relay.hubs.join(', ')}` }),
+    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
+    el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    final ? null : el('div', { textContent: parcelWhere(m) }),
+    ...(final ? [] : working.map((x) => el('div', { class: 'soft', textContent: x }))),
+    m.relay.ridingIn && !final ? el('div', { class: 'soft', textContent: '로봇이 PBV에서 내린 뒤에 취소할 수 있습니다.' }) : null,
     missionActions(m, '배송'));
 }
 
@@ -271,7 +340,7 @@ function callCard(m) {
     missionActions(m, '호출'));
 }
 
-const requestCard = (m) => (m.call ? callCard(m) : deliveryCard(m));
+const requestCard = (m) => (m.call ? callCard(m) : m.relay ? relayCard(m) : deliveryCard(m));
 
 /** 진행 중인 임무를 먼저, 끝난 배송과 호출은 최근 10건만 보여 준다 */
 function missionList(all) {

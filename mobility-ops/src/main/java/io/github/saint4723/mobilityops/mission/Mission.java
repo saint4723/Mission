@@ -75,13 +75,26 @@ public class Mission {
         public boolean loaded; // 화물이 로봇에 실려 있음
         public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
+        public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
     }
+
+    /** 연계 배송에서 화물이 거쳐 가는 길과 지금 있는 곳. delivery와 함께 있다 */
+    public static class Relay {
+        public String method; // 환적 방식 (common.schema.json의 transferMethod)
+        public List<HubStop> hubs = new ArrayList<>(); // 지나는 순서대로
+        public String locker;
+        public String holder; // 화물을 싣고 있는 차량
+        public String heldAt; // 차량에 없을 때 화물이 있는 곳의 이름. 아직 싣지 않았으면 null
+        public String ridingIn; // 화물을 실은 로봇이 타고 있는 PBV
+    }
+
+    public record HubStop(String id, String name, double x, double y) {}
 
     public static class Task {
         public String id;
         public String templateTask;
         public String title;
-        public int slot;
+        public int slot; // 같은 차량이 하는 태스크끼리 같다
         public TaskState state = TaskState.WAITING;
         public List<String> after = new ArrayList<>();
         public String sameAgentAs;
@@ -99,6 +112,11 @@ public class Mission {
         public Instant startedAt;
         public Instant endedAt;
         public boolean waitingReported;
+        public List<String> syncWith = new ArrayList<>(); // 함께 시작해야 하는 다른 차량의 태스크
+        public Integer waitMin; // 상대를 기다리는 최대 시간
+        public String arriveWith; // 이 태스크가 끝날 때에 맞춰 도착하도록 늦춰 떠난다
+        public List<String> staffHours = new ArrayList<>(); // 현장요원이 있어야 하는 태스크의 근무 시간
+        public Instant readySince; // 상대를 기다리기 시작한 때
     }
 
     /** 예외 규칙을 실행하는 중인 기록. 재할당을 기다리는 동안 서버가 꺼져도 이어 갈 수 있게 저장한다. */
@@ -126,6 +144,7 @@ public class Mission {
     public List<String> allowedAgents = new ArrayList<>();
     public Agent.Odd serviceOdd;
     public Delivery delivery; // 배송 임무가 아니면 null
+    public Relay relay; // 연계 배송이 아니면 null
     public Call call; // 호출 임무가 아니면 null
     public List<Trip> trips = new ArrayList<>();
     public List<Task> tasks = new ArrayList<>();

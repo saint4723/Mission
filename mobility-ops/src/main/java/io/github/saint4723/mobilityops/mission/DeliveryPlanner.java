@@ -163,11 +163,11 @@ public class DeliveryPlanner {
         return svc;
     }
 
-    private static <T> T pick(List<T> list) {
+    static <T> T pick(List<T> list) {
         return list.get(ThreadLocalRandom.current().nextInt(list.size()));
     }
 
-    private static String number(double v) {
+    static String number(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
     }
 

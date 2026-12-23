@@ -18,8 +18,7 @@ const schemas = Object.fromEntries(
 const { validate } = createValidator(schemas);
 const good = FOLDERS.flatMap(ls);
 const ctx = buildContext(good.map((p) => ({ doc: load(p).doc })));
-// 템플릿 편집은 tools/editor가 맡으므로 템플릿 의미 검증(선후·sync)은 여기서 보지 않는다
-const bad = ls('tests/invalid').filter((p) => !p.includes('/template-'));
+const bad = ls('tests/invalid');
 
 let fail = 0;
 const results = {};
