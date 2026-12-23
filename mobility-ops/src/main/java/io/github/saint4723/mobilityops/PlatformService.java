@@ -1,0 +1,295 @@
+package io.github.saint4723.mobilityops;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import io.github.saint4723.mobilityops.config.ConfigLoader;
+import io.github.saint4723.mobilityops.config.ConfigSnapshot;
+import io.github.saint4723.mobilityops.engine.MissionEngine;
+import io.github.saint4723.mobilityops.event.EventLog;
+import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.fleet.FleetRegistry;
+import io.github.saint4723.mobilityops.link.SimulatorLink;
+import io.github.saint4723.mobilityops.link.VehicleState;
+import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
+import io.github.saint4723.mobilityops.store.PlatformStore;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+
+/**
+ * 플랫폼 시계를 돌리며 모듈을 차례로 부른다: 시뮬레이터 → 차량 현황 → 임무 생성 → 실행 엔진 → 저장.
+ * 화면 요청도 같은 잠금을 쓰므로 상태가 동시에 바뀌지 않는다.
+ */
+@Service
+public class PlatformService {
+    private static final Logger log = LoggerFactory.getLogger(PlatformService.class);
+    private static final long TICK_MS = 200;
+    public static final double MAX_SPEED = 600;
+
+    private final ConfigLoader loader;
+    private final MissionEngine engine;
+    private final RouteMissionPlanner planner;
+    private final FleetRegistry fleet;
+    private final SimulatorLink sim;
+    private final EventLog events;
+    private final PlatformStore store;
+    private final TransactionTemplate tx;
+    private final PlatformProperties props;
+
+    private ConfigSnapshot config;
+    private List<String> configErrors = List.of();
+    private Instant now;
+    private double speed;
+    private boolean paused;
+    private int run;
+    private LocalDate planned;
+    private long savedAtMs;
+    private double owed; // 아직 시뮬레이션하지 않은 시간(초)
+
+    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, FleetRegistry fleet, SimulatorLink sim,
+                           EventLog events, PlatformStore store, TransactionTemplate tx, PlatformProperties props) {
+        this.loader = loader;
+        this.engine = engine;
+        this.planner = planner;
+        this.fleet = fleet;
+        this.sim = sim;
+        this.events = events;
+        this.store = store;
+        this.tx = tx;
+        this.props = props;
+    }
+
+    @PostConstruct
+    synchronized void open() {
+        var clock = store.clock();
+        run = clock.map(PlatformStore.Clock::run).orElse(1);
+        now = clock.map(PlatformStore.Clock::now).orElseGet(() -> kst(props.sim().start()));
+        speed = clock.map(PlatformStore.Clock::speed).orElse(Math.clamp(props.sim().speed(), 1, MAX_SPEED));
+        paused = clock.map(PlatformStore.Clock::paused).orElse(false);
+        events.open(run);
+        events.clock(now);
+        List<VehicleState> last = store.vehicles();
+        List<Mission> missions = store.missions(run);
+        apply(loader.load(), last);
+        // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
+        engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null)).toList());
+        planDay();
+        save(true);
+        log.info("플랫폼 시계 {} (배속 {}), 설정 폴더 {}", now.atZone(RouteMissionPlanner.KST).toLocalDateTime(), speed, loader.root());
+    }
+
+    @PreDestroy
+    synchronized void close() {
+        save(true);
+    }
+
+    @Scheduled(fixedRate = TICK_MS)
+    void loop() {
+        if (!props.sim().loop()) return;
+        synchronized (this) {
+            if (paused) return;
+            owed += speed * TICK_MS / 1000;
+            int sec = (int) owed;
+            owed -= sec;
+            advance(sec);
+        }
+    }
+
+    /** 시계를 sec초 보낸다. 1초 단위로 차례로 처리한다. */
+    public synchronized void advance(int sec) {
+        for (int i = 0; i < sec; i++) {
+            now = now.plusSeconds(1);
+            events.clock(now);
+            sim.advance(1, now, fleet);
+            if (!today().equals(planned)) planDay();
+            engine.tick(now);
+        }
+        save(false);
+    }
+
+    private void planDay() {
+        if (config == null) return;
+        planned = today();
+        for (Mission m : planner.plan(config, planned, now, run)) {
+            if (engine.has(m.id) || covered(m)) continue;
+            engine.add(m);
+        }
+    }
+
+    /** 같은 서비스의 같은 회차를 이미 맡은 임무가 있으면 새로 만들지 않는다 (설정을 다시 읽었을 때). */
+    private boolean covered(Mission m) {
+        return engine.missions().stream().filter(o -> o.serviceId.equals(m.serviceId))
+                .anyMatch(o -> o.trips.stream().anyMatch(t -> m.trips.stream().anyMatch(n -> n.departure.equals(t.departure))));
+    }
+
+    private LocalDate today() {
+        return now.atZone(RouteMissionPlanner.KST).toLocalDate();
+    }
+
+    static Instant kst(LocalDateTime t) {
+        return t.atZone(RouteMissionPlanner.KST).toInstant();
+    }
+
+    // ---------- 설정 ----------
+
+    private boolean apply(ConfigLoader.Result r, List<VehicleState> last) {
+        configErrors = r.errors();
+        if (r.snapshot() == null) {
+            events.add("configRejected", EventLog.Level.ALERT, null, null, null,
+                    "설정 오류 " + r.errors().size() + "건" + (config == null ? ". 설정 없이 시작함" : ". 이전 설정을 그대로 씀"));
+            return false;
+        }
+        List<Agent> agents = new ArrayList<>(r.snapshot().agents().values());
+        // 운행 중인 차량은 등록에서 빠져도 임무가 끝날 때까지 남긴다
+        fleet.agents().stream().filter(a -> !r.snapshot().agents().containsKey(a.id()) && engine.busy(a.id())).forEach(agents::add);
+        fleet.replaceAll(agents);
+        sim.retain(agents.stream().map(Agent::id).collect(Collectors.toSet()));
+        for (Agent a : agents) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
+        sim.advance(0, now, fleet);
+        config = r.snapshot();
+        engine.configure(config);
+        events.add("configApplied", EventLog.Level.INFO, null, null, null,
+                "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
+        return true;
+    }
+
+    /** 설정을 다시 읽는다. 진행 중인 임무는 시작할 때의 설정 그대로 두고, 아직 시작하지 않은 임무만 새 설정으로 다시 만든다. */
+    public synchronized void reloadConfig() {
+        if (apply(loader.load(), List.of())) {
+            engine.withdrawPlanned();
+            planDay();
+        }
+        save(true);
+    }
+
+    // ---------- 시뮬레이션 조작 ----------
+
+    public synchronized void clock(Double newSpeed, Boolean pause) {
+        if (newSpeed != null) speed = Math.clamp(newSpeed, 1, MAX_SPEED);
+        if (pause != null) paused = pause;
+        save(true);
+    }
+
+    /** 서버를 껐다 켠 것처럼 DB에서 되살린다 (시험용). */
+    synchronized void restartForTest() {
+        sim.clear();
+        fleet.clearStates();
+        open();
+    }
+
+    /** 새 시뮬레이션을 시작한다. 이전 실행의 임무와 이벤트는 DB에 남는다. */
+    public synchronized void reset(LocalDateTime start) {
+        save(true);
+        run++;
+        now = kst(start);
+        owed = 0;
+        engine.clear();
+        sim.clear();
+        fleet.clearStates();
+        events.open(run);
+        events.clock(now);
+        tx.executeWithoutResult(s -> store.clearVehicles());
+        apply(loader.load(), List.of());
+        if (config != null && fleet.states().isEmpty()) { // 새 설정에 오류가 있어 이전 설정으로 다시 놓는다
+            for (Agent a : fleet.agents()) sim.place(a, null);
+            sim.advance(0, now, fleet);
+        }
+        planned = null;
+        planDay();
+        save(true);
+    }
+
+    public synchronized void fault(String agentId, boolean on) {
+        sim.fault(agentId, on);
+        sim.advance(0, now, fleet);
+        events.add(on ? "simFault" : "simRepair", EventLog.Level.INFO, null, null, agentId, agentId + (on ? " 고장 발생 (시뮬레이션)" : " 수리 완료 (시뮬레이션)"));
+        if (!on) engine.repaired(agentId);
+        else engine.tick(now);
+        save(true);
+    }
+
+    // ---------- 운영자 개입 ----------
+
+    public synchronized void hold(String id) {
+        engine.hold(id);
+        save(true);
+    }
+
+    public synchronized void resume(String id) {
+        engine.resume(id);
+        save(true);
+    }
+
+    public synchronized void cancel(String id) {
+        engine.cancel(id);
+        save(true);
+    }
+
+    public synchronized void ack(long seq) {
+        save(true); // 아직 저장하지 않은 경고일 수 있다
+        events.ack(seq);
+    }
+
+    // ---------- 읽기 ----------
+
+    /** 잠근 채로 읽는다. 돌려주는 값은 바뀌지 않는 사본이어야 한다. */
+    public synchronized <T> T read(Supplier<T> f) {
+        return f.get();
+    }
+
+    public Instant now() {
+        return now;
+    }
+
+    public double speed() {
+        return speed;
+    }
+
+    public boolean paused() {
+        return paused;
+    }
+
+    public int run() {
+        return run;
+    }
+
+    public ConfigSnapshot config() {
+        return config;
+    }
+
+    public List<String> configErrors() {
+        return configErrors;
+    }
+
+    public Collection<Mission> missions() {
+        return engine.missions();
+    }
+
+    /** 바뀐 것이 있거나 1초가 지났으면 임무, 이벤트, 차량, 시계를 한 트랜잭션으로 저장한다. */
+    private void save(boolean force) {
+        long ms = System.currentTimeMillis();
+        if (!force && engine.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
+        tx.executeWithoutResult(s -> {
+            engine.dirty().forEach(store::save);
+            events.flush();
+            store.saveVehicles(fleet.states());
+            store.save(new PlatformStore.Clock(run, now, speed, paused));
+        });
+        engine.dirty().clear();
+        events.flushed();
+        savedAtMs = ms;
+    }
+}

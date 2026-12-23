@@ -71,4 +71,7 @@ PR마다 GitHub Actions에서 같은 검증이 돌아갑니다.
 
 자세한 사용법은 [scenario-editor/README.md](scenario-editor/README.md)에 있습니다. ODD 구역(`odd/`), 차량 등록(`fleet/`), 서비스 설정(`services/`), 할당(`assignments/`) 파일 형식도 거기에 정리했습니다.
 
+## 플랫폼 서버
+`mobility-ops/`는 `YAML/`의 설정을 읽어 임무를 만들고 가상 차량으로 운행하는 플랫폼 서버입니다. 실행 방법은 [mobility-ops/README.md](mobility-ops/README.md)에 있습니다.
+
 VS Code에서는 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치하면 `.vscode/settings.json`의 스키마 연결로 자동완성과 오류 표시가 됩니다.
