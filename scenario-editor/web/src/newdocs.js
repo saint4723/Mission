@@ -28,7 +28,7 @@ export function newRoute(taken) {
     apiVersion: API,
     kind: 'Route',
     metadata: { id: unique('route-new', taken), version: '0.1.0', title: '새 노선' },
-    odd: 'road-zone',
+    odd: '', // 정류장을 찍으면 노선 편집 화면이 지나는 ODD 구역을 찾아 넣는다
     shape: 'round-trip',
     defaultDwellSec: 30,
     stops: [],
