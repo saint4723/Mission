@@ -20,10 +20,10 @@ zones:
   - id: brt-zone
     name: BRT 전용 구간
     area:
-      - { mapId: demo-map, x: -100, y: 1700 }
-      - { mapId: demo-map, x: 2600, y: 1700 }
-      - { mapId: demo-map, x: 2600, y: 1900 }
-      - { mapId: demo-map, x: -100, y: 1900 }
+      - { mapId: demo-map, x: 208.6, y: -345.4, lat: 36.4769967, lon: 127.2913314 }
+      - { mapId: demo-map, x: 2594.1, y: 373.7, lat: 36.4834571, lon: 127.3179818 }
+      - { mapId: demo-map, x: 2601.7, y: 538.9, lat: 36.484941, lon: 127.3180676 }
+      - { mapId: demo-map, x: 97.3, y: -107.2, lat: 36.4791372, lon: 127.2900871 }
     roadTypes: [busOnly]
     maxSpeedKph: 60
     timeOfDay: [day]

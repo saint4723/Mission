@@ -22,7 +22,7 @@ zones:
       - { mapId: demo-map, x: 1672.2, y: 1175.9, lat: 36.4906631, lon: 127.307682 }
       - { mapId: demo-map, x: 1295.8, y: 1920.8, lat: 36.4973548, lon: 127.3034773 }
       - { mapId: demo-map, x: 3497.7, y: 2707.2, lat: 36.5044191, lon: 127.3280765 }
-      - { mapId: demo-map, x: 3804.8, y: 2292.6, lat: 36.5006953, lon: 127.3315083 }
+      - { mapId: demo-map, x: 3777.2, y: 2258.8, lat: 36.5003908, lon: 127.3311994 }
     roadTypes: [general, busOnly]
     maxSpeedKph: 30
     timeOfDay: [day]
