@@ -20,3 +20,5 @@ mobility-ops/out/
 mobility-ops/.settings/
 mobility-ops/.classpath
 mobility-ops/.project
+# 저장소 폴더를 Eclipse 작업 공간으로 쓸 때 생기는 폴더
+/.metadata/

@@ -7,6 +7,7 @@
 JDK 25가 있으면 됩니다. PostgreSQL은 앱에 들어 있어 따로 설치하지 않습니다.
 
 - Eclipse: `File > Import > Existing Gradle Project`로 `mobility-ops` 폴더를 열고, Gradle Tasks에서 `application > bootRun`
+  - 코드를 새로 받은 뒤에는 프로젝트를 오른쪽 클릭해 `Gradle > Refresh Gradle Project`를 누릅니다. `Docs cannot be resolved` 같은 오류가 보일 때도 같습니다.
 - 명령줄(Windows): `gradlew.bat bootRun`
 
 http://localhost:8080 을 열면 로그인 화면이 나옵니다. 처음에는 서버를 실행한 창(Eclipse의 Console)에 나온 설치 코드로 관리자 계정을 만듭니다. 서비스 에디터(8765)와 함께 띄울 수 있습니다.

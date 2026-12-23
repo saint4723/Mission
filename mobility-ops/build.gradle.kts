@@ -1,6 +1,7 @@
 // 통합 운영 플랫폼 서버 (JDK 25, Spring Boot)
 plugins {
     java
+    eclipse
     id("org.springframework.boot") version "4.2.1"
 }
 
@@ -12,8 +13,14 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 repositories { mavenCentral() }
 
 // 임무 정의 파일을 읽고 검증하는 mission-core는 서비스 에디터와 같은 소스를 쓴다.
-// 하위 프로젝트로 넣으면 Eclipse에서 scenario-editor의 mission-core와 이름이 부딪치므로 소스 폴더로 연결한다.
-sourceSets.main { java.srcDir("../scenario-editor/mission-core/src/main/java") }
+// 하위 프로젝트로 넣으면 Eclipse에서 scenario-editor의 mission-core와 이름이 부딪치고, 바깥 소스 폴더를 그대로 연결하면
+// 저장소 폴더를 Eclipse 작업 공간으로 쓸 때 연결한 폴더가 비어 보인다. 그래서 빌드할 때마다 build 폴더로 베껴 쓴다.
+val missionCore = tasks.register<Sync>("copyMissionCore") {
+    from("../scenario-editor/mission-core/src/main/java")
+    into(layout.buildDirectory.dir("mission-core"))
+}
+sourceSets.main { java.srcDir(missionCore) }
+eclipse { synchronizationTasks(missionCore) } // Refresh Gradle Project를 누르면 먼저 베낀다
 
 dependencies {
     implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
