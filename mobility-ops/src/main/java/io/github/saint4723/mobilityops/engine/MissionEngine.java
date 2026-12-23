@@ -757,13 +757,14 @@ public class MissionEngine {
         double x, y;
     }
 
-    /** 새 호출 m에 가장 빨리 갈 수 있는 시각. 하던 일을 마치고 가는 차량과, 먼저 들어와 기다리는 호출까지 따진다. 갈 차량이 없으면 null */
+    /** 새 호출 m에 가장 빨리 갈 수 있는 시각. 하던 일을 마치고 가는 차량과, 먼저 들어와 기다리는 호출까지 따진다. 그 차량을 m에 적어 둔다. 갈 차량이 없으면 null */
     public Instant earliestPickup(Mission m) {
         Free f = plan(m, m.allowedAgents);
+        m.call.plannedAgent = f == null ? null : f.agent.id();
         return f == null ? null : arrive(f, m);
     }
 
-    /** m을 맡을 차량과 그 차량이 비는 때. m보다 먼저 들어온 호출부터 차례로 가장 빨리 갈 차량을 정해 본다 */
+    /** m을 맡을 차량과 그 차량이 비는 때. m보다 먼저 들어온 호출부터 차례로 따진다. 탑승 시각을 약속할 때 정한 차량은 갈 수 있는 한 바꾸지 않는다 */
     private Free plan(Mission m, List<String> ids) {
         List<Free> cars = new ArrayList<>();
         for (String id : ids) {
@@ -785,10 +786,16 @@ public class MissionEngine {
             if (o == m) break;
             if (o.call == null || o.state.isFinal() || o.held || o.tasks.getFirst().agentId != null) continue;
             if (o.call.reservedAt != null && o.call.reservedAt.isAfter(now.plus(SOON))) continue;
-            Free f = soonest(cars, o);
+            Free f = promised(cars, o);
             if (f != null) for (Task t : o.tasks) run(f, t.steps);
         }
-        return soonest(cars, m);
+        return promised(cars, m);
+    }
+
+    /** 약속할 때 정한 차량. 고장 등으로 갈 수 없으면 가장 빨리 갈 차량. 매번 새로 고르면 몇 초 차이로 차례가 뒤바뀌어 다른 호출의 약속이 깨진다 */
+    private Free promised(List<Free> cars, Mission m) {
+        Free kept = soonest(cars.stream().filter(f -> f.agent.id().equals(m.call.plannedAgent)).toList(), m);
+        return kept != null ? kept : soonest(cars, m);
     }
 
     private Free soonest(List<Free> cars, Mission m) {

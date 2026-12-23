@@ -312,6 +312,12 @@ class CallTest extends PlatformTest {
         }
         assertTrue(taken > 10, taken + "건");
         until("16:00");
-        assertTrue(engine.missions().stream().filter(m -> m.call != null).allMatch(m -> m.call.result == Result.DELIVERED && !m.call.riskNotified));
+        for (Mission m : engine.missions()) {
+            if (m.call == null) continue;
+            assertEquals(Result.DELIVERED, m.call.result, m.id);
+            assertFalse(m.call.riskNotified, m.id);
+            // 타는 데 걸리는 1분을 빼고 약속보다 2분 넘게 늦지 않는다
+            assertFalse(m.call.boardedAt.isAfter(m.call.deadline.plusSeconds(180)), m.id + " 약속 " + m.call.deadline + " 탑승 " + m.call.boardedAt);
+        }
     }
 }
