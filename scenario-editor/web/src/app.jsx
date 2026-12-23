@@ -16,6 +16,7 @@ import { ServiceWizard, TYPE_INFO } from './wizard.jsx';
 import { ServicesHome, NewServiceDialog } from './home.jsx';
 import { OddEditor } from './odd.jsx';
 import { Select } from './form.jsx';
+import { RelayEditor } from './relay.jsx';
 import { AssignmentEditor } from './assignment.jsx';
 import { IssueList } from './common.jsx';
 import { GenerateDialog } from './generate.jsx';
@@ -25,6 +26,7 @@ const TABS = [
   ['routes', '노선'],
   ['fleet', '차량·로봇'],
   ['odd', 'ODD'],
+  ['relay', '중계거점'],
   ['assign', '배정표'],
   ['files', '파일'],
 ];
@@ -128,15 +130,22 @@ export function App() {
       <div class="body">
         {tab === 'services' &&
           (wiz ? (
-            <ServiceWizard path={wiz.path} step={wiz.step} setStep={(s) => setWiz({ ...wiz, step: s })} onClose={() => setWiz(null)} onOpenRoute={openRoute} onShowFile={showFile} />
+            <ServiceWizard path={wiz.path} step={wiz.step} setStep={(s) => setWiz({ ...wiz, step: s })} onClose={() => setWiz(null)} onOpenRoute={openRoute} onOpenRelay={() => setTab('relay')} onShowFile={showFile} />
           ) : (
             <ServicesHome onOpen={openWizard} onNew={() => setShowNew(true)} onOpenRoute={openRoute} />
           ))}
         {tab === 'routes' && <RoutesScreen routeId={routeId} setRouteId={setRouteId} onOpenService={(p) => openWizard(p, 0)} onNewService={(rid) => newService('pbv-route', rid)} />}
         {tab === 'fleet' && <DocScreen kind="Fleet" label="차량·로봇 등록" make={(taken) => newFleet(taken)} render={(f) => <FleetEditor file={f} key={f.path} />} />}
         {tab === 'odd' && <DocScreen kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
+        {tab === 'relay' && (
+          <div class="screen">
+            <div class="screen-body">
+              <RelayEditor />
+            </div>
+          </div>
+        )}
         {tab === 'assign' && <DocScreen kind="Assignment" label="할당" make={(taken) => newAssignment(taken)} render={(f) => <AssignmentEditor file={f} key={f.path} onOpenService={(p) => openWizard(p, 3)} />} />}
-        {tab === 'files' && <FilesScreen onOpenService={(p) => openWizard(p, 0)} />}
+        {tab === 'files' && <FilesScreen onOpenService={(p) => openWizard(p, 0)} onOpenRelay={() => setTab('relay')} />}
       </div>
       {state.notice && <Notice n={state.notice} />}
       {showGh && <GitHubDialog onClose={() => setShowGh(false)} />}
@@ -200,7 +209,7 @@ function RoutesScreen({ routeId, setRouteId, onOpenService, onNewService }) {
 }
 
 // 파일 화면: 저장소 파일을 직접 보고 고친다 (YAML, 검증 결과, 경로)
-function FilesScreen({ onOpenService }) {
+function FilesScreen({ onOpenService, onOpenRelay }) {
   const [panel, setPanel] = useState('issues'); // issues | yaml | null
   const f = activeFile();
   return (
@@ -250,7 +259,7 @@ function FilesScreen({ onOpenService }) {
                 닫기
               </button>
             </div>
-            <div class="editor-area">{f.doc && !f.errors.length ? <Editor f={f} onOpenService={onOpenService} /> : <div class="pad err">YAML을 읽지 못했습니다. 아래 YAML 탭에서 고치세요.</div>}</div>
+            <div class="editor-area">{f.doc && !f.errors.length ? <Editor f={f} onOpenService={onOpenService} onOpenRelay={onOpenRelay} /> : <div class="pad err">YAML을 읽지 못했습니다. 아래 YAML 탭에서 고치세요.</div>}</div>
             <div class={`panel${panel ? ' open' : ''}`}>
               <div class="panel-tabs">
                 <button class={panel === 'issues' ? 'on' : ''} onClick={() => setPanel(panel === 'issues' ? null : 'issues')}>
@@ -272,7 +281,7 @@ function FilesScreen({ onOpenService }) {
   );
 }
 
-function Editor({ f, onOpenService }) {
+function Editor({ f, onOpenService, onOpenRelay }) {
   switch (viewOf(f.doc)) {
     case 'route':
       return <RouteEditor file={f} key={f.path} />;
@@ -295,6 +304,15 @@ function Editor({ f, onOpenService }) {
       );
     case 'odd':
       return <OddEditor file={f} key={f.path} />;
+    case 'relay':
+      return (
+        <div class="pad">
+          <p>중계거점과 무인보관함은 ‘중계거점’ 화면의 지도에서 함께 고칩니다. 여기서는 아래 YAML 탭으로 직접 고칠 수 있습니다.</p>
+          <button class="accent" onClick={onOpenRelay}>
+            중계거점 화면 열기
+          </button>
+        </div>
+      );
     case 'assignment':
       return <AssignmentEditor file={f} key={f.path} />;
     default:
@@ -380,7 +398,7 @@ function Welcome() {
   return (
     <div class="welcome">
       <h2>파일</h2>
-      <p>저장소 파일을 직접 보고 고치는 화면입니다. 왼쪽 목록에서 파일을 고르면 YAML과 검증 결과를 볼 수 있습니다. 평소 설정은 위의 ‘서비스’, ‘노선’, ‘차량·로봇’, ‘ODD’, ‘배정표’ 메뉴에서 합니다.</p>
+      <p>저장소 파일을 직접 보고 고치는 화면입니다. 왼쪽 목록에서 파일을 고르면 YAML과 검증 결과를 볼 수 있습니다. 평소 설정은 위의 ‘서비스’, ‘노선’, ‘차량·로봇’, ‘ODD’, ‘중계거점’, ‘배정표’ 메뉴에서 합니다.</p>
       <p class="muted">{modeHelp(b)}</p>
       <NewMenu />
     </div>
@@ -409,6 +427,10 @@ function kindTag(doc) {
       return TYPE_INFO[doc.serviceType]?.label || '서비스';
     case 'OddZoneSet':
       return 'ODD';
+    case 'RelayHubSet':
+      return '거점';
+    case 'LockerSet':
+      return '보관함';
     case 'Fleet':
       return '등록';
     case 'Assignment':

@@ -84,6 +84,19 @@ export function checkRoute(doc) {
   return dupIds(doc.stops, 'stops', '정류장 id 중복');
 }
 
+// HH:MM-HH:MM의 시작이 끝보다 늦으면 그 시간대는 한 번도 열리지 않는다
+function checkHours(item, path, field) {
+  return (item[field] || []).flatMap((r, i) => {
+    const [from, to] = r.split('-');
+    return from < to ? [] : [err([...path, field, i], `${item.id}.${field}: 시작이 끝보다 늦거나 같음 '${r}' (자정을 넘기면 두 줄로 나누어 적음)`)];
+  });
+}
+
+export function checkLockers(doc) {
+  const lockers = doc.lockers || [];
+  return [...dupIds(lockers, 'lockers', '무인보관함 id 중복'), ...lockers.flatMap((l, i) => checkHours(l, ['lockers', i], 'operatingHours'))];
+}
+
 export function checkRelayHubs(doc, ctx = {}) {
   const hubs = doc.hubs || [];
   const errs = dupIds(hubs, 'hubs', '중계거점 id 중복');
@@ -94,6 +107,7 @@ export function checkRelayHubs(doc, ctx = {}) {
     (h.lockers || []).forEach((lk, j) => {
       if (!lockers.has(lk)) errs.push(err(['hubs', i, 'lockers', j], `${h.id}.lockers: lockers/에 없는 무인보관함 '${lk}'`));
     });
+    for (const f of ['staffHours', 'operatingHours']) errs.push(...checkHours(h, ['hubs', i], f));
     if (h.stop && !stops.has(h.stop)) errs.push(err(['hubs', i, 'stop'], `${h.id}.stop: routes/에 없는 정류장 '${h.stop}'`));
   });
   return errs;

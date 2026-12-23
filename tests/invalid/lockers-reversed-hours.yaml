@@ -1,0 +1,13 @@
+# 실패해야 하는 예시: 시작과 끝이 같은 사용 시간
+apiVersion: mission.platform/v1alpha1
+kind: LockerSet
+metadata: { id: bad-lockers-2, version: "0.1.0", title: 잘못된 무인보관함 }
+lockers:
+  - id: LKZ
+    name: 열리지 않는 보관함
+    location: { mapId: demo-map, x: 0, y: 0 }
+    stopPoint: { mapId: demo-map, x: 0, y: -4 }
+    handoverModes: [solutionLed]
+    compartments:
+      - { size: S, count: 1 }
+    operatingHours: ["09:00-09:00"]

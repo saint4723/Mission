@@ -13,10 +13,11 @@ export function Field({ label, hint, children, wide, issues }) {
 }
 
 // 입력 중에는 로컬 값으로 두고, 칸을 벗어나거나 Enter를 누르면 반영한다 (한글 조합 중 끊김 방지)
+// onChange가 false를 돌려주면 받지 않은 값이므로 원래 값으로 되돌린다
 export function Text({ value, onChange, placeholder, pattern, mono }) {
   const [v, setV] = useState(value ?? '');
   useEffect(() => setV(value ?? ''), [value]);
-  const commit = () => v !== (value ?? '') && onChange(v);
+  const commit = () => v !== (value ?? '') && onChange(v) === false && setV(value ?? '');
   return (
     <input
       class={mono ? 'mono' : ''}

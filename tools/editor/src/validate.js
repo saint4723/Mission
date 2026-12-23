@@ -4,7 +4,7 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import localizeKo from 'ajv-i18n/localize/ko/index.js';
-import { checkRelayHubs, checkRoute, checkSpec, checkTemplate, dupIds, err, templateKey } from './spec-rules.js';
+import { checkLockers, checkRelayHubs, checkRoute, checkSpec, checkTemplate, dupIds, err, templateKey } from './spec-rules.js';
 
 export * from './spec-rules.js';
 
@@ -51,7 +51,7 @@ export function createValidator(schemas) {
     if (doc.kind === 'MissionTemplate') return checkTemplate(doc);
     if (doc.kind === 'Route') return checkRoute(doc);
     if (doc.kind === 'RelayHubSet') return checkRelayHubs(doc, ctx);
-    if (doc.kind === 'LockerSet') return dupIds(doc.lockers, 'lockers', '무인보관함 id 중복');
+    if (doc.kind === 'LockerSet') return checkLockers(doc);
     return checkSpec(doc, ctx, sub);
   }
   return { validate, ajv, schemas: byName };

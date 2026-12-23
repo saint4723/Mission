@@ -10,7 +10,7 @@
            무인보관함 경유일 때 고른 보관함이 그 중계거점에 연결되어 있는지,
            service로 엔진에 맡긴 주문은 후보 템플릿이 있고 그 가운데 하나 이상이 params로 수행 가능한지
    - 노선: 정류장 id 중복
-   - 중계거점: id 중복, 연결된 무인보관함(lockers/)과 정류장(routes/)이 있는지
+   - 중계거점: id 중복, 연결된 무인보관함(lockers/)과 정류장(routes/)이 있는지, 시간대의 시작이 끝보다 빠른지
    - 무인보관함: id 중복
 
 사용법:
@@ -171,6 +171,21 @@ def _dup(ids, what):
     return [f"{what} id 중복: {dup}"] if dup else []
 
 
+def _check_hours(item, field):
+    """HH:MM-HH:MM의 시작이 끝보다 늦으면 그 시간대는 한 번도 열리지 않는다"""
+    out = []
+    for r in item.get(field) or []:
+        start, end = r.split("-")
+        if start >= end:
+            out.append(f"{item['id']}.{field}: 시작이 끝보다 늦거나 같음 '{r}' (자정을 넘기면 두 줄로 나누어 적음)")
+    return out
+
+
+def check_lockers(doc):
+    lockers = doc["lockers"]
+    return _dup([lk["id"] for lk in lockers], "무인보관함") + [e for lk in lockers for e in _check_hours(lk, "operatingHours")]
+
+
 def check_relay_hubs(doc, routes=None):
     hubs = doc.get("hubs", [])
     errs = _dup([h["id"] for h in hubs], "중계거점")
@@ -179,6 +194,7 @@ def check_relay_hubs(doc, routes=None):
         for lk in h.get("lockers", []):
             if lk not in LOCKERS:
                 errs.append(f"{h['id']}.lockers: lockers/에 없는 무인보관함 '{lk}'")
+        errs += _check_hours(h, "staffHours") + _check_hours(h, "operatingHours")
         if h.get("stop") and h["stop"] not in stops:
             errs.append(f"{h['id']}.stop: routes/에 없는 정류장 '{h['stop']}'")
     return errs
@@ -357,7 +373,7 @@ def validate_file(path, schemas, registry, templates, routes=None):
     if doc["kind"] == "RelayHubSet":
         return check_relay_hubs(doc, routes)
     if doc["kind"] == "LockerSet":
-        return _dup([lk["id"] for lk in doc["lockers"]], "무인보관함")
+        return check_lockers(doc)
     if doc["kind"] == "Fleet":
         return service_rules.check_fleet(doc, SERVICES)
     if doc["kind"] == "ServiceConfig":
