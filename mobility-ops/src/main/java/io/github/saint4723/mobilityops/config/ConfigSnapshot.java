@@ -14,14 +14,18 @@ import java.util.Map;
 import java.util.Set;
 
 import io.github.saint4723.mission.core.Docs;
+import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
+import io.github.saint4723.mobilityops.road.RoadNetwork;
 
-/** 한 번에 읽어 검증을 마친 설정 묶음. 문서는 id로 찾는다. */
+/** 한 번에 읽어 검증을 마친 설정 묶음. 문서는 id로 찾는다. roads는 길망 파일이 없으면 null */
 public record ConfigSnapshot(Path source, Instant loadedAt, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
                              Map<String, Map<String, Object>> sites, Map<String, Agent> agents, Map<String, Map<String, Object>> services,
                              Map<String, Map<String, Object>> assignments, Map<String, Map<String, Object>> templates, Map<String, Map<String, Object>> relayHubs,
-                             Map<String, Map<String, Object>> lockers, List<String> notices) {
+                             Map<String, Map<String, Object>> lockers, RoadNetwork roads, List<String> notices) {
+    /** 지도 좌표의 원점 */
+    public static final GeoFrame FRAME = new GeoFrame("demo-map", 36.4801, 127.289);
 
     /** 이 환적 방식의 연계 배송 템플릿. 없으면 null */
     public Map<String, Object> relayTemplate(String method) {

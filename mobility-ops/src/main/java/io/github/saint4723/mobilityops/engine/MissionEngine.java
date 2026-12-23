@@ -23,7 +23,6 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mission.core.Docs;
-import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.assign.Allocator;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.event.EventLog;
@@ -81,7 +80,7 @@ public class MissionEngine {
     private final VehicleLink link;
     private final EventLog events;
     private final RelayPlanner relays;
-    private final double cruise;
+    private final Travel travel;
 
     private final Map<String, Mission> missions = new LinkedHashMap<>();
     private final Set<Mission> dirty = new LinkedHashSet<>();
@@ -90,13 +89,13 @@ public class MissionEngine {
     private int homeSeq;
     private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
-    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, PlatformProperties props) {
+    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, Travel travel) {
         this.fleet = fleet;
         this.allocator = allocator;
         this.link = link;
         this.events = events;
         this.relays = relays;
-        this.cruise = props.sim().cruiseFactor();
+        this.travel = travel;
     }
 
     // ---------- 바깥에서 부르는 일 ----------
@@ -476,7 +475,7 @@ public class MissionEngine {
             Optional<Agent> pick = choose(m, t, x, y, c);
             if (pick.isPresent()) {
                 VehicleState s = fleet.state(pick.get().id());
-                Instant arrive = Travel.finish(now, s.x(), s.y(), withHome(t.steps, pick.get()), 0, t.steps.size(), pick.get().maxSpeedKph(), cruise);
+                Instant arrive = travel.finish(now, s.x(), s.y(), withHome(t.steps, pick.get()), 0, t.steps.size(), pick.get());
                 if (arrive.plus(MARGIN).isBefore(first.departure)) continue; // 아직 떠날 때가 아니다
                 give(m, t, pick.get());
                 start(m, t);
@@ -532,7 +531,7 @@ public class MissionEngine {
         }
         if (pick.isPresent()) {
             VehicleState v = fleet.state(pick.get().id());
-            Instant arrive = Travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), pick.get().maxSpeedKph(), cruise);
+            Instant arrive = travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), pick.get());
             if (c.reservedAt != null && arrive.plus(MARGIN).isBefore(c.reservedAt)) return; // 아직 떠날 때가 아니다
             m.allowedAgents = new ArrayList<>(ids);
             give(m, t, pick.get());
@@ -563,7 +562,7 @@ public class MissionEngine {
                 if (ends == null) ends = forecast(m);
                 Agent a = fleet.agent(t.agentId);
                 VehicleState v = fleet.state(t.agentId);
-                Instant arrive = Travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), a.maxSpeedKph(), cruise);
+                Instant arrive = travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), a);
                 Instant meet = ends.get(t.arriveWith);
                 if (meet == null || arrive.plus(MEET_MARGIN).isBefore(meet)) continue; // 아직 떠날 때가 아니다
             }
@@ -821,7 +820,7 @@ public class MissionEngine {
     private double distance(Agent a, Task t) {
         VehicleState v = fleet.state(a.id());
         Step to = t.steps.stream().filter(s -> s.type() == Step.Type.MOVE && !s.home()).findFirst().orElseThrow();
-        return Math.hypot(to.x() - v.x(), to.y() - v.y());
+        return travel.metres(a, v.x(), v.y(), to.x(), to.y());
     }
 
     private Map<String, Instant> forecast(Mission m) {
@@ -844,7 +843,7 @@ public class MissionEngine {
             String hub = bay(m, slot);
             if (hub != null) holding.put(slot, hub);
         });
-        return Forecast.of(m, team, at, holding, taken(m), this::capacity, MEET_MARGIN, now, cruise);
+        return Forecast.of(m, team, at, holding, taken(m), this::capacity, MEET_MARGIN, now, travel);
     }
 
     private static Task handover(Mission m) {
@@ -980,11 +979,11 @@ public class MissionEngine {
 
     private Instant arrive(Free f, Mission m) {
         List<Step> s = m.tasks.getFirst().steps;
-        return Travel.finish(f.at, f.x, f.y, s, 0, s.size(), f.agent.maxSpeedKph(), cruise);
+        return travel.finish(f.at, f.x, f.y, s, 0, s.size(), f.agent);
     }
 
     private void run(Free f, List<Step> steps) {
-        f.at = Travel.finish(f.at, f.x, f.y, steps, 0, steps.size(), f.agent.maxSpeedKph(), cruise);
+        f.at = travel.finish(f.at, f.x, f.y, steps, 0, steps.size(), f.agent);
         for (Step s : steps) {
             if (s.type() != Step.Type.MOVE) continue;
             f.x = s.x();
@@ -998,7 +997,7 @@ public class MissionEngine {
         if (t == null || t.agentId == null) return null;
         VehicleState v = fleet.state(t.agentId);
         if (v == null || v.faulted() || t.steps.subList(t.progress, t.steps.size()).stream().noneMatch(s -> s.type() == Step.Type.MOVE)) return null;
-        return Travel.finish(now, v.x(), v.y(), t.steps, t.progress, t.steps.size(), fleet.agent(t.agentId).maxSpeedKph(), cruise);
+        return travel.finish(now, v.x(), v.y(), t.steps, t.progress, t.steps.size(), fleet.agent(t.agentId));
     }
 
     private void callRisk(Mission m) {
@@ -1031,7 +1030,7 @@ public class MissionEngine {
                 if (s.type() == Step.Type.HANDOVER) {
                     VehicleState v = a == null ? null : fleet.state(a.id());
                     if (v == null || v.faulted()) return null;
-                    return Travel.finish(now, v.x(), v.y(), left, 0, left.size(), a.maxSpeedKph(), cruise);
+                    return travel.finish(now, v.x(), v.y(), left, 0, left.size(), a);
                 }
             }
         }
@@ -1120,7 +1119,7 @@ public class MissionEngine {
             if (until < 0) continue;
             Trip trip = m.trip(t.steps.get(until).trip());
             if (trip.riskNotified) continue;
-            Instant eta = Travel.finish(now, s.x(), s.y(), t.steps, t.progress, until, fleet.agent(t.agentId).maxSpeedKph(), cruise);
+            Instant eta = travel.finish(now, s.x(), s.y(), t.steps, t.progress, until, fleet.agent(t.agentId));
             long late = Duration.between(trip.departure, eta).toSeconds();
             if (late <= m.toleranceSec) continue;
             trip.riskNotified = true;

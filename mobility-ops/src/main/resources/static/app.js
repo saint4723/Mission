@@ -95,7 +95,7 @@ function drawRequests(list) {
   const pin = (at, s, go) => L.marker(at, { icon: L.divIcon({ html: el('span', { class: go ? 'pin go' : 'pin', textContent: s }), className: '', iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(parcels);
   for (const m of list) {
     const r = m.delivery || m.call;
-    L.polyline(m.relay ? m.relay.line : [r.pickup, r.destination], { color: m.call ? '#1f5fbf' : m.relay ? '#7a3fa0' : '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
+    L.polyline(m.line, { color: m.call ? '#1f5fbf' : m.relay ? '#7a3fa0' : '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
     if (m.call && !m.call.boardedAt) pin(r.pickup, `${m.title} 탑승`, true);
     pin(r.destination, m.call ? `${m.title} 하차` : m.title);
   }
@@ -436,7 +436,7 @@ async function load() {
     s.config.notices.length ? el('ul', {}, ...s.config.notices.map((x) => el('li', { textContent: x }))) : '',
   ]);
   const going = s.missions.filter((m) => (m.delivery || m.call) && !FINAL.includes(m.state) && !(m.delivery || m.call).result);
-  const drawn = going.map((m) => m.id + (m.call?.boardedAt ? '+' : '')).join();
+  const drawn = going.map((m) => m.id + (m.call?.boardedAt ? '+' : '') + (m.relay?.hubs.join() ?? '')).join();
   if (drawn !== last.parcels) (last.parcels = drawn, drawRequests(going));
   drawCars(s.vehicles);
   await drawMap(s.config.version, s.missions).catch(() => {});

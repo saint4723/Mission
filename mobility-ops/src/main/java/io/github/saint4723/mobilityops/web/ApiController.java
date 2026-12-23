@@ -28,11 +28,13 @@ import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
+import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
+import io.github.saint4723.mobilityops.road.RoadNetwork;
 
 /**
  * 관제 화면이 부르는 API. 바꾸는 요청은 JSON 본문만 받는다. 그러면 다른 웹사이트가 이 서버에 몰래 요청을 보낼 때
@@ -42,14 +44,17 @@ import io.github.saint4723.mobilityops.mission.RelayPlanner;
 @RequestMapping("/api")
 public class ApiController {
     /** 좌표 원점(세종시청). 서비스 에디터의 기본값과 같다 (scenario-editor/web/src/geo.js) */
-    private static final GeoFrame FRAME = new GeoFrame("demo-map", 36.4801, 127.289);
+    private static final GeoFrame FRAME = ConfigSnapshot.FRAME;
+    private static final double CAR_KPH = 50, WALK_KPH = 6; // 지도에 길을 그릴 때만 쓴다
 
     private final PlatformService platform;
     private final MissionEngine engine;
     private final FleetRegistry fleet;
     private final EventLog events;
+    private final Travel travel;
 
-    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events) {
+    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events, Travel travel) {
+        this.travel = travel;
         this.platform = platform;
         this.engine = engine;
         this.fleet = fleet;
@@ -63,10 +68,10 @@ public class ApiController {
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
-    public record RelayView(String method, String methodName, List<String> hubs, List<double[]> line, List<String> agents, String holder, String at, String ridingIn) {}
+    public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn) {}
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
@@ -123,7 +128,7 @@ public class ApiController {
     private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
-                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m));
+                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m));
     }
 
     private DeliveryView view(Mission m, Mission.Delivery d) {
@@ -132,13 +137,35 @@ public class ApiController {
                 d.deadline, m.state.isFinal() ? null : engine.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
     }
 
+    /** 요청의 출발지에서 목적지까지 지나갈 길. 노선 임무이면 null */
+    private List<double[]> line(Mission m) {
+        Mission.Request r = m.request();
+        if (r == null) return null;
+        List<double[]> at = new ArrayList<>();
+        at.add(new double[] {r.pickupX, r.pickupY});
+        if (m.relay != null) m.relay.hubs.forEach(h -> at.add(new double[] {h.x(), h.y()}));
+        at.add(new double[] {r.destX, r.destY});
+        List<double[]> out = new ArrayList<>();
+        for (int i = 1; i < at.size(); i++) {
+            // 연계 배송의 마지막은 로봇이 걷는다. 처음은 직접 환적이면 PBV가, 아니면 로봇이 나른다
+            boolean car = m.relay == null ? m.call != null : i < at.size() - 1 && (i > 1 || "direct".equals(m.relay.method));
+            road(out, car ? RoadNetwork.Mode.CAR : RoadNetwork.Mode.WALK, at.get(i - 1), at.get(i));
+        }
+        return out;
+    }
+
+    private void road(List<double[]> out, RoadNetwork.Mode mode, double[] from, double[] to) {
+        RoadNetwork.Route r = travel.route(mode, mode == RoadNetwork.Mode.CAR ? CAR_KPH : WALK_KPH, from[0], from[1], to[0], to[1]);
+        for (int i = out.isEmpty() ? 0 : 1; i < r.x().length; i++) out.add(latLon(r.x()[i], r.y()[i]));
+    }
+
+    private static double[] xy(Map<String, Object> loc) {
+        return new double[] {Docs.num(loc.get("x")), Docs.num(loc.get("y"))};
+    }
+
     private static RelayView relay(Mission m) {
         if (m.relay == null) return null;
-        List<double[]> line = new ArrayList<>();
-        line.add(latLon(m.delivery.pickupX, m.delivery.pickupY));
-        m.relay.hubs.forEach(h -> line.add(latLon(h.x(), h.y())));
-        line.add(latLon(m.delivery.destX, m.delivery.destY));
-        return new RelayView(m.relay.method, RelayPlanner.METHOD.get(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(), line,
+        return new RelayView(m.relay.method, RelayPlanner.METHOD.get(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(),
                 m.tasks.stream().filter(t -> t.agentId != null).map(t -> t.agentId).distinct().toList(), m.relay.holder, m.relay.heldAt, m.relay.ridingIn);
     }
 
@@ -155,15 +182,24 @@ public class ApiController {
         if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of(), "calls", List.of(), "relays", List.of(), "hubs", List.of());
         List<Object> routes = new ArrayList<>();
         c.routes().forEach((id, r) -> {
-            List<double[]> line = new ArrayList<>();
             List<Object> stops = new ArrayList<>();
+            List<double[]> at = new ArrayList<>();
             for (Map<String, Object> s : Docs.maps(r, "stops")) {
-                double[] at = latLon(Docs.map(s, "location"));
-                line.add(at);
-                Docs.maps(s, "via").forEach(v -> line.add(latLon(v)));
-                stops.add(Map.of("id", s.get("id"), "name", s.get("name"), "at", at));
+                at.add(xy(Docs.map(s, "location")));
+                Docs.maps(s, "via").forEach(v -> at.add(xy(v)));
+                stops.add(Map.of("id", s.get("id"), "name", s.get("name"), "at", latLon(Docs.map(s, "location"))));
             }
-            if ("loop".equals(r.get("shape"))) line.add(line.getFirst());
+            if ("loop".equals(r.get("shape"))) at.add(at.getFirst());
+            if ("round-trip".equals(r.get("shape"))) { // 돌아오는 길은 반대편 차로이거나 다른 정류장이다
+                List<double[]> back = new ArrayList<>();
+                for (Map<String, Object> s : Docs.maps(r, "returnStops")) {
+                    back.add(xy(Docs.map(s, "location")));
+                    Docs.maps(s, "via").forEach(v -> back.add(xy(v)));
+                }
+                at.addAll(back.isEmpty() ? List.copyOf(at).reversed() : back);
+            }
+            List<double[]> line = new ArrayList<>();
+            for (int i = 1; i < at.size(); i++) road(line, RoadNetwork.Mode.CAR, at.get(i - 1), at.get(i));
             routes.add(Map.of("id", id, "title", String.valueOf(Docs.str(r, "metadata", "title")), "line", line, "stops", stops));
         });
         List<Object> zones = new ArrayList<>();

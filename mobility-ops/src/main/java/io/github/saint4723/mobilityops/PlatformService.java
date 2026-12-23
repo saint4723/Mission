@@ -25,6 +25,7 @@ import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
+import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
@@ -51,6 +52,7 @@ public class PlatformService {
     private final DeliveryPlanner deliveries;
     private final CallPlanner calls;
     private final RelayPlanner relays;
+    private final Travel travel;
     private final FleetRegistry fleet;
     private final SimulatorLink sim;
     private final EventLog events;
@@ -69,13 +71,14 @@ public class PlatformService {
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
     public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
-                           EventLog events, PlatformStore store, TransactionTemplate tx, PlatformProperties props) {
+                           EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props) {
         this.loader = loader;
         this.engine = engine;
         this.planner = planner;
         this.deliveries = deliveries;
         this.calls = calls;
         this.relays = relays;
+        this.travel = travel;
         this.fleet = fleet;
         this.sim = sim;
         this.events = events;
@@ -173,6 +176,7 @@ public class PlatformService {
         sim.retain(agents.stream().map(Agent::id).collect(Collectors.toSet()));
         for (Agent a : agents) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
         sim.advance(0, now, fleet);
+        travel.use(r.snapshot().roads());
         config = r.snapshot();
         engine.configure(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
