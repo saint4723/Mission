@@ -58,6 +58,7 @@ public class Mission {
     public static class Call extends Request {
         public int passengers;
         public Instant reservedAt; // 바로 부른 호출이면 null
+        public String plannedAgent; // 탑승 시각을 약속할 때 가기로 정한 차량. 예약이면 null
         public Instant latestPickup; // 이때까지 차량을 정하지 못하면 포기한다
         public int pickupMovedM, dropoffMovedM; // 정차 금지 구역이라 옮긴 거리
         public boolean onboard;
