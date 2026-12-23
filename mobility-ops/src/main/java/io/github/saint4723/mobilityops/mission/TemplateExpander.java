@@ -15,7 +15,7 @@ import io.github.saint4723.mobilityops.link.Step;
 
 /**
  * 임무 템플릿을 태스크와 단계로 펼친다. replicas는 차량 자리마다 태스크를 복제하고, repeat는 회차를 자리에 순서대로 나눈다.
- * 지금은 PBV 노선과 배송로봇 템플릿이 쓰는 액션만 지원한다. sync는 연계 단계에서 더한다.
+ * 지금은 PBV 노선, 배송로봇, 호출형 템플릿이 쓰는 액션만 지원한다. sync는 연계 단계에서 더한다.
  */
 public final class TemplateExpander {
     /** 위치 입력에 이 값을 주면 차량마다 자기 거점으로 간다 */

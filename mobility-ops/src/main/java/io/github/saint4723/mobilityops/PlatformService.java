@@ -1,5 +1,6 @@
 package io.github.saint4723.mobilityops;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
 import io.github.saint4723.mobilityops.link.VehicleState;
+import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -44,6 +46,7 @@ public class PlatformService {
     private final MissionEngine engine;
     private final RouteMissionPlanner planner;
     private final DeliveryPlanner deliveries;
+    private final CallPlanner calls;
     private final FleetRegistry fleet;
     private final SimulatorLink sim;
     private final EventLog events;
@@ -61,12 +64,13 @@ public class PlatformService {
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
-    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, FleetRegistry fleet, SimulatorLink sim,
+    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, FleetRegistry fleet, SimulatorLink sim,
                            EventLog events, PlatformStore store, TransactionTemplate tx, PlatformProperties props) {
         this.loader = loader;
         this.engine = engine;
         this.planner = planner;
         this.deliveries = deliveries;
+        this.calls = calls;
         this.fleet = fleet;
         this.sim = sim;
         this.events = events;
@@ -84,6 +88,7 @@ public class PlatformService {
         paused = clock.map(PlatformStore.Clock::paused).orElse(false);
         events.open(run);
         events.clock(now);
+        engine.clock(now);
         List<VehicleState> last = store.vehicles();
         List<Mission> missions = store.missions(run);
         apply(loader.load(), last);
@@ -206,6 +211,7 @@ public class PlatformService {
         fleet.clearStates();
         events.open(run);
         events.clock(now);
+        engine.clock(now);
         tx.executeWithoutResult(s -> store.clearVehicles());
         apply(loader.load(), List.of());
         if (config != null && fleet.states().isEmpty()) { // 새 설정에 오류가 있어 이전 설정으로 다시 놓는다
@@ -231,7 +237,7 @@ public class PlatformService {
     /** 배송 요청을 받아 임무로 만든다. 받을 수 없으면 이유를 담은 예외를 던진다. */
     public synchronized String order(DeliveryPlanner.Request q) {
         save(true); // 번호를 DB에서 세므로 먼저 저장한다
-        Mission m = deliveries.plan(config, q, now, run, store.deliveries(run) + 1);
+        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
         if (m.delivery.simNoRecipient) sim.noRecipient(m.id);
         engine.add(m);
         save(true);
@@ -240,6 +246,29 @@ public class PlatformService {
 
     public synchronized String randomOrder(String serviceId) {
         return order(deliveries.random(config, serviceId));
+    }
+
+    // ---------- 차량 호출 ----------
+
+    /** 호출을 받아 임무로 만든다. 바로 부른 호출은 최대 대기 안에 갈 수 있는 차량이 있을 때만 받는다. */
+    public synchronized String call(CallPlanner.Request q) {
+        save(true);
+        Mission m = calls.plan(config, q, now, run, store.requests(run, "call") + 1);
+        if (m.call.reservedAt == null) {
+            Instant at = engine.earliestPickup(m);
+            if (at == null || at.isAfter(m.call.latestPickup)) {
+                throw new IllegalArgumentException("지금은 " + Duration.between(now, m.call.latestPickup).toMinutes() + "분 안에 갈 수 있는 차량이 없습니다"
+                        + (at == null ? "" : " (가장 빠른 차량이 약 " + Math.ceilDiv(Duration.between(now, at).toSeconds(), 60) + "분 뒤 도착)"));
+            }
+            m.call.deadline = at;
+        }
+        engine.add(m);
+        save(true);
+        return m.id;
+    }
+
+    public synchronized String randomCall(String serviceId) {
+        return call(calls.random(config, serviceId));
     }
 
     // ---------- 운영자 개입 ----------

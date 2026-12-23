@@ -38,11 +38,8 @@ public class DeliveryPlanner {
         Map<String, Object> svc = service(cfg, q.serviceId());
         Map<String, Object> block = Docs.map(svc, "robotDelivery");
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
-        int minute = local.toLocalTime().toSecondOfDay() / 60;
-        List<Map<String, Object>> today = Docs.maps(svc, "hours").stream().filter(h -> ConfigSnapshot.strings(h.get("days")).contains(ConfigSnapshot.day(local.toLocalDate()))).toList();
-        require(today.stream().anyMatch(h -> minute >= ConfigSnapshot.minutes(h.get("from")) && minute < ConfigSnapshot.minutes(h.get("to"))),
-                today.isEmpty() ? "오늘은 운영하지 않는 요일입니다"
-                        : "지금은 운영 시간이 아닙니다 (오늘 " + String.join(", ", today.stream().map(h -> h.get("from") + "~" + h.get("to")).toList()) + ")");
+        String closed = ConfigSnapshot.closed(svc, local);
+        require(closed == null, closed);
 
         require(q.weightKg() != null && q.weightKg() > 0, "무게를 넣어 주세요");
         double max = Docs.num(block.get("maxWeightKg"));
@@ -131,8 +128,17 @@ public class DeliveryPlanner {
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         Agent.Odd odd = ConfigSnapshot.odd(Docs.map(svc, "odd"));
         var r = ThreadLocalRandom.current();
+        Point to = randomPoint(cfg, area, odd);
+        double max = Math.min(10, Docs.num(block.get("maxWeightKg")));
+        return new Request(serviceId, pick(ConfigSnapshot.strings(block.get("hubs"))), null, to, Math.max(0.1, Math.round(r.nextDouble() * max * 10) / 10.0),
+                pick(ConfigSnapshot.strings(block.get("sizes"))), pick(temperatures(block)), pick(ConfigSnapshot.strings(block.get("handoverMethods"))), 60 + 10 * r.nextInt(7), false);
+    }
+
+    /** 구역 안의 한 점. 되도록 ODD 구역 안에서 고른다 */
+    static Point randomPoint(ConfigSnapshot cfg, List<Map<String, Object>> area, Agent.Odd odd) {
         double x0 = area.stream().mapToDouble(p -> Docs.num(p.get("x"))).min().orElseThrow(), x1 = area.stream().mapToDouble(p -> Docs.num(p.get("x"))).max().orElseThrow();
         double y0 = area.stream().mapToDouble(p -> Docs.num(p.get("y"))).min().orElseThrow(), y1 = area.stream().mapToDouble(p -> Docs.num(p.get("y"))).max().orElseThrow();
+        var r = ThreadLocalRandom.current();
         Point to = null;
         for (int i = 0; i < 1000; i++) {
             Point p = new Point(x0 + r.nextDouble() * (x1 - x0), y0 + r.nextDouble() * (y1 - y0));
@@ -140,9 +146,7 @@ public class DeliveryPlanner {
             to = p;
             if (odd == null || inZones(cfg, odd, p.x(), p.y())) break;
         }
-        double max = Math.min(10, Docs.num(block.get("maxWeightKg")));
-        return new Request(serviceId, pick(ConfigSnapshot.strings(block.get("hubs"))), null, to, Math.max(0.1, Math.round(r.nextDouble() * max * 10) / 10.0),
-                pick(ConfigSnapshot.strings(block.get("sizes"))), pick(temperatures(block)), pick(ConfigSnapshot.strings(block.get("handoverMethods"))), 60 + 10 * r.nextInt(7), false);
+        return to;
     }
 
     public static boolean inZones(ConfigSnapshot cfg, Agent.Odd odd, double x, double y) {
