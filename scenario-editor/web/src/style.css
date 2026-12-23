@@ -281,3 +281,5 @@ label.check { display: flex; align-items: center; gap: 6px; }
 .modal details ol { margin: 6px 0; padding-left: 20px; }
 .ok-text { color: var(--ok); }
 .vertex-tbl input { width: 110px; }
+.savedir { display: flex; align-items: center; gap: 6px; max-width: 340px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.savedir b { overflow: hidden; text-overflow: ellipsis; }

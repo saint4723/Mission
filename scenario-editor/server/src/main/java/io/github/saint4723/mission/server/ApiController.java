@@ -46,7 +46,10 @@ public class ApiController {
         Map<String, Object> c = new LinkedHashMap<>();
         c.put("server", "mission-service-editor");
         c.put("repo", holder.root().toString());
-        c.put("repoName", holder.root().getFileName().toString());
+        c.put("repoName", String.valueOf(holder.root().getFileName()));
+        c.put("defaultRepo", holder.defaultRoot().toString());
+        c.put("isRepo", holder.isRepo());
+        c.put("canBrowse", FolderChooser.available());
         c.put("canSave", true);
         c.put("canGenerate", true);
         c.put("model", ScenarioGenerator.MODEL);
@@ -78,6 +81,23 @@ public class ApiController {
     public Map<String, Object> save(@RequestBody SaveRequest req) throws IOException {
         holder.save(req.path(), req.text());
         return Map.of("saved", req.path());
+    }
+
+    public record RepoRequest(String path) {}
+
+    /** 저장 폴더를 바꾼다 (비우면 처음 저장소로). 고른 폴더는 다음 실행에도 쓴다. */
+    @PostMapping("/repo")
+    public Map<String, Object> switchRepo(@RequestBody RepoRequest req) throws IOException {
+        holder.switchTo(req.path());
+        return capabilities();
+    }
+
+    /** 이 컴퓨터에 폴더 선택 창을 띄운다 (서버가 화면이 있는 컴퓨터에서 돌 때만). 고른 경로만 돌려주고 바꾸지는 않는다. */
+    @PostMapping("/repo/browse")
+    public Map<String, Object> browse() {
+        if (!FolderChooser.available()) throw new IllegalArgumentException("이 서버에서는 폴더 선택 창을 띄울 수 없습니다. 경로를 직접 입력하세요.");
+        String picked = FolderChooser.choose(holder.root());
+        return picked == null ? Map.of("cancelled", true) : Map.of("path", picked);
     }
 
     public record GenerateRequest(String description, String mapId, Double originLat, Double originLon) {}
