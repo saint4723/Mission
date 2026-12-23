@@ -7,8 +7,12 @@ import java.time.Instant;
  *
  * @param orderId   수행 중이거나 마지막으로 끝낸 주문
  * @param stepIndex 다음에 끝낼 단계 번호. 단계 수와 같으면 주문을 마친 것이다
+ * @param outcome   마지막으로 끝낸 단계가 정상 완료이면 null
  */
 public record VehicleState(String agentId, double x, double y, double speedKph, double batteryPct, Mode mode, boolean faulted,
-                           String orderId, int stepIndex, Instant at) {
+                           String orderId, int stepIndex, Outcome outcome, Instant at) {
+    /** 마지막으로 끝낸 단계의 결과 가운데 정상 완료가 아닌 것 */
+    public enum Outcome { NO_RECIPIENT }
+
     public enum Mode { IDLE, MOVING, AT_STOP, HELD, FAULT }
 }

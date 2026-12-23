@@ -42,6 +42,11 @@ public class PlatformStore {
         return db.query("select data from mission where run = ? order by start_at, id", (r, i) -> json.readValue(r.getString(1), Mission.class), run);
     }
 
+    /** 이번 실행에서 받은 배송 요청 수 */
+    public int deliveries(int run) {
+        return db.queryForObject("select count(*) from mission where run = ? and data -> 'delivery' is not null", Integer.class, run);
+    }
+
     public void save(Mission m) {
         db.update("""
                 insert into mission (id, run, service_id, state, start_at, data) values (?, ?, ?, ?, ?, ?::jsonb)

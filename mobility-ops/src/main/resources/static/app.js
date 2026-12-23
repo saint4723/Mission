@@ -4,6 +4,11 @@ const STATE = {
   CREATED: '접수', PLANNED: '계획됨', RUNNING: '실행 중', SUSPENDED: '보류', REPLANNING: '재계획 중', COMPLETED: '완료', FAILED: '실패', CANCELLED: '취소',
 };
 const TRIP = { PLANNED: '예정', RUNNING: '운행 중', COMPLETED: '완료', INTERRUPTED: '중단', CANCELLED: '취소' };
+const RESULT = { DELIVERED: '전달 완료', RETURNED: '반송함', FAILED: '배송 실패' };
+const RESULT_STATE = { DELIVERED: 'COMPLETED', RETURNED: 'HELD', FAILED: 'FAILED' };
+const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉동' };
+const METHOD = { pin: '비밀번호', qr: 'QR코드' };
+const FINAL = ['COMPLETED', 'FAILED', 'CANCELLED'];
 const MODE = { IDLE: '대기', MOVING: '이동 중', AT_STOP: '정차', HELD: '안전 정지', FAULT: '고장' };
 const kst = (opt) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', ...opt });
 const hm = kst({ hour: '2-digit', minute: '2-digit' });
@@ -25,9 +30,10 @@ async function post(path, body = {}) {
     $('net').textContent = '';
   } catch (e) {
     $('net').textContent = e.message;
-    return;
+    return e.message;
   }
   await refresh();
+  return null;
 }
 
 // ---------- 지도 ----------
@@ -37,15 +43,18 @@ const base = L.layerGroup().addTo(map);
 const cars = new Map();
 let mapVersion = null;
 let mapRoutes = '';
+let fitted = false;
+const parcels = L.layerGroup().addTo(map);
 
 async function drawMap(version, missions) {
-  const active = [...new Set(missions.map((m) => m.routeId))].sort();
+  const active = [...new Set(missions.map((m) => m.routeId).filter(Boolean))].sort();
   const key = active.join();
   if (version === mapVersion && key === mapRoutes) return;
-  const fit = version !== mapVersion || !mapRoutes;
+  const fit = version !== mapVersion || !fitted;
   const d = await (await fetch('/api/map')).json();
   mapVersion = version;
   mapRoutes = key;
+  fillOrder(d.deliveries);
   base.clearLayers();
   const all = [];
   const text = (s) => el('span', { textContent: s });
@@ -56,11 +65,92 @@ async function drawMap(version, missions) {
     all.push(...r.line);
     for (const s of r.stops) L.circleMarker(s.at, { radius: 6, color: '#1f5fbf', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
   }
+  for (const s of d.deliveries) {
+    L.polygon(s.area, { color: '#1d6b3a', weight: 1.5, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(base);
+    all.push(...s.area);
+  }
   for (const s of d.sites) {
     L.circleMarker(s.at, { radius: 5, color: '#1b2330', weight: 2, fillColor: '#ffd666', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
     if (all.length) all.push(s.at);
   }
-  if (fit && all.length) map.fitBounds(L.latLngBounds(all).pad(0.1));
+  if (fit && all.length) {
+    map.fitBounds(L.latLngBounds(all).pad(0.1));
+    fitted = true;
+  }
+}
+
+/** 진행 중인 배송의 픽업지와 수령지 */
+function drawParcels(list) {
+  parcels.clearLayers();
+  const pin = (at, s) => L.marker(at, { icon: L.divIcon({ html: el('span', { class: 'pin', textContent: s }), className: '', iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(parcels);
+  for (const m of list) {
+    L.polyline([m.delivery.pickup, m.delivery.destination], { color: '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
+    pin(m.delivery.destination, m.title);
+  }
+}
+
+// ---------- 배송 요청 ----------
+let services = [];
+let dest = null;
+let destPin = null;
+let picking = false;
+
+function options(id, list, label = (x) => x) {
+  const before = $(id).value;
+  $(id).replaceChildren(...list.map((v) => el('option', { value: v.id ?? v, textContent: v.name ?? v.title ?? label(v) })));
+  if ([...$(id).options].some((o) => o.value === before)) $(id).value = before;
+}
+
+function fillOrder(list) {
+  services = list;
+  $('order').hidden = !list.length;
+  $('svcRow').hidden = list.length < 2;
+  options('svc', list);
+  fillService();
+}
+
+function fillService() {
+  const s = services.find((x) => x.id === $('svc').value);
+  if (!s) return;
+  options('hub', s.hubs);
+  options('size', s.sizes);
+  options('temperature', s.temperatures, (x) => TEMPERATURE[x]);
+  options('method', s.handoverMethods, (x) => METHOD[x]);
+  $('weight').max = s.maxWeightKg;
+}
+
+function pick(on) {
+  picking = on;
+  $('map').classList.toggle('picking', on);
+  $('pickDest').textContent = on ? '지도를 누르세요 (취소)' : dest ? '다시 고르기' : '지도에서 고르기';
+}
+
+function setDest(p) {
+  dest = p;
+  destPin?.remove();
+  destPin = p && L.marker(p, { icon: L.divIcon({ html: el('span', { class: 'pin', textContent: '새 수령지' }), className: '', iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(map);
+  $('destText').textContent = p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : '아직 고르지 않음';
+  pick(false);
+}
+
+$('svc').onchange = fillService;
+$('pickDest').onclick = () => pick(!picking);
+map.on('click', (e) => picking && setDest(e.latlng));
+$('delivery').onsubmit = async (e) => {
+  e.preventDefault();
+  const err = await post('/deliveries', {
+    serviceId: $('svc').value, hub: $('hub').value, destination: dest && { lat: dest.lat, lon: dest.lng }, weightKg: Number($('weight').value), size: $('size').value,
+    temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value), noRecipient: $('noRecipient').checked,
+  });
+  showOrderError(err);
+  if (!err) setDest(null);
+};
+$('random').onclick = async () => showOrderError(await post('/deliveries/random', { serviceId: $('svc').value }));
+
+/** 요청이 거절된 이유는 양식 바로 아래에 보여 준다 */
+function showOrderError(err) {
+  $('orderError').textContent = err || '';
+  if (err) $('net').textContent = '';
 }
 
 function drawCars(vehicles) {
@@ -91,9 +181,46 @@ function paint(id, data, build) {
   $(id).replaceChildren(...[build()].flat());
 }
 
+function missionActions(m, what) {
+  if (FINAL.includes(m.state)) return null;
+  const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
+  return el('div', { class: 'actions' },
+    m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
+    el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '배송' ? '요청을' : '임무를'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }));
+}
+
+function deliveryCard(m) {
+  const d = m.delivery;
+  const now = m.tasks.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED') || m.tasks.find((x) => x.state === 'WAITING');
+  const agent = m.tasks[0].agentId;
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && agent ? `, 도착 예상 ${t(d.eta)}` : '';
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: m.title }),
+      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : '로봇 기다림' })),
+    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
+    el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    missionActions(m, '배송'));
+}
+
+/** 진행 중인 임무를 먼저, 끝난 배송은 최근 10건만 보여 준다 */
+function missionList(all) {
+  const routes = all.filter((m) => !m.delivery);
+  const live = all.filter((m) => m.delivery && !FINAL.includes(m.state));
+  const done = all.filter((m) => m.delivery && FINAL.includes(m.state)).reverse();
+  const count = (r) => done.filter((m) => m.delivery.result === r).length;
+  return [
+    ...live.map(deliveryCard),
+    ...routes.map(missionCard),
+    ...(done.length ? [el('h2', { textContent: `끝난 배송 ${done.length}건 (전달 ${count('DELIVERED')}, 반송 ${count('RETURNED')}, 실패·취소 ${count('FAILED')})` })] : []),
+    ...done.slice(0, 10).map(deliveryCard),
+  ];
+}
+
 function missionCard(m) {
   const done = m.trips.filter((x) => x.state === 'COMPLETED').length;
-  const final = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(m.state);
   const rows = m.trips.map((x) => {
     const late = x.actualDeparture ? Math.floor((new Date(x.actualDeparture) - new Date(x.departure)) / 60000) : 0;
     return el('tr', {}, el('td', { textContent: x.no }), el('td', { textContent: t(x.departure) }),
@@ -104,10 +231,7 @@ function missionCard(m) {
     el('div', { class: 'row' }, el('b', { textContent: m.title }), el('span', { class: 'state s-' + m.state, textContent: STATE[m.state] })),
     el('div', { class: 'soft', textContent: `${t(m.startAt)} 첫차, ${m.trips.length}회 중 ${done}회 완료` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
-    final ? null : el('div', { class: 'actions' },
-      m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/resume`) })
-        : el('button', { type: 'button', textContent: '보류', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/hold`) }),
-      el('button', { type: 'button', textContent: '임무 취소', onclick: () => confirm(`'${m.title}' 임무를 취소할까요? 되돌릴 수 없습니다.`) && post(`/missions/${encodeURIComponent(m.id)}/cancel`) })),
+    missionActions(m, '임무'),
     el('table', {}, el('thead', {}, el('tr', {}, ...['회차', '예정', '출발', '차량', '상태'].map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows)));
 }
 
@@ -157,7 +281,7 @@ async function load() {
   paint('alerts', s.alerts, () => s.alerts.map((a) => el('div', { class: 'alert' },
     el('b', { textContent: `${t(a.at)} 확인 필요` }), el('div', { textContent: a.message }),
     el('button', { type: 'button', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) }))));
-  paint('missions', s.missions, () => (s.missions.length ? s.missions.map(missionCard)
+  paint('missions', s.missions, () => (s.missions.length ? missionList(s.missions)
     : el('p', { class: 'soft', textContent: '이 날짜에 운행할 임무가 없습니다. 배정표의 기간과 요일을 확인하세요.' })));
   paint('vehicles', s.vehicles, () => s.vehicles.map(vehicleCard));
   if (s.events.length) {
@@ -169,6 +293,9 @@ async function load() {
     s.config.errors.length ? el('div', { class: 'ALERT' }, '설정 오류가 있어 적용하지 않았습니다.', el('ul', {}, ...s.config.errors.map((x) => el('li', { textContent: x })))) : el('div', { class: 'soft', textContent: '설정 파일에 오류가 없습니다.' }),
     s.config.notices.length ? el('ul', {}, ...s.config.notices.map((x) => el('li', { textContent: x }))) : '',
   ]);
+  const going = s.missions.filter((m) => m.delivery && !FINAL.includes(m.state) && !m.delivery.result);
+  const drawn = going.map((m) => m.id).join();
+  if (drawn !== last.parcels) (last.parcels = drawn, drawParcels(going));
   drawCars(s.vehicles);
   await drawMap(s.config.version, s.missions).catch(() => {});
 }

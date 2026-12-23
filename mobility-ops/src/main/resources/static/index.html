@@ -23,6 +23,26 @@
   <main>
     <section class="side" aria-label="임무">
       <div id="alerts" aria-live="polite"></div>
+      <details id="order" hidden>
+        <summary>배송 요청 넣기</summary>
+        <form id="delivery">
+          <label id="svcRow">서비스 <select id="svc"></select></label>
+          <label>픽업 <select id="hub"></select></label>
+          <div class="row"><span>수령지 <span id="destText" class="soft">아직 고르지 않음</span></span><button id="pickDest" type="button">지도에서 고르기</button></div>
+          <div class="pair">
+            <label>무게(kg) <input id="weight" type="number" min="0.1" step="0.1" value="2" required></label>
+            <label>기한(분) <input id="deadline" type="number" min="1" max="1440" value="60" required></label>
+          </div>
+          <div class="pair">
+            <label>크기 <select id="size"></select></label>
+            <label>온도 <select id="temperature"></select></label>
+          </div>
+          <label>수령 인증 <select id="method"></select></label>
+          <label class="check"><input id="noRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
+          <div id="orderError" class="ALERT" role="alert"></div>
+          <div class="actions"><button type="submit">요청 넣기</button><button id="random" type="button">무작위 요청</button></div>
+        </form>
+      </details>
       <h2>임무</h2>
       <div id="missions"></div>
     </section>

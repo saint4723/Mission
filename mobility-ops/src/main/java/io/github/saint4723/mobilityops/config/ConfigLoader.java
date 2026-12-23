@@ -33,6 +33,7 @@ public class ConfigLoader {
 
     private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery");
     public static final String PBV_TEMPLATE = "pbv-fixed-route";
+    public static final String ROBOT_TEMPLATE = "robot-parcel-delivery";
 
     private final Path root;
 
@@ -145,18 +146,41 @@ public class ConfigLoader {
             double cap = a.get("passengerCapacity") instanceof Number n ? n.doubleValue() : 0;
             Agent v = new Agent(id, Docs.str(a, "type"), Docs.str(a, "name"), new LinkedHashSet<>(ConfigSnapshot.strings(a.get("capabilities"))),
                     (int) cap, Docs.str(a, "home"), Docs.num(Docs.get(home, "location", "x")), Docs.num(Docs.get(home, "location", "y")),
-                    ConfigSnapshot.odd(Docs.map(a, "odd")));
+                    ConfigSnapshot.odd(Docs.map(a, "odd")), cargo(Docs.map(a, "cargo")));
             if (out.putIfAbsent(id, v) != null) errors.add("차량 id 중복: " + id);
         }
 
-        void service(String id, Map<String, Object> s, Map<String, Map<String, Object>> routes, Map<String, ?> zones,
+        Agent.Cargo cargo(Map<String, Object> c) {
+            if (c.isEmpty()) return null;
+            return new Agent.Cargo(Docs.num(c.get("maxWeightKg")), ConfigSnapshot.strings(c.get("sizes")),
+                    c.containsKey("temperatures") ? ConfigSnapshot.strings(c.get("temperatures")) : List.of("ambient"));
+        }
+
+        void service(String id, Map<String, Object> s, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
                      Map<String, Map<String, Object>> sites, Map<String, Map<String, Object>> templates) {
             String where = "서비스 " + id;
             for (Map<String, Object> h : Docs.maps(s, "hours")) {
                 if (ConfigSnapshot.minutes(h.get("from")) >= ConfigSnapshot.minutes(h.get("to"))) errors.add(where + ": 운영 시작이 끝보다 늦거나 같음");
             }
             ConfigSnapshot.strings(Docs.get(s, "odd", "zones")).forEach(z -> zone(zones, z, where));
-            if (!"pbv-route".equals(s.get("serviceType"))) return;
+            if ("drt".equals(s.get("serviceType"))) return;
+            String tplName = templateOf(s);
+            Map<String, Object> tpl = templates.get(tplName);
+            if (tpl == null) errors.add(where + ": 없는 템플릿 '" + tplName + "'");
+            else TemplateExpander.unsupported(tpl).forEach(u -> errors.add("템플릿 " + tplName + ": " + u));
+            if ("robot-delivery".equals(s.get("serviceType"))) {
+                ConfigSnapshot.strings(Docs.get(s, "robotDelivery", "hubs")).stream().filter(h -> !sites.containsKey(h)).forEach(h -> errors.add(where + ": 없는 거점 '" + h + "'"));
+                Agent.Odd odd = ConfigSnapshot.odd(Docs.map(s, "odd"));
+                for (String h : ConfigSnapshot.strings(Docs.get(s, "robotDelivery", "hubs"))) {
+                    Map<String, Object> hub = sites.get(h);
+                    if (hub == null || odd == null) continue;
+                    double x = Docs.num(Docs.get(hub, "location", "x")), y = Docs.num(Docs.get(hub, "location", "y"));
+                    if (odd.zones().stream().map(zones::get).noneMatch(z -> z != null && Area.contains(Docs.maps(z, "area"), x, y))) {
+                        notices.add("'" + Docs.str(s, "metadata", "title") + "'의 거점 '" + Docs.str(hub, "name") + "'이(가) 서비스 ODD 구역 밖에 있습니다");
+                    }
+                }
+                return;
+            }
             Map<String, Object> route = routes.get(Docs.str(s, "pbvRoute", "route"));
             if (route == null) errors.add(where + ": 없는 노선 '" + Docs.str(s, "pbvRoute", "route") + "'");
             else if (s.containsKey("odd") && !ConfigSnapshot.strings(Docs.get(s, "odd", "zones")).contains(Docs.str(route, "odd"))) {
@@ -164,10 +188,6 @@ public class ConfigLoader {
             }
             String depot = Docs.str(s, "pbvRoute", "depot");
             if (depot != null && !sites.containsKey(depot)) errors.add(where + ": 없는 차고지 '" + depot + "'");
-            String tplName = templateOf(s);
-            Map<String, Object> tpl = templates.get(tplName);
-            if (tpl == null) errors.add(where + ": 없는 템플릿 '" + tplName + "'");
-            else TemplateExpander.unsupported(tpl).forEach(u -> errors.add("템플릿 " + tplName + ": " + u));
         }
 
         void assignment(String id, Map<String, Object> a, Map<String, Map<String, Object>> services, Map<String, Agent> agents) {
@@ -189,8 +209,8 @@ public class ConfigLoader {
 
         void notice(String id, Map<String, Object> s, Map<String, Map<String, Object>> assignments) {
             String title = Docs.str(s, "metadata", "title");
-            if (!"pbv-route".equals(s.get("serviceType"))) {
-                notices.add("'" + title + "'은 아직 운행하지 않습니다 (지금은 PBV 노선 서비스만 지원)");
+            if ("drt".equals(s.get("serviceType"))) {
+                notices.add("'" + title + "'은 아직 운행하지 않습니다 (지금은 PBV 노선과 배송로봇 서비스만 지원)");
                 return;
             }
             boolean used = assignments.values().stream().flatMap(a -> Docs.maps(a, "entries").stream()).anyMatch(e -> id.equals(Docs.str(e, "service", "ref")));
@@ -199,7 +219,8 @@ public class ConfigLoader {
     }
 
     public static String templateOf(Map<String, Object> service) {
-        String t = Docs.str(service, "pbvRoute", "template");
-        return t == null ? PBV_TEMPLATE : t;
+        boolean robot = "robot-delivery".equals(service.get("serviceType"));
+        String t = Docs.str(service, robot ? "robotDelivery" : "pbvRoute", "template");
+        return t != null ? t : robot ? ROBOT_TEMPLATE : PBV_TEMPLATE;
     }
 }

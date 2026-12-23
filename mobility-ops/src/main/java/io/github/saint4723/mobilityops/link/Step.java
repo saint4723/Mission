@@ -10,7 +10,11 @@ import java.time.Instant;
  */
 public record Step(Type type, Double x, Double y, String label, String stopId, Double maxSpeedKph, Integer seconds, Instant until,
                    Integer trip, Mark mark, boolean home) {
-    public enum Type { MOVE, OPEN_DOOR, DWELL, WAIT_UNTIL, CLOSE_DOOR }
+    /**
+     * LOAD는 직원이 화물을 싣고 확인할 때까지, HANDOVER는 수령인이 인증하고 꺼낼 때까지(최대 seconds초) 기다린다.
+     * UNLOAD는 반송한 화물을 직원이 꺼내는 것이다.
+     */
+    public enum Type { MOVE, OPEN_DOOR, DWELL, WAIT_UNTIL, CLOSE_DOOR, LOAD, HANDOVER, UNLOAD }
 
     /** 이 단계가 끝나면 회차가 출발했거나(DEPART) 끝났다(TRIP_END)는 표시 */
     public enum Mark { DEPART, TRIP_END }

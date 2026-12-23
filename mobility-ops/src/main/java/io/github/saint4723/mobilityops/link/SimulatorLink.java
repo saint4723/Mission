@@ -2,8 +2,10 @@ package io.github.saint4723.mobilityops.link;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
@@ -14,6 +16,8 @@ import io.github.saint4723.mobilityops.fleet.Agent;
 @Component
 public class SimulatorLink implements VehicleLink {
     static final int DOOR_SEC = 5;
+    /** 화물을 싣거나 수령인이 인증하고 꺼내는 시간 */
+    static final int CARGO_SEC = 60;
 
     private static final class Vehicle {
         Agent agent;
@@ -23,9 +27,11 @@ public class SimulatorLink implements VehicleLink {
         int step;
         double elapsed; // 지금 단계에서 지난 시간(초)
         boolean held, faulted;
+        VehicleState.Outcome outcome;
     }
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
+    private final Set<String> noRecipient = new HashSet<>();
     private final PlatformProperties.Sim cfg;
 
     public SimulatorLink(PlatformProperties props) {
@@ -45,6 +51,7 @@ public class SimulatorLink implements VehicleLink {
                 v.held = last.mode() == VehicleState.Mode.HELD;
                 v.lastOrderId = last.orderId();
                 v.step = last.stepIndex();
+                v.outcome = last.outcome();
             }
             vehicles.put(a.id(), v);
         }
@@ -53,6 +60,12 @@ public class SimulatorLink implements VehicleLink {
 
     public void clear() {
         vehicles.clear();
+        noRecipient.clear();
+    }
+
+    /** 이 임무의 수령인은 나타나지 않는다 */
+    public void noRecipient(String missionId) {
+        noRecipient.add(missionId);
     }
 
     public void retain(Collection<String> ids) {
@@ -67,6 +80,7 @@ public class SimulatorLink implements VehicleLink {
         v.lastOrderId = o.orderId();
         v.step = o.from();
         v.elapsed = 0;
+        v.outcome = null;
     }
 
     @Override
@@ -117,6 +131,8 @@ public class SimulatorLink implements VehicleLink {
                 case MOVE -> move(v, s, left);
                 case DWELL -> stay(v, s.seconds(), left);
                 case OPEN_DOOR, CLOSE_DOOR -> stay(v, DOOR_SEC, left);
+                case LOAD, UNLOAD -> stay(v, CARGO_SEC, left);
+                case HANDOVER -> handover(v, s, left);
                 case WAIT_UNTIL -> s.until().isAfter(now) ? -1 : 0;
             };
             if (used < 0) return; // 이 단계를 아직 못 끝냄
@@ -124,6 +140,13 @@ public class SimulatorLink implements VehicleLink {
             v.step++;
             v.elapsed = 0;
         }
+    }
+
+    private double handover(Vehicle v, Step s, double left) {
+        if (!noRecipient.contains(v.order.orderId().split("/")[0])) return stay(v, CARGO_SEC, left);
+        double used = stay(v, s.seconds(), left);
+        if (used >= 0) v.outcome = VehicleState.Outcome.NO_RECIPIENT;
+        return used;
     }
 
     /** 끝냈으면 쓴 시간, 아니면 -1 */
@@ -152,6 +175,6 @@ public class SimulatorLink implements VehicleLink {
     private static VehicleState state(Vehicle v, Instant now) {
         VehicleState.Mode m = v.faulted ? VehicleState.Mode.FAULT : v.held ? VehicleState.Mode.HELD
                 : v.order == null ? VehicleState.Mode.IDLE : v.speedKph > 0 ? VehicleState.Mode.MOVING : VehicleState.Mode.AT_STOP;
-        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, now);
+        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, v.outcome, now);
     }
 }
