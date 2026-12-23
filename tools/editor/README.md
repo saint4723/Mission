@@ -5,7 +5,7 @@
 
 ## 여는 방법
 - `tools/editor/mission-editor.html`을 Chrome이나 Edge에서 엽니다(더블클릭). 설치할 것은 없습니다.
-- 위의 **저장소 폴더 열기**로 이 저장소 폴더(Mission)를 고르면 `templates/`, `examples/`, `routes/`, `transfer-points/`의 파일과 `spec/schema/`의 스키마를 읽고, 고친 파일을 그 자리에 저장합니다(Ctrl+S).
+- 위의 **저장소 폴더 열기**로 이 저장소 폴더(Mission)를 고르면 `templates/`, `examples/`, `YAML/routes/`, `routes/`, `transfer-points/`의 파일과 `spec/schema/`의 스키마를 읽고, 고친 파일을 그 자리에 저장합니다(Ctrl+S).
 - 폴더를 열지 않으면 빌드할 때 넣어 둔 예시 파일을 보여 줍니다. **파일 불러오기**로 YAML을 열고 **내보내기**로 내려받을 수도 있습니다. Firefox, Safari는 폴더 저장을 지원하지 않아 이 방식만 쓸 수 있습니다.
 
 ## 화면

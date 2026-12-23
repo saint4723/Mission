@@ -1,7 +1,7 @@
 // GitHub 저장소에 바로 읽고 쓰기. 서버 없이 브라우저가 GitHub REST API를 직접 부른다.
 // 인증은 사용자가 만든 개인 액세스 토큰(fine-grained, 이 저장소의 Contents 읽기·쓰기)으로 한다.
 // 토큰은 페이지에 들어 있지 않고, 사용자가 입력하면 이 브라우저에만 보관한다.
-import { FOLDERS } from './kinds.js';
+import { isEditorPath } from './kinds.js';
 
 const API = 'https://api.github.com';
 const KEY = 'mission-editor.github';
@@ -58,10 +58,7 @@ function explain(status, msg = '') {
 
 const utf8 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
 
-const wanted = (p) => {
-  const [dir, name, more] = p.split('/');
-  return !more && FOLDERS.includes(dir) && /\.ya?ml$/.test(name || '');
-};
+const wanted = isEditorPath;
 
 // 브랜치 최신 커밋의 설정 파일과 스키마를 읽는다.
 // 돌려주는 shas는 파일별 blob sha로, 저장할 때 다른 곳에서 먼저 바뀌었는지 비교하는 데 쓴다.

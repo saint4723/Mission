@@ -54,7 +54,8 @@ export async function openFolder() {
   const dir = await window.showDirectoryPicker({ id: 'mission-repo', mode: 'readwrite' });
   const files = [];
   for (const folder of FOLDERS) {
-    const sub = await child(dir, folder);
+    let sub = dir;
+    for (const part of folder.split('/')) sub = sub && (await child(sub, part));
     if (!sub) continue;
     for await (const [name, h] of sub.entries()) {
       if (h.kind === 'file' && /\.ya?ml$/.test(name)) files.push({ path: `${folder}/${name}`, text: await (await h.getFile()).text() });
@@ -69,7 +70,7 @@ export async function openFolder() {
       if (h.kind === 'file' && name.endsWith('.schema.json')) schemas[name] = JSON.parse(await (await h.getFile()).text());
     }
   }
-  if (!schemas && !files.length) throw new Error('임무 정의 저장소 폴더가 아닙니다 (spec/schema/, routes/ 등이 없음)');
+  if (!schemas && !files.length) throw new Error('임무 정의 저장소 폴더가 아닙니다 (spec/schema/, routes/, YAML/ 등이 없음)');
   return { type: 'folder', name: dir.name, dir, files, schemas };
 }
 

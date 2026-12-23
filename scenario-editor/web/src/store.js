@@ -1,7 +1,7 @@
 // 작업 공간: 열린 파일 목록, 편집, 실행 취소, 검증 결과. 화면은 subscribe로 바뀜을 받는다.
 import { parseYaml, toText } from './yamlio.js';
 import { createValidator, buildContext } from './validate.js';
-import { suggestPath } from './kinds.js';
+import { suggestPath, setDataPrefixFrom } from './kinds.js';
 import { DEFAULT_ORIGIN, originFromSample, locationsIn, makeFrame } from './geo.js';
 
 const listeners = new Set();
@@ -54,6 +54,7 @@ export function loadFiles(list, { replace = false } = {}) {
     else state.files.push(f);
   }
   state.files.sort((a, b) => a.path.localeCompare(b.path));
+  setDataPrefixFrom(state.files.map((f) => f.path));
   learnOrigins();
   revalidate();
   if (!state.files.some((f) => f.path === state.active)) state.active = null;

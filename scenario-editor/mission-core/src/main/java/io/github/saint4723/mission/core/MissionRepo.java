@@ -17,6 +17,9 @@ import java.util.stream.Stream;
  */
 public final class MissionRepo {
     public static final List<String> FOLDERS = List.of("routes", "examples", "templates", "odd", "fleet", "services", "assignments");
+    /** 설정 파일 폴더. 저장소 최상위와 YAML/ 아래 두 곳에서 모두 읽는다. */
+    public static final List<String> CONFIG_FOLDERS = List.of("routes", "odd", "fleet", "services", "assignments");
+    public static final String DATA_DIR = "YAML";
 
     /** 저장소 안의 YAML 파일 하나. 읽지 못한 파일은 doc이 null이고 error에 이유가 있다. */
     public record RepoFile(Path path, String text, Map<String, Object> doc, String error) {
@@ -50,7 +53,9 @@ public final class MissionRepo {
         templates.clear();
         routes.clear();
         schemas = SchemaValidator.load(root.resolve("spec/schema"));
-        for (String folder : FOLDERS) {
+        List<String> dirs = new ArrayList<>(FOLDERS);
+        for (String c : CONFIG_FOLDERS) dirs.add(DATA_DIR + "/" + c);
+        for (String folder : dirs) {
             Path dir = root.resolve(folder);
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> s = Files.list(dir)) {
@@ -164,6 +169,8 @@ public final class MissionRepo {
             default -> "new";
         };
         String folder = kind.folder.isEmpty() ? "examples" : kind.folder;
+        // YAML/ 폴더가 있으면 새 설정 파일은 그 아래에 둔다
+        if (CONFIG_FOLDERS.contains(folder) && Files.isDirectory(root.resolve(DATA_DIR))) folder = DATA_DIR + "/" + folder;
         String safe = (id == null || id.isBlank() ? "new" : id).replaceAll("[^A-Za-z0-9._-]", "_");
         return root.resolve(folder).resolve(safe + ".yaml");
     }
