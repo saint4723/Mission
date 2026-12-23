@@ -34,6 +34,7 @@ import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
+import io.github.saint4723.mobilityops.notify.OperatorWebhook;
 import io.github.saint4723.mobilityops.road.RoadNetwork;
 
 /**
@@ -52,8 +53,10 @@ public class ApiController {
     private final FleetRegistry fleet;
     private final EventLog events;
     private final Travel travel;
+    private final OperatorWebhook webhook;
 
-    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events, Travel travel) {
+    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events, Travel travel, OperatorWebhook webhook) {
+        this.webhook = webhook;
         this.travel = travel;
         this.platform = platform;
         this.engine = engine;
@@ -68,7 +71,7 @@ public class ApiController {
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
     public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn) {}
@@ -94,6 +97,7 @@ public class ApiController {
             cfg.put("version", c == null ? "" : c.loadedAt().toString());
             cfg.put("errors", platform.configErrors());
             cfg.put("notices", c == null ? List.of() : c.notices());
+            cfg.put("webhook", !webhook.on() ? "운영자 알림을 메신저로 보내지 않음" : webhook.problem() == null ? "운영자 알림을 메신저로 보냄" : "운영자 알림을 메신저로 보내지 못함: " + webhook.problem());
             out.put("config", cfg);
             out.put("vehicles", vehicles());
             out.put("missions", platform.missions().stream().map(this::view).toList());
@@ -128,7 +132,7 @@ public class ApiController {
     private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
-                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m));
+                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null ? null : m.request().token);
     }
 
     private DeliveryView view(Mission m, Mission.Delivery d) {

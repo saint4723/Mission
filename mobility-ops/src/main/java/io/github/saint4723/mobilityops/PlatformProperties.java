@@ -1,12 +1,16 @@
 package io.github.saint4723.mobilityops;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mobility")
-public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim) {
+public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert) {
+    /** webhook: 운영자 알림을 보낼 메신저 웹훅 주소. 비우면 보내지 않는다. gap: 잇따른 알림을 한 글로 묶는 시간 */
+    public record Alert(String webhook, @DefaultValue("5s") Duration gap) {}
+
     public record Db(@DefaultValue("embedded") String mode, String dir) {}
 
     /** loop=false면 시계가 저절로 가지 않는다 (시험용). */

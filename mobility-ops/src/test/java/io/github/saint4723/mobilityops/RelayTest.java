@@ -184,7 +184,7 @@ class RelayTest extends PlatformTest {
         until("12:20");
         assertEquals(Result.DELIVERED, m.delivery.result, log());
         assertEquals(State.COMPLETED, m.state);
-        assertTrue(events.after(0).stream().noneMatch(e -> e.message().startsWith("고객 알림")), log());
+        assertTrue(events.after(0).stream().noneMatch(e -> e.message().startsWith("고객 알림") && (e.message().contains("고장") || e.message().contains("지연"))), log());
     }
 
     @Test

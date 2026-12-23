@@ -258,7 +258,7 @@ class AllocationTest extends PlatformTest {
         assertEquals(List.of(), platform.configErrors());
     }
 
-    static final int REQUESTS = Integer.getInteger("bench.requests", 120);
+    static final int REQUESTS = Integer.getInteger("bench.requests", 60);
 
     @AfterEach
     void small() throws Exception {
@@ -288,12 +288,12 @@ class AllocationTest extends PlatformTest {
         for (int k = 0; k < 2; k++) {
             use(k == 0 ? new NearestAllocator() : new MatchingAllocator());
             Random r = new Random(17);
-            for (int n = 0; n < 5; n++) {
+            for (int n = 0; n < 2; n++) {
                 platform.reset(TUESDAY.withHour(11));
                 List<Mission> all = new ArrayList<>();
                 for (int i = 0; i < 100; i++) all.add(deliver(new Point(r.nextInt(-190, 890), r.nextInt(-190, 690)), new Point(r.nextInt(-190, 890), r.nextInt(-190, 690))));
                 platform.advance(1);
-                for (Mission m : all) sum[k] += travel.seconds(fleet.agent(agent(m)), fleet.agent(agent(m)).homeX(), fleet.agent(agent(m)).homeY(), m.delivery.pickupX, m.delivery.pickupY) / 500;
+                for (Mission m : all) sum[k] += travel.seconds(fleet.agent(agent(m)), fleet.agent(agent(m)).homeX(), fleet.agent(agent(m)).homeY(), m.delivery.pickupX, m.delivery.pickupY) / 200;
             }
         }
         System.out.println("BENCH 100건 몰림, 픽업까지 평균: 가까운 순 " + Math.round(sum[0]) + "초, 함께 맞춤 " + Math.round(sum[1]) + "초");

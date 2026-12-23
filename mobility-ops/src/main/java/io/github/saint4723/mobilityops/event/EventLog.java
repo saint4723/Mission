@@ -6,6 +6,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,7 @@ public class EventLog {
     private final Deque<Event> recent = new ArrayDeque<>();
     private final List<Event> pending = new ArrayList<>();
     private final List<Event> openAlerts = new ArrayList<>();
+    private final List<Consumer<List<Event>>> listeners = new CopyOnWriteArrayList<>();
     private long seq;
     private int run;
     private Instant now = Instant.EPOCH;
@@ -80,7 +83,21 @@ public class EventLog {
 
     /** flush한 내용이 커밋된 뒤에 부른다. */
     public void flushed() {
+        List<Event> saved = List.copyOf(pending);
         pending.clear();
+        listeners.forEach(l -> l.accept(saved));
+    }
+
+    /** 저장을 마친 이벤트를 받는다. 처리를 붙잡지 않도록 바로 돌려주어야 한다. */
+    public void onSaved(Consumer<List<Event>> listener) {
+        listeners.add(listener);
+    }
+
+    /** 이 요청의 고객에게 알린 것. 오래된 것은 메모리에 없으므로 DB에서 읽는다 */
+    public List<Event> notices(String missionId) {
+        List<Event> out = new ArrayList<>(db.query("select * from event where mission_id = ? and type = 'notice' order by seq", EventLog::row, missionId));
+        pending.stream().filter(e -> "notice".equals(e.type()) && missionId.equals(e.missionId())).forEach(out::add);
+        return out;
     }
 
     public List<Event> after(long from) {

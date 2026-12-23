@@ -262,11 +262,12 @@ function paint(id, data, build) {
 }
 
 function missionActions(m, what) {
-  if (FINAL.includes(m.state)) return null;
+  const track = m.track ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
+  if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' },
     m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
-    m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }));
+    m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), track);
 }
 
 function deliveryCard(m) {
@@ -386,6 +387,30 @@ function vehicleCard(v) {
       el('button', { type: 'button', textContent: broken ? '수리' : '고장 내기', onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${broken ? 'repair' : 'fault'}`) })));
 }
 
+// ---------- 운영자 알림 ----------
+/** 이 화면을 보고 있지 않아도 알 수 있게 확인할 일을 컴퓨터의 알림으로 띄운다. 켠 것은 이 브라우저에만 기억한다. */
+let told = null;
+const notifying = () => 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('notify') === 'on';
+function showNotify() {
+  $('notify').hidden = !('Notification' in window);
+  $('notify').textContent = notifying() ? '알림 끄기' : '알림 켜기';
+}
+$('notify').onclick = async () => {
+  const on = !notifying();
+  if (on && (await Notification.requestPermission()) !== 'granted') $('net').textContent = '브라우저가 알림을 막고 있습니다. 주소창 왼쪽의 사이트 설정에서 알림을 허용해 주세요.';
+  localStorage.setItem('notify', on ? 'on' : 'off');
+  showNotify();
+};
+showNotify();
+function tellAlerts(alerts) {
+  document.title = (alerts.length ? `(${alerts.length}) ` : '') + '통합 관제';
+  const fresh = told === null ? [] : alerts.filter((a) => a.seq > told);
+  told = Math.max(told ?? 0, ...alerts.map((a) => a.seq));
+  if (!fresh.length || !notifying()) return;
+  const n = new Notification(fresh.length > 1 ? `확인할 일 ${fresh.length}건` : '확인할 일', { body: fresh.slice(0, 3).map((a) => a.message).join('\n'), tag: 'alerts', renotify: true });
+  n.onclick = () => (window.focus(), n.close());
+}
+
 let seq = 0;
 let run = null;
 let events = [];
@@ -420,6 +445,7 @@ async function load() {
   $('pause').onclick = () => post('/clock', { paused: !s.paused });
   if (document.activeElement !== $('speed')) $('speed').value = String(s.speed);
 
+  tellAlerts(s.alerts);
   paint('alerts', s.alerts, () => s.alerts.map((a) => el('div', { class: 'alert' },
     el('b', { textContent: `${t(a.at)} 확인 필요` }), el('div', { textContent: a.message }),
     el('button', { type: 'button', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) }))));
@@ -432,6 +458,7 @@ async function load() {
   }
   paint('events', events.map((e) => e.seq), () => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: t(e.at) }), el('span', { class: e.level, textContent: e.message }))));
   paint('config', s.config, () => [
+    el('div', { class: 'soft', textContent: s.config.webhook }),
     s.config.errors.length ? el('div', { class: 'ALERT' }, '설정 오류가 있어 적용하지 않았습니다.', el('ul', {}, ...s.config.errors.map((x) => el('li', { textContent: x })))) : el('div', { class: 'soft', textContent: '설정 파일에 오류가 없습니다.' }),
     s.config.notices.length ? el('ul', {}, ...s.config.notices.map((x) => el('li', { textContent: x }))) : '',
   ]);
