@@ -34,8 +34,10 @@ import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleLink;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.Mission.Call;
 import io.github.saint4723.mobilityops.mission.Mission.Delivery;
-import io.github.saint4723.mobilityops.mission.Mission.DeliveryResult;
+import io.github.saint4723.mobilityops.mission.Mission.Request;
+import io.github.saint4723.mobilityops.mission.Mission.Result;
 import io.github.saint4723.mobilityops.mission.Mission.RuleRun;
 import io.github.saint4723.mobilityops.mission.Mission.State;
 import io.github.saint4723.mobilityops.mission.Mission.Task;
@@ -54,6 +56,9 @@ public class MissionEngine {
     private static final Duration MARGIN = Duration.ofMinutes(5);
     /** 첫 회차 시각이 지나도 차량이 없을 때 그 자리를 포기하기까지 */
     private static final Duration GIVE_UP = Duration.ofMinutes(10);
+
+    /** 새 호출의 도착 시각을 어림할 때 함께 따질 예약의 범위 */
+    private static final Duration SOON = Duration.ofMinutes(30);
 
     private final FleetRegistry fleet;
     private final Allocator allocator;
@@ -81,6 +86,11 @@ public class MissionEngine {
         config = c;
     }
 
+    /** 시계를 맞춘다. 서버를 켜거나 시뮬레이션을 새로 시작한 직후에는 아직 tick이 없었다. */
+    public void clock(Instant t) {
+        now = t;
+    }
+
     public void clear() {
         missions.clear();
         dirty.clear();
@@ -101,6 +111,7 @@ public class MissionEngine {
     public void add(Mission m) {
         missions.put(m.id, m);
         event("missionCreated", INFO, m, null, null, m.delivery != null ? m.title + " 접수: " + m.delivery.pickupName + "에서 싣고 " + hm(m.delivery.deadline) + "까지 전달"
+                : m.call != null ? m.title + " 접수: " + m.call.passengers + "명, " + (m.call.reservedAt == null ? "" : "예약, ") + "탑승 예정 " + hm(m.call.deadline)
                 : "임무 접수: " + m.title + ", " + m.trips.size() + "회 운행, 차량 " + m.tasks.stream().mapToInt(t -> t.slot).distinct().count() + "대");
         if (m.warning != null) event("planWarning", WARN, m, null, null, m.title + ": " + m.warning);
         state(m, State.PLANNED);
@@ -118,6 +129,7 @@ public class MissionEngine {
     public boolean busy(String agentId) {
         for (Mission m : missions.values()) {
             if (m.state.isFinal()) continue;
+            if (m.call != null && agentId.equals(m.call.strandedIn)) return true; // 고쳐져도 승객이 옮겨 탈 때까지 움직이지 않는다
             for (Task t : m.tasks) if (agentId.equals(t.agentId) && !t.state.isFinal()) return true;
         }
         return false;
@@ -145,6 +157,11 @@ public class MissionEngine {
 
     public void cancel(String id) {
         Mission m = active(id);
+        if (m.call != null && (m.call.onboard || m.call.stranded)) throw new IllegalArgumentException("승객이 타고 있어 취소할 수 없습니다. 멈춰야 하면 보류를 누르세요");
+        cancel(m);
+    }
+
+    private void cancel(Mission m) {
         Set<String> agents = agentsOf(m);
         m.held = false;
         m.rules.clear();
@@ -153,7 +170,7 @@ public class MissionEngine {
             if (t.state == TripState.PLANNED) t.state = TripState.CANCELLED;
             if (t.state == TripState.RUNNING) t.state = TripState.INTERRUPTED;
         }
-        if (m.delivery != null && m.delivery.result == null) fail(m);
+        if (m.request() != null && m.request().result == null) fail(m);
         boolean stuck = m.delivery != null && m.delivery.loaded;
         event("operatorCancel", stuck ? ALERT : WARN, m, null, null, "운영자가 임무를 취소함" + (stuck ? ". 화물이 로봇에 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
         state(m, State.CANCELLED);
@@ -171,6 +188,11 @@ public class MissionEngine {
             for (Task t : m.tasks) {
                 if (!agentId.equals(t.agentId) || t.state.isFinal()) continue;
                 m.rules.removeIf(r -> "agentFailure".equals(r.event) && agentId.equals(r.agentId));
+                if (m.call != null && agentId.equals(m.call.strandedIn)) { // 승객이 탄 채로 고쳐짐
+                    m.call.stranded = false;
+                    m.call.strandedIn = null;
+                    m.call.onboard = true;
+                }
                 event("agentRecovered", INFO, m, t, agentId, agentId + "가 하던 일을 이어서 함");
                 if (m.held) link.command(agentId, VehicleLink.Command.HOLD);
                 derive(m);
@@ -184,7 +206,7 @@ public class MissionEngine {
     /** 아직 차량을 정하지 않은 임무를 거둬들인다. 새 설정으로 다시 만들기 위해서다. */
     public void withdrawPlanned() {
         for (Mission m : List.copyOf(missions.values())) {
-            if (m.state != State.PLANNED || m.delivery != null) continue; // 배송 요청은 이미 받은 것이므로 거두지 않는다
+            if (m.state != State.PLANNED || m.request() != null) continue; // 요청은 이미 받은 것이므로 거두지 않는다
             for (Task t : m.tasks) finish(t, TaskState.FAILED);
             m.trips.forEach(t -> t.state = TripState.CANCELLED);
             m.withdrawn = true;
@@ -266,21 +288,44 @@ public class MissionEngine {
             event("parcelLoaded", INFO, m, t, t.agentId, m.title + ": " + t.agentId + "에 화물을 실음");
             return;
         }
-        d.result = s.type() == Step.Type.HANDOVER ? DeliveryResult.DELIVERED : DeliveryResult.RETURNED;
+        d.result = s.type() == Step.Type.HANDOVER ? Result.DELIVERED : Result.RETURNED;
         d.finishedAt = now;
         long late = Duration.between(d.deadline, now).toSeconds();
-        if (d.result == DeliveryResult.DELIVERED) event("parcelDelivered", late > 0 ? WARN : INFO, m, t, t.agentId, m.title + ": 수령인에게 전달함" + (late > 0 ? " (기한보다 " + (late + 59) / 60 + "분 늦음)" : ""));
+        if (d.result == Result.DELIVERED) event("parcelDelivered", late > 0 ? WARN : INFO, m, t, t.agentId, m.title + ": 수령인에게 전달함" + (late > 0 ? " (기한보다 " + (late + 59) / 60 + "분 늦음)" : ""));
         else event("parcelReturned", WARN, m, t, t.agentId, m.title + ": 화물을 " + d.pickupName + "에 돌려놓음");
     }
 
+    /** 승객이 타고 내릴 시간이 지나면 타거나 내린 것으로 본다. */
+    private void passengersDone(Mission m, Task t) {
+        Call c = m.call;
+        if (!c.onboard) {
+            c.onboard = true;
+            if (c.boardedAt == null) c.boardedAt = now;
+            event("passengersBoarded", INFO, m, t, t.agentId, m.title + ": 승객 " + c.passengers + "명이 " + t.agentId + "에 " + (c.stranded ? "옮겨 탐" : "탑승"));
+            c.stranded = false;
+            if (c.strandedIn != null) {
+                VehicleState old = fleet.state(c.strandedIn);
+                String id = c.strandedIn;
+                c.strandedIn = null;
+                if (old != null && !old.faulted()) sendHome(id);
+            }
+        } else {
+            c.onboard = false;
+            c.result = Result.DELIVERED;
+            c.finishedAt = now;
+            event("passengersAlighted", INFO, m, t, t.agentId, m.title + ": 승객 하차");
+        }
+    }
+
     private void fail(Mission m) {
-        m.delivery.result = DeliveryResult.FAILED;
-        m.delivery.finishedAt = now;
+        m.request().result = Result.FAILED;
+        m.request().finishedAt = now;
         dirty.add(m);
     }
 
     private void stepDone(Mission m, Task t, Step s) {
         if (s.type() == Step.Type.LOAD || s.type() == Step.Type.HANDOVER || s.type() == Step.Type.UNLOAD) cargoDone(m, t, s);
+        if (m.call != null && s.type() == Step.Type.DWELL) passengersDone(m, t);
         if (s.mark() == null) return;
         Trip trip = m.trip(s.trip());
         if (s.mark() == Step.Mark.DEPART) {
@@ -303,8 +348,28 @@ public class MissionEngine {
             VehicleState s = fleet.state(t.agentId);
             if (s == null || !s.faulted() || m.rules.stream().anyMatch(r -> t.id.equals(r.taskId) && "agentFailure".equals(r.event))) continue;
             event("agentFailure", WARN, m, t, t.agentId, t.agentId + " 고장 (" + t.title + " 중)");
+            if (m.call != null && m.call.onboard) strand(m, t, s);
             exception(m, "agentFailure", t);
         }
+    }
+
+    /** 승객을 태운 차량이 고장 남. 목적지에 이미 도착했으면 운행은 마친 것으로 보고, 아니면 대체 차량이 이 자리로 와서 옮겨 태우게 한다. */
+    private void strand(Mission m, Task t, VehicleState at) {
+        Call c = m.call;
+        c.onboard = false;
+        dirty.add(m);
+        if (t == m.tasks.getLast()) {
+            c.result = Result.DELIVERED;
+            c.finishedAt = now;
+            event("arrivedWithFault", ALERT, m, t, t.agentId, m.title + ": 하차지에 도착한 뒤 고장. 승객이 내렸는지 확인 필요");
+            return;
+        }
+        c.stranded = true;
+        c.strandedIn = t.agentId;
+        Task first = m.tasks.getFirst();
+        first.title = "고장 난 곳으로 승객을 태우러 이동";
+        first.steps = new ArrayList<>(List.of(Step.move(at.x(), at.y(), "고장 난 곳", null, first.steps.getFirst().maxSpeedKph(), null)));
+        // 그 자리에서 수리되면 남은 길을 이어 간다 (repaired)
     }
 
     private void assign(Mission m) {
@@ -316,6 +381,10 @@ public class MissionEngine {
             }
             if (m.delivery != null) {
                 assignDelivery(m, t);
+                continue;
+            }
+            if (m.call != null) {
+                assignCall(m, t);
                 continue;
             }
             Trip first = m.trips.stream().filter(x -> x.slot == t.slot && x.state == TripState.PLANNED).findFirst().orElse(null);
@@ -369,8 +438,111 @@ public class MissionEngine {
         }
     }
 
-    /** 전달을 마칠 것으로 보이는 시각. 이미 전달했거나 반송 중이면 null. 로봇을 기다리는 중이면 바로 출발한다고 보고 어림한다. */
+    /** 호출에는 가장 가까운 빈 차량을 정한다. 예약은 제시간에 도착할 만큼만 일찍 떠난다. */
+    private void assignCall(Mission m, Task t) {
+        Call c = m.call;
+        // 예약은 탑승할 시각에 배정된 차량이 미리 떠날 수 있어야 한다
+        ZonedDateTime local = (c.reservedAt != null && c.reservedAt.isAfter(now) ? c.reservedAt : now).atZone(RouteMissionPlanner.KST);
+        List<String> ids = config.assignedAgents(m.serviceId, local.toLocalDate(), local.toLocalTime());
+        var list = fleet.candidates(ids, FleetRegistry.need(m, t), this::busy);
+        Optional<Agent> pick = choose(m, t, c.pickupX, c.pickupY, list);
+        if (pick.isPresent()) {
+            VehicleState v = fleet.state(pick.get().id());
+            Instant arrive = Travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), pick.get().maxSpeedKph(), cruise);
+            if (c.reservedAt != null && arrive.plus(MARGIN).isBefore(c.reservedAt)) return; // 아직 떠날 때가 아니다
+            m.allowedAgents = new ArrayList<>(ids);
+            give(m, t, pick.get());
+            start(m, t);
+        } else if (now.isAfter(c.latestPickup)) {
+            event("callFailed", ALERT, m, t, null, m.title + ": 최대 대기 시간 안에 보낼 차량이 없어 태우지 못함. 승객 안내 필요");
+            killSlot(m, t.slot);
+        } else if (!t.waitingReported && ids.stream().noneMatch(this::busy) && (c.reservedAt == null || !now.isBefore(c.reservedAt.minus(MARGIN)))) {
+            t.waitingReported = true;
+            dirty.add(m);
+            event("noCandidate", ALERT, m, t, null, m.title + "에 보낼 차량이 없음: " + (ids.isEmpty() ? "지금 배정된 차량이 없음" : list.rejected()));
+        }
+    }
+
+    /** 차량이 하던 일을 마치는 시각과 그때의 위치 */
+    private static final class Free {
+        Agent agent;
+        Instant at;
+        double x, y;
+    }
+
+    /** 새 호출 m에 가장 빨리 갈 수 있는 시각. 하던 일을 마치고 가는 차량과, 먼저 들어와 기다리는 호출까지 따진다. 갈 차량이 없으면 null */
+    public Instant earliestPickup(Mission m) {
+        List<Free> cars = new ArrayList<>();
+        for (String id : m.allowedAgents) {
+            Agent a = fleet.agent(id);
+            VehicleState v = fleet.state(id);
+            if (a == null || v == null || v.faulted() || v.mode() == VehicleState.Mode.HELD) continue;
+            Free f = new Free();
+            f.agent = a;
+            f.at = now;
+            f.x = v.x();
+            f.y = v.y();
+            for (Mission o : missions.values()) {
+                if (o.state.isFinal()) continue;
+                for (Task t : o.tasks) if (id.equals(t.agentId) && !t.state.isFinal()) run(f, withHome(t.steps.subList(t.progress, t.steps.size()), a));
+            }
+            cars.add(f);
+        }
+        for (Mission o : missions.values()) {
+            if (o.call == null || o.state.isFinal() || o.held || o.tasks.getFirst().agentId != null) continue;
+            if (o.call.reservedAt != null && o.call.reservedAt.isAfter(now.plus(SOON))) continue;
+            Free f = soonest(cars, o);
+            if (f != null) for (Task t : o.tasks) run(f, t.steps);
+        }
+        Free f = soonest(cars, m);
+        return f == null ? null : arrive(f, m);
+    }
+
+    private Free soonest(List<Free> cars, Mission m) {
+        return cars.stream().filter(f -> FleetRegistry.unfit(f.agent, FleetRegistry.need(m, m.tasks.getFirst())) == null
+                && fleet.state(f.agent.id()).batteryPct() >= m.tasks.getFirst().minBatteryPct).min(Comparator.comparing(f -> arrive(f, m))).orElse(null);
+    }
+
+    private Instant arrive(Free f, Mission m) {
+        List<Step> s = m.tasks.getFirst().steps;
+        return Travel.finish(f.at, f.x, f.y, s, 0, s.size(), f.agent.maxSpeedKph(), cruise);
+    }
+
+    private void run(Free f, List<Step> steps) {
+        f.at = Travel.finish(f.at, f.x, f.y, steps, 0, steps.size(), f.agent.maxSpeedKph(), cruise);
+        for (Step s : steps) {
+            if (s.type() != Step.Type.MOVE) continue;
+            f.x = s.x();
+            f.y = s.y();
+        }
+    }
+
+    /** 가고 있는 곳(탑승지, 태운 뒤에는 하차지)에 도착할 시각. 서 있거나 차량을 정하지 않았으면 null */
+    private Instant callEta(Mission m) {
+        Task t = m.tasks.stream().filter(x -> !x.state.isFinal()).findFirst().orElse(null);
+        if (t == null || t.agentId == null) return null;
+        VehicleState v = fleet.state(t.agentId);
+        if (v == null || v.faulted() || t.steps.subList(t.progress, t.steps.size()).stream().noneMatch(s -> s.type() == Step.Type.MOVE)) return null;
+        return Travel.finish(now, v.x(), v.y(), t.steps, t.progress, t.steps.size(), fleet.agent(t.agentId).maxSpeedKph(), cruise);
+    }
+
+    private void callRisk(Mission m) {
+        Call c = m.call;
+        if (c.riskNotified || c.result != null || c.boardedAt != null) return;
+        Task t = m.tasks.stream().filter(x -> !x.state.isFinal()).findFirst().orElse(null);
+        if (t == null || t != m.tasks.getFirst()) return; // 이미 도착해서 태우는 중
+        Instant eta = callEta(m);
+        long late = Duration.between(c.deadline, eta == null ? now : eta).toSeconds();
+        if (late <= m.toleranceSec) return;
+        c.riskNotified = true;
+        dirty.add(m);
+        event("deadlineRisk", WARN, m, t, t.agentId, m.title + ": 탑승이 예정보다 약 " + Math.round(late / 60.0) + "분 늦을 것으로 예상");
+        exception(m, "deadlineRisk", t);
+    }
+
+    /** 배송은 전달을 마칠 시각, 호출은 지금 가고 있는 곳에 도착할 시각. 이미 끝났거나 알 수 없으면 null. 로봇을 기다리는 배송은 바로 출발한다고 보고 어림한다. */
     public Instant eta(Mission m) {
+        if (m.call != null) return callEta(m);
         Delivery d = m.delivery;
         if (d.result != null || d.noShow) return null;
         List<Step> left = new ArrayList<>();
@@ -445,6 +617,10 @@ public class MissionEngine {
             deliveryRisk(m);
             return;
         }
+        if (m.call != null) {
+            callRisk(m);
+            return;
+        }
         for (Task t : m.tasks) {
             if (t.state != TaskState.RUNNING) continue;
             VehicleState s = fleet.state(t.agentId);
@@ -506,10 +682,11 @@ public class MissionEngine {
                 }
                 case "notify" -> notifyTarget(m, r, t, target, params);
                 case "escalate" -> event("escalated", ALERT, m, t, r.agentId, r.agentId + " 문제를 자동으로 해결하지 못함. "
-                        + (m.delivery != null && m.delivery.loaded ? m.title + " 화물이 로봇에 실려 있어 현장에서 회수해야 함" : "운영자 확인 필요"));
+                        + (m.delivery != null && m.delivery.loaded ? m.title + " 화물이 로봇에 실려 있어 현장에서 회수해야 함"
+                        : m.call != null && m.call.stranded ? m.title + " 승객이 차량 안에 있으므로 바로 조치해야 함" : "운영자 확인 필요"));
                 case "resume" -> link.command(r.agentId, VehicleLink.Command.RESUME);
                 case "cancel" -> {
-                    cancel(m.id);
+                    cancel(m);
                     return;
                 }
                 case "reassign" -> {
@@ -568,8 +745,13 @@ public class MissionEngine {
                 case DELIVERED, RETURNED -> r.agentId + " 고장 (" + m.title + " 화물은 이미 내림)";
                 case null -> m.title + ("agentFailure".equals(r.event) ? " 로봇 고장으로 배송 지연" : " 배송 지연 예상");
             };
-            if (m.delivery.result == DeliveryResult.DELIVERED && "customer".equals(target)) return; // 이미 받은 고객에게는 알리지 않는다
+            if (m.delivery.result == Result.DELIVERED && "customer".equals(target)) return; // 이미 받은 고객에게는 알리지 않는다
             event("notice", INFO, m, t, r.agentId, who + " 알림: " + what + (eta == null ? "" : ", 도착 예상 " + hm(eta)));
+            return;
+        }
+        if (m.call != null) {
+            Instant eta = Boolean.TRUE.equals(params.get("includeEta")) ? eta(m) : null;
+            event("notice", INFO, m, t, r.agentId, who + " 알림: " + m.title + ("agentFailure".equals(r.event) ? " 차량 고장. 대신할 차량을 찾는 중" : " 탑승 지연 예상") + (eta == null ? "" : ", 도착 예상 " + hm(eta)));
             return;
         }
         String what = "vehicleFault".equals(params.get("message")) ? r.agentId + " 고장으로 운행이 지연됨" : "agentFailure".equals(r.event) ? r.agentId + " 고장" : "운행 지연 예상";
@@ -580,6 +762,7 @@ public class MissionEngine {
     private static boolean canReassign(Mission m, Task t) {
         // 화물을 실은 뒤에는 화물이 로봇 안에 갇히므로 다른 로봇이 대신할 수 없다 (템플릿의 onlyIfNotLoaded)
         if (m.delivery != null) return !t.state.isFinal() && !m.delivery.loaded && m.delivery.result == null;
+        if (m.call != null) return !t.state.isFinal() && m.call.result == null;
         return !t.state.isFinal() && m.trips.stream().anyMatch(x -> x.slot == t.slot && (x.state == TripState.PLANNED || x.state == TripState.RUNNING));
     }
 
@@ -594,8 +777,8 @@ public class MissionEngine {
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
         Set<String> elsewhere = config.assignedElsewhere(m.serviceId, local.toLocalDate(), LocalTime.from(local));
         List<String> ids = fleet.agents().stream().map(Agent::id).filter(id -> !elsewhere.contains(id)).toList();
-        if (m.delivery != null) {
-            retryDelivery(m, r, t, ids);
+        if (m.request() != null) {
+            retryRequest(m, r, t, ids);
             return;
         }
         int from = resumeIndex(t);
@@ -631,11 +814,11 @@ public class MissionEngine {
         r.previousFailed = true;
     }
 
-    /** 화물을 싣기 전에 고장 난 배송은 다른 로봇이 픽업지로 가는 것부터 다시 한다. */
-    private void retryDelivery(Mission m, RuleRun r, Task t, List<String> ids) {
+    /** 요청 임무는 대체 차량이 처음부터 다시 한다. 승객이 타고 있었으면 고장 난 곳으로 가서 옮겨 태운다. */
+    private void retryRequest(Mission m, RuleRun r, Task t, List<String> ids) {
         Task first = m.tasks.getFirst();
         var c = fleet.candidates(ids, FleetRegistry.need(m, first), this::busy);
-        Optional<Agent> pick = m.held ? Optional.empty() : choose(m, first, m.delivery.pickupX, m.delivery.pickupY, c);
+        Optional<Agent> pick = m.held ? Optional.empty() : choose(m, first, first.steps.getFirst().x(), first.steps.getFirst().y(), c);
         if (pick.isPresent()) {
             link.command(r.agentId, VehicleLink.Command.CANCEL_ORDER);
             for (Task o : m.tasks) {
@@ -646,6 +829,7 @@ public class MissionEngine {
             give(m, first, pick.get());
             event("reassigned", INFO, m, first, pick.get().id(), pick.get().id() + "가 " + r.agentId + "를 대신해 " + m.title + "을 맡음");
             start(m, first);
+            if (m.call != null) event("notice", INFO, m, first, pick.get().id(), "승객 알림: " + pick.get().id() + "가 대신 감, 도착 예상 " + hm(callEta(m)));
             r.previousFailed = false;
         } else if (!now.isBefore(r.reassignUntil)) {
             giveUpReassign(m, r, t, c);
@@ -693,7 +877,7 @@ public class MissionEngine {
             finish(t, TaskState.FAILED);
             event("taskFailed", WARN, m, t, t.agentId, t.title + " 실패");
         }
-        if (m.delivery != null && m.delivery.result == null) fail(m);
+        if (m.request() != null && m.request().result == null) fail(m);
         for (Trip x : m.trips) if (x.slot == slot && x.state == TripState.RUNNING) x.state = TripState.INTERRUPTED;
         dirty.add(m);
     }
@@ -752,8 +936,9 @@ public class MissionEngine {
         if (m.state.isFinal()) return;
         boolean done = m.tasks.stream().allMatch(t -> t.state.isFinal());
         if (done && m.rules.isEmpty()) {
-            boolean any = m.delivery != null ? m.delivery.result != DeliveryResult.FAILED : m.trips.stream().anyMatch(t -> t.state == TripState.COMPLETED);
+            boolean any = m.request() != null ? m.request().result != Result.FAILED : m.trips.stream().anyMatch(t -> t.state == TripState.COMPLETED);
             state(m, any ? State.COMPLETED : State.FAILED);
+            if (m.call != null) leave(m);
         } else if (m.held) {
             state(m, State.SUSPENDED);
         } else if (m.rules.stream().anyMatch(r -> r.reassignUntil != null)) {
@@ -761,6 +946,13 @@ public class MissionEngine {
         } else if (m.tasks.stream().anyMatch(t -> t.state != TaskState.WAITING)) {
             state(m, State.RUNNING);
         }
+    }
+
+    /** 호출을 마친 차량은 길에 서 있지 않고 거점으로 간다. 가는 길에도 새 호출을 받는다. */
+    private void leave(Mission m) {
+        String a = m.tasks.getFirst().agentId;
+        VehicleState v = a == null ? null : fleet.state(a);
+        if (v != null && !v.faulted()) sendHome(a);
     }
 
     private void state(Mission m, State s) {
@@ -774,7 +966,7 @@ public class MissionEngine {
             case RUNNING -> "실행 중";
             case SUSPENDED -> "보류";
             case REPLANNING -> "재계획 중";
-            case COMPLETED -> m.delivery != null ? m.delivery.result == DeliveryResult.DELIVERED ? "완료 (전달)" : "완료 (반송)" : "완료 (" + m.trips.size() + "회 중 " + done + "회 운행)";
+            case COMPLETED -> m.call != null ? "완료 (하차)" : m.delivery != null ? m.delivery.result == Result.DELIVERED ? "완료 (전달)" : "완료 (반송)" : "완료 (" + m.trips.size() + "회 중 " + done + "회 운행)";
             case FAILED -> "실패";
             case CANCELLED -> "취소";
         };

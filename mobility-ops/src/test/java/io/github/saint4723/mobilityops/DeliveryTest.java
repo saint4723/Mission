@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Request;
 import io.github.saint4723.mobilityops.mission.Mission;
-import io.github.saint4723.mobilityops.mission.Mission.DeliveryResult;
+import io.github.saint4723.mobilityops.mission.Mission.Result;
 import io.github.saint4723.mobilityops.mission.Mission.State;
 
 /** 예시 배송로봇 서비스(robot-naseong)에 요청을 넣어 전달, 반송, 고장, 대기, 거절을 확인한다. 거점에서 수령지까지 약 11분 걸린다. */
@@ -59,7 +59,7 @@ class DeliveryTest extends PlatformTest {
         assertTrue(m.delivery.loaded);
         var eta = engine.eta(m);
         until("11:20");
-        assertEquals(DeliveryResult.DELIVERED, m.delivery.result);
+        assertEquals(Result.DELIVERED, m.delivery.result);
         assertTrue(Math.abs(eta.getEpochSecond() - m.delivery.finishedAt.getEpochSecond()) < 20, "예상 " + eta + ", 실제 " + m.delivery.finishedAt);
         assertEquals(State.RUNNING, m.state); // 거점으로 돌아가는 중
         until("11:30");
@@ -84,7 +84,7 @@ class DeliveryTest extends PlatformTest {
         platform.restartForTest();
         until("11:50");
         m = find(m.id);
-        assertEquals(DeliveryResult.RETURNED, m.delivery.result);
+        assertEquals(Result.RETURNED, m.delivery.result);
         assertFalse(m.delivery.loaded);
         assertEquals(State.COMPLETED, m.state);
         home(robot(m));
@@ -98,7 +98,7 @@ class DeliveryTest extends PlatformTest {
         engine.clear();
         platform.restartForTest();
         until("11:50");
-        assertEquals(DeliveryResult.RETURNED, find(m.id).delivery.result);
+        assertEquals(Result.RETURNED, find(m.id).delivery.result);
     }
 
     @Test
@@ -111,7 +111,7 @@ class DeliveryTest extends PlatformTest {
         assertTrue(happened("reassigned"));
         assertNotEquals(broken, robot(m));
         until("12:00");
-        assertEquals(DeliveryResult.DELIVERED, m.delivery.result);
+        assertEquals(Result.DELIVERED, m.delivery.result);
         assertTrue(events.openAlerts().isEmpty());
         platform.fault(broken, false);
         until("12:10");
@@ -124,7 +124,7 @@ class DeliveryTest extends PlatformTest {
         until("11:05");
         platform.fault(robot(m), true);
         assertEquals(State.FAILED, m.state);
-        assertEquals(DeliveryResult.FAILED, m.delivery.result);
+        assertEquals(Result.FAILED, m.delivery.result);
         assertFalse(happened("reassigned"));
         assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("회수")));
         platform.fault(robot(m), false);
@@ -161,7 +161,7 @@ class DeliveryTest extends PlatformTest {
         platform.reloadConfig();
         assertEquals(State.PLANNED, all.get(2).state);
         until("12:30");
-        assertTrue(all.stream().allMatch(m -> m.delivery.result == DeliveryResult.DELIVERED));
+        assertTrue(all.stream().allMatch(m -> m.delivery.result == Result.DELIVERED));
         assertFalse(all.get(3).delivery.finishedAt.isBefore(all.get(2).delivery.finishedAt));
     }
 
@@ -169,7 +169,7 @@ class DeliveryTest extends PlatformTest {
     void warnsOnceWhenLate() {
         Mission m = order(parcel(2, null, 5, false));
         until("11:30");
-        assertEquals(DeliveryResult.DELIVERED, m.delivery.result);
+        assertEquals(Result.DELIVERED, m.delivery.result);
         assertEquals(1, events.after(0).stream().filter(e -> e.type().equals("deadlineRisk")).count());
         assertTrue(events.after(0).stream().anyMatch(e -> e.message().contains("고객 알림: 배송 1번 배송 지연 예상, 도착 예상 11:1")));
     }
@@ -220,7 +220,7 @@ class DeliveryTest extends PlatformTest {
         refused(new Request("robot-naseong", "base-naseong", null, DOOR, 2.0, "L", null, null, 60, false), "크기");
         refused(new Request("pbv-weekday-commute", "base-naseong", null, DOOR, 2.0, "S", null, null, 60, false), "배송로봇 서비스가 아닙니다");
         platform.reset(TUESDAY.withHour(9));
-        refused(parcel(2, null, 60, false), "운영 시간이 아닙니다 (오늘 10:00~20:00)");
+        refused(parcel(2, null, 60, false), "운영 시간이 아닙니다 (그날 10:00~20:00)");
         Path f = repo.resolve("YAML/fleet/sejong-fleet.yaml");
         Files.writeString(f, Files.readString(f).replace("temperatures: [ambient, chilled]", "temperatures: [ambient]"));
         platform.reset(TUESDAY.withHour(11));

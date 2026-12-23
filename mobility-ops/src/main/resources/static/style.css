@@ -42,15 +42,17 @@ th, td { padding: 3px 4px 3px 0; border-top: 1px solid #eceff3; }
 .veh.FAULT { background: var(--red); }
 details { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 summary { cursor: pointer; font-weight: 600; }
-#delivery { flex-direction: column; align-items: stretch; margin-top: 10px; }
-#delivery label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-#delivery .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-#delivery label { white-space: nowrap; }
-#delivery .pair input, #delivery .pair select { width: 68px; padding: 4px 6px; }
-#delivery label > select { max-width: 200px; }
-#delivery label.check { justify-content: flex-start; }
+.request { flex-direction: column; align-items: stretch; margin-top: 10px; }
+.request label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.request .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.request input[type=datetime-local] { width: 205px; min-width: 0; padding: 4px 6px; }
+.request label { white-space: nowrap; }
+.request .pair input, .request .pair select { width: 68px; padding: 4px 6px; }
+.request label > select { max-width: 200px; }
+.request label.check { justify-content: flex-start; }
 [hidden] { display: none !important; }
 .picking, .picking .leaflet-interactive { cursor: crosshair; }
+.pin.go { border-color: var(--green); color: var(--green); font-weight: 600; }
 .pin { display: inline-block; transform: translate(-50%, -100%); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--ink); background: #fff; color: var(--ink); font-size: 12px; white-space: nowrap; }
 @media (max-width: 1000px) {
   body { height: auto; }

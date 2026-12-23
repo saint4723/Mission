@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -50,6 +51,15 @@ public record ConfigSnapshot(Path source, Instant loadedAt, Map<String, Map<Stri
             }
         }
         return out;
+    }
+
+    /** at에 서비스가 운영하지 않으면 그 이유, 운영하면 null */
+    public static String closed(Map<String, Object> service, ZonedDateTime at) {
+        int minute = at.toLocalTime().toSecondOfDay() / 60;
+        List<Map<String, Object>> today = Docs.maps(service, "hours").stream().filter(h -> strings(h.get("days")).contains(day(at.toLocalDate()))).toList();
+        if (today.isEmpty()) return "운영하지 않는 요일입니다";
+        if (today.stream().anyMatch(h -> minute >= minutes(h.get("from")) && minute < minutes(h.get("to")))) return null;
+        return "운영 시간이 아닙니다 (그날 " + String.join(", ", today.stream().map(h -> h.get("from") + "~" + h.get("to")).toList()) + ")";
     }
 
     /** mon, tue, ... */
