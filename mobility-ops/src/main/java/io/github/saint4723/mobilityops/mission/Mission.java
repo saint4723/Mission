@@ -40,23 +40,40 @@ public class Mission {
         public boolean riskNotified;
     }
 
-    public enum DeliveryResult { DELIVERED, RETURNED, FAILED }
+    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것 */
+    public enum Result { DELIVERED, RETURNED, FAILED }
 
-    /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
-    public static class Delivery {
+    /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
+    public abstract static class Request {
         public int no;
         public String pickupName;
         public double pickupX, pickupY, destX, destY;
+        public Instant deadline; // 배송은 전달 기한, 호출은 탑승 예정 시각
+        public Result result; // 끝나기 전에는 null
+        public Instant finishedAt;
+        public boolean riskNotified;
+    }
+
+    /** 호출형 운행. 한 팀만 태운다 */
+    public static class Call extends Request {
+        public int passengers;
+        public Instant reservedAt; // 바로 부른 호출이면 null
+        public Instant latestPickup; // 이때까지 차량을 정하지 못하면 포기한다
+        public int pickupMovedM, dropoffMovedM; // 정차 금지 구역이라 옮긴 거리
+        public boolean onboard;
+        public boolean stranded; // 고장 난 차량 안에서 대체 차량을 기다림
+        public String strandedIn; // 그 고장 난 차량
+        public Instant boardedAt;
+    }
+
+    /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
+    public static class Delivery extends Request {
         public double weightKg;
         public String size;
         public String temperature;
         public String handoverMethod;
-        public Instant deadline;
         public boolean loaded; // 화물이 로봇에 실려 있음
         public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
-        public DeliveryResult result; // 끝나기 전에는 null
-        public Instant finishedAt; // 전달하거나 반송한 시각
-        public boolean riskNotified;
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
     }
 
@@ -109,10 +126,16 @@ public class Mission {
     public List<String> allowedAgents = new ArrayList<>();
     public Agent.Odd serviceOdd;
     public Delivery delivery; // 배송 임무가 아니면 null
+    public Call call; // 호출 임무가 아니면 null
     public List<Trip> trips = new ArrayList<>();
     public List<Task> tasks = new ArrayList<>();
     public Map<String, List<Map<String, Object>>> exceptions = Map.of();
     public List<RuleRun> rules = new ArrayList<>();
+
+    /** 배송이나 호출이면 그 요청, 노선 임무이면 null */
+    public Request request() {
+        return delivery != null ? delivery : call;
+    }
 
     public Task task(String taskId) {
         return tasks.stream().filter(t -> t.id.equals(taskId)).findFirst().orElse(null);

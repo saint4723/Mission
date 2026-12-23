@@ -42,9 +42,9 @@ public class PlatformStore {
         return db.query("select data from mission where run = ? order by start_at, id", (r, i) -> json.readValue(r.getString(1), Mission.class), run);
     }
 
-    /** 이번 실행에서 받은 배송 요청 수 */
-    public int deliveries(int run) {
-        return db.queryForObject("select count(*) from mission where run = ? and data -> 'delivery' is not null", Integer.class, run);
+    /** 이번 실행에서 받은 배송 요청(delivery)이나 호출(call) 수 */
+    public int requests(int run, String kind) {
+        return db.queryForObject("select count(*) from mission where run = ? and data -> ? is not null", Integer.class, run, kind);
     }
 
     public void save(Mission m) {
