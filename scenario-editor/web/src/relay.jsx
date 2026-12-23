@@ -311,7 +311,7 @@ function HubForm({ x, lockers, onOpen, onAddLocker, placing, onRename }) {
       <section>
         <h3>운영 조건</h3>
         <div class="grid">
-          <Field label="동시에 할 수 있는 환적 수" hint="PBV가 설 수 있는 자리 수. 아직 플랫폼이 쓰지 않습니다">
+          <Field label="동시에 할 수 있는 환적 수" hint="PBV가 설 수 있는 자리 수. 비우면 1">
             <Num integer min={1} allowEmpty value={h.capacity} onChange={(v) => set((d) => setOrDelete(d, 'capacity', v))} />
           </Field>
           <Field label="옮길 수 있는 가장 큰 화물">

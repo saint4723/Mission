@@ -22,6 +22,7 @@ import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
+import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.assign.Allocator;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
@@ -64,6 +65,10 @@ public class MissionEngine {
     private static final Duration MEET_MARGIN = Duration.ofMinutes(2);
     /** 연계 배송은 어림이 거칠어 이만큼은 늦는 것으로 보지 않는다 */
     private static final int RELAY_TOLERANCE_SEC = 120;
+    /** 고장 난 PBV가 막고 있는 환적 자리는 언제 빌지 모르므로 이만큼 걸린다고 보고 어림한다 */
+    private static final Duration BLOCKED_BAY = Duration.ofHours(1);
+    /** 거점에서 이 거리 안에 멈춘 PBV는 환적 자리에 있는 것으로 본다 */
+    private static final double BAY_M = 10;
     /** 차량 자리마다 가까운 순서로 따져 볼 후보 수 */
     private static final int TEAM_CHOICES = 6;
 
@@ -78,6 +83,7 @@ public class MissionEngine {
     private ConfigSnapshot config;
     private Instant now = Instant.EPOCH;
     private int homeSeq;
+    private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
     public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, PlatformProperties props) {
         this.fleet = fleet;
@@ -91,15 +97,18 @@ public class MissionEngine {
 
     public void configure(ConfigSnapshot c) {
         config = c;
+        bayPlan = null;
     }
 
     /** 시계를 맞춘다. 서버를 켜거나 시뮬레이션을 새로 시작한 직후에는 아직 tick이 없었다. */
     public void clock(Instant t) {
         now = t;
+        bayPlan = null;
     }
 
     public void clear() {
         missions.clear();
+        bayPlan = null;
         dirty.clear();
     }
 
@@ -116,6 +125,7 @@ public class MissionEngine {
     }
 
     public void add(Mission m) {
+        bayPlan = null;
         missions.put(m.id, m);
         event("missionCreated", INFO, m, null, null, m.delivery != null ? m.title + " 접수: " + m.delivery.pickupName + "에서 싣고 " + hm(m.delivery.deadline) + "까지 전달"
                 + (m.relay == null ? "" : ", " + RelayPlanner.METHOD.get(m.relay.method) + " (" + String.join(", ", m.relay.hubs.stream().map(Mission.HubStop::name).toList()) + ")")
@@ -239,6 +249,7 @@ public class MissionEngine {
 
     public void tick(Instant t) {
         now = t;
+        bayPlan = null;
         for (Mission m : missions.values()) {
             if (m.state.isFinal()) continue;
             progress(m);
@@ -557,6 +568,14 @@ public class MissionEngine {
                 }
                 continue;
             }
+            if (t.bay != null && !t.bay.equals(bay(m, t.slot)) && !bayOpen(m, t)) {
+                if (!t.waitingReported) {
+                    t.waitingReported = true;
+                    dirty.add(m);
+                    event("hubFull", INFO, m, t, t.agentId, m.title + ": " + hubName(m, t.bay) + "의 환적 자리가 빌 때까지 " + t.agentId + "가 떠나지 않고 기다림");
+                }
+                continue;
+            }
             if (t.syncWith.stream().map(m::task).allMatch(o -> o.state != TaskState.WAITING || ready(m, o))) {
                 start(m, t);
                 continue;
@@ -571,6 +590,77 @@ public class MissionEngine {
                 exception(m, "deadlineRisk", t);
             }
         }
+    }
+
+    /** 이 자리의 PBV가 지금 차지하고 있는 중계거점. 그곳으로 가는 길이거나 그곳에 서 있다. 없으면 null */
+    private static String bay(Mission m, int slot) {
+        String hub = null;
+        for (Task t : m.slot(slot)) {
+            if (t.state == TaskState.FAILED) return null;
+            if (t.state != TaskState.WAITING) hub = t.bay;
+        }
+        return hub;
+    }
+
+    private int capacity(String hub) {
+        Map<String, Object> h = config.relayHubs().get(hub);
+        return h != null && h.get("capacity") instanceof Number n ? n.intValue() : 1; // 스키마의 기본값
+    }
+
+    private static String hubName(Mission m, String hub) {
+        return m.relay.hubs.stream().filter(h -> h.id().equals(hub)).findFirst().orElseThrow().name();
+    }
+
+    /** t의 거점으로 지금 떠나도 되는지 */
+    private boolean bayOpen(Mission m, Task t) {
+        List<Bays.Hold> holds = new ArrayList<>();
+        for (Mission o : missions.values()) {
+            if (o.relay == null || o.state.isFinal()) continue;
+            for (Task x : o.tasks) {
+                if (x.sameAgentAs != null || x.agentId == null) continue;
+                String hub = bay(o, x.slot);
+                if (hub != null) holds.add(new Bays.Hold(x.agentId, hub, o.slot(x.slot).stream().filter(w -> w.state == TaskState.WAITING && w.bay != null && !w.bay.equals(hub)).map(w -> w.bay).distinct().toList(),
+                        fleet.state(x.agentId).faulted()));
+            }
+        }
+        broken(holds.stream().map(Bays.Hold::agentId).toList()).forEach((id, hub) -> holds.add(new Bays.Hold(id, hub, List.of(), true)));
+        List<String> rest = m.slot(t.slot).stream().filter(w -> w.state == TaskState.WAITING && w.bay != null && !w.bay.equals(t.bay)).map(w -> w.bay).distinct().toList();
+        return Bays.allows(holds, new Bays.Hold(t.agentId, t.bay, rest, false), this::capacity);
+    }
+
+    /** 맡은 일은 없어졌지만 고장 나서 중계거점에 그대로 서 있는 PBV와 그 거점 */
+    private Map<String, String> broken(Collection<String> counted) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Agent a : fleet.agents()) {
+            VehicleState v = fleet.state(a.id());
+            if (v == null || !v.faulted() || counted.contains(a.id()) || !a.capabilities().contains("navigate.road")) continue;
+            config.relayHubs().forEach((id, h) -> {
+                if (Math.hypot(Docs.num(Docs.get(h, "location", "x")) - v.x(), Docs.num(Docs.get(h, "location", "y")) - v.y()) <= BAY_M) out.put(a.id(), id);
+            });
+        }
+        return out;
+    }
+
+    /** m의 차량이 만날 수 있는, 다른 임무가 환적 자리를 차지할 시간. 나중에 들어온 임무는 지금 이미 차지한 것만 따진다 */
+    private List<Bays.Visit> taken(Mission m) {
+        if (bayPlan == null) {
+            bayPlan = new LinkedHashMap<>();
+            List<String> holders = new ArrayList<>();
+            for (Mission o : missions.values()) {
+                if (o.relay == null || o.state.isFinal()) continue;
+                for (Task t : o.tasks) if (t.agentId != null && bay(o, t.slot) != null) holders.add(t.agentId);
+            }
+            bayPlan.put("", broken(holders).values().stream().map(hub -> new Bays.Visit(hub, now, now.plus(BLOCKED_BAY), true)).toList());
+            // 차량을 아직 정하지 않은 임무는 언제 시작할지 알 수 없어 넣지 않는다
+            for (Mission o : missions.values()) if (o.relay != null && !o.state.isFinal() && o.tasks.stream().anyMatch(t -> !t.state.isFinal() && t.agentId != null)) bayPlan.put(o.id, forecast(o, crew(o)).visits());
+        }
+        List<Bays.Visit> out = new ArrayList<>();
+        boolean before = true;
+        for (var e : bayPlan.entrySet()) {
+            if (e.getKey().equals(m.id)) before = false;
+            else for (Bays.Visit v : e.getValue()) if (before || v.held()) out.add(v);
+        }
+        return out;
     }
 
     private boolean ready(Mission m, Task t) {
@@ -660,16 +750,26 @@ public class MissionEngine {
     }
 
     private Map<String, Instant> forecast(Mission m) {
-        Map<Integer, Agent> team = new LinkedHashMap<>();
-        for (Task t : m.tasks) if (!t.state.isFinal() && t.agentId != null) team.putIfAbsent(t.slot, fleet.agent(t.agentId));
+        Map<Integer, Agent> team = crew(m);
         if (team.isEmpty()) team = team(m, m.allowedAgents, false, new LinkedHashMap<>());
-        return team == null ? Map.of() : forecast(m, team);
+        return team == null ? Map.of() : forecast(m, team).ends();
     }
 
-    private Map<String, Instant> forecast(Mission m, Map<Integer, Agent> team) {
+    private Map<Integer, Agent> crew(Mission m) {
+        Map<Integer, Agent> team = new LinkedHashMap<>();
+        for (Task t : m.tasks) if (!t.state.isFinal() && t.agentId != null) team.putIfAbsent(t.slot, fleet.agent(t.agentId));
+        return team;
+    }
+
+    private Forecast.Result forecast(Mission m, Map<Integer, Agent> team) {
         Map<Integer, VehicleState> at = new LinkedHashMap<>();
-        team.forEach((slot, a) -> at.put(slot, fleet.state(a.id())));
-        return Forecast.ends(m, team, at, now, cruise);
+        Map<Integer, String> holding = new LinkedHashMap<>();
+        team.forEach((slot, a) -> {
+            at.put(slot, fleet.state(a.id()));
+            String hub = bay(m, slot);
+            if (hub != null) holding.put(slot, hub);
+        });
+        return Forecast.of(m, team, at, holding, taken(m), this::capacity, MEET_MARGIN, now, cruise);
     }
 
     private static Task handover(Mission m) {
@@ -680,7 +780,7 @@ public class MissionEngine {
     public Instant tryRelay(Mission m, Map<String, String> why) {
         Map<Integer, Agent> team = team(m, m.allowedAgents, true, new LinkedHashMap<>());
         if (team == null) team = team(m, m.allowedAgents, false, why);
-        return team == null ? null : forecast(m, team).get(handover(m).id);
+        return team == null ? null : forecast(m, team).ends().get(handover(m).id);
     }
 
     private Instant relayEta(Mission m) {

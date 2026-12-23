@@ -78,7 +78,7 @@ async function drawMap(version, missions) {
     L.polygon(s.area, { color: '#7a3fa0', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
     all.push(...s.area);
   }
-  for (const h of d.hubs) L.circleMarker(h.at, { radius: 9, color: '#7a3fa0', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`${h.name} (${h.methods.join(', ')})`)).addTo(base);
+  for (const h of d.hubs) L.circleMarker(h.at, { radius: 9, color: '#7a3fa0', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`${h.name} (${h.methods.join(', ')}, PBV ${h.capacity}대까지)`)).addTo(base);
   for (const s of d.sites) {
     L.circleMarker(s.at, { radius: 5, color: '#1b2330', weight: 2, fillColor: '#ffd666', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
     if (all.length) all.push(s.at);
