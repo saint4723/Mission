@@ -2,15 +2,10 @@ package io.github.saint4723.mobilityops;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.net.CookieManager;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -33,44 +28,10 @@ class LoginTest extends PlatformTest {
     @Autowired org.springframework.context.ApplicationContext context;
     @Value("${local.server.port}") int port;
 
-    /** 쿠키를 기억하는 브라우저 하나 */
-    class Browser {
-        final CookieManager jar = new CookieManager();
-        final HttpClient http = HttpClient.newBuilder().cookieHandler(jar).build();
-        final String host;
-
+    /** 이 서버에 붙는 브라우저 하나 */
+    class Browser extends TestBrowser {
         Browser(String host) {
-            this.host = host;
-        }
-
-        String cookie(String name) {
-            return jar.getCookieStore().getCookies().stream().filter(c -> c.getName().equals(name)).map(c -> c.getValue()).findFirst().orElse("");
-        }
-
-        HttpResponse<String> get(String path, String... headers) {
-            return send(HttpRequest.newBuilder(URI.create("http://" + host + ":" + port + path)).GET(), headers);
-        }
-
-        HttpResponse<String> post(String path, String json) {
-            if (cookie("XSRF-TOKEN").isEmpty()) get("/api/session");
-            return send(HttpRequest.newBuilder(URI.create("http://" + host + ":" + port + path)).POST(HttpRequest.BodyPublishers.ofString(json)), "Content-Type", "application/json", "X-XSRF-TOKEN", cookie("XSRF-TOKEN"));
-        }
-
-        HttpResponse<String> login(String name, String pw) {
-            get("/api/session");
-            String form = "username=" + URLEncoder.encode(name, StandardCharsets.UTF_8) + "&password=" + URLEncoder.encode(pw, StandardCharsets.UTF_8);
-            var r = send(HttpRequest.newBuilder(URI.create("http://" + host + ":" + port + "/api/login")).POST(HttpRequest.BodyPublishers.ofString(form)), "Content-Type", "application/x-www-form-urlencoded", "X-XSRF-TOKEN", cookie("XSRF-TOKEN"));
-            get("/api/session");
-            return r;
-        }
-
-        private HttpResponse<String> send(HttpRequest.Builder b, String... headers) {
-            if (headers.length > 0) b.headers(headers);
-            try {
-                return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            } catch (Exception e) {
-                throw new AssertionError(e);
-            }
+            super(host, LoginTest.this.port);
         }
     }
 

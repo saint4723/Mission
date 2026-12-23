@@ -68,6 +68,24 @@ summary { cursor: pointer; font-weight: 600; }
 .track #messages { list-style: none; margin: 16px 0 0; padding: 0; }
 .track #messages li { padding: 8px 0; border-top: 1px solid #eceff3; }
 .track #messages time { margin-right: 10px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.track h2 { font-size: 16px; margin: 0 0 8px; }
+.ask .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.ask .tabs button { padding: 12px; font-size: 16px; }
+.ask .tabs [aria-pressed=true] { border-color: var(--blue); color: var(--blue); font-weight: 700; box-shadow: inset 0 0 0 1px var(--blue); }
+.ask p { margin: 4px 0; }
+.ask #closed, .ask #error { white-space: pre-line; }
+.ask .request, .ask .fields { gap: 10px; }
+.ask .fields { display: flex; flex-direction: column; }
+.ask .request label > select, .ask .request label > input { width: 230px; max-width: 65%; padding: 9px 10px; font-size: 16px; }
+.ask #map { order: 0; }
+.ask .leaflet-container { cursor: crosshair; }
+.ask .leaflet-container .pin { cursor: grab; }
+.ask #go { padding: 13px; font-size: 16px; font-weight: 600; background: var(--blue); border-color: var(--blue); color: #fff; }
+.ask #go:disabled { background: #8a93a1; border-color: #8a93a1; cursor: default; }
+.ask #mine { margin-bottom: 20px; }
+.ask #mineList { list-style: none; margin: 0; padding: 0; }
+.ask #mineList a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #eceff3; color: inherit; text-decoration: none; }
+.ask #mineList a:hover b { text-decoration: underline; }
 .login { background: #f4f5f7; }
 .login main { display: block; width: 100%; max-width: 380px; margin: 12vh auto 0; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
 .login main { flex: none; }

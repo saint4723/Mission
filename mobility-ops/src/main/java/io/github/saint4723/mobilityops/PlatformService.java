@@ -30,6 +30,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.store.PlatformStore;
@@ -275,7 +276,7 @@ public class PlatformService {
                 soonest = at;
             }
         }
-        if (best == null) throw new IllegalArgumentException("지금 이 요청을 나를 방법이 없습니다. " + String.join(" / ", options.reasons()));
+        if (best == null) throw new Rejected("지금 이 요청을 나를 방법이 없습니다", ". " + String.join(" / ", options.reasons()));
         if (best.delivery.simNoRecipient) sim.noRecipient(best.id);
         engine.add(best);
         save(true);
@@ -324,6 +325,12 @@ public class PlatformService {
 
     public synchronized void cancel(String id) {
         engine.cancel(id);
+        save(true);
+    }
+
+    /** 고객이 자기 요청을 취소한다. 화물을 맡겼거나 승객이 탄 뒤에는 운영자만 할 수 있다. */
+    public synchronized void cancelByCustomer(String id) {
+        engine.cancelByCustomer(id);
         save(true);
     }
 
