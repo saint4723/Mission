@@ -1,0 +1,19 @@
+# 연계 배송 시험용 ODD 구역 (좌표·조건은 시험용 가상값). 두 중계거점 둘레의 보도를 하나로 묶었다
+apiVersion: mission.platform/v1alpha1
+kind: OddZoneSet
+metadata:
+  id: relay-demo-odd
+  title: 연계 배송 시험 구역
+zones:
+  - id: relay-walk-zone
+    name: 연계 시험 보도
+    area:
+      - { mapId: demo-map, x: 100, y: -100 }
+      - { mapId: demo-map, x: 2600, y: -100 }
+      - { mapId: demo-map, x: 2600, y: 1900 }
+      - { mapId: demo-map, x: 100, y: 1900 }
+    roadTypes: [sidewalk, crosswalk]
+    maxSpeedKph: 6
+    timeOfDay: [day]
+    weather: [clear]
+    sidewalk: { minWidthM: 1.5, maxSlopePct: 8 }

@@ -15,11 +15,18 @@ import java.util.Set;
 
 import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 
 /** 한 번에 읽어 검증을 마친 설정 묶음. 문서는 id로 찾는다. */
 public record ConfigSnapshot(Path source, Instant loadedAt, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
                              Map<String, Map<String, Object>> sites, Map<String, Agent> agents, Map<String, Map<String, Object>> services,
-                             Map<String, Map<String, Object>> assignments, Map<String, Map<String, Object>> templates, List<String> notices) {
+                             Map<String, Map<String, Object>> assignments, Map<String, Map<String, Object>> templates, Map<String, Map<String, Object>> relayHubs,
+                             Map<String, Map<String, Object>> lockers, List<String> notices) {
+
+    /** 이 환적 방식의 연계 배송 템플릿. 없으면 null */
+    public Map<String, Object> relayTemplate(String method) {
+        return templates.values().stream().filter(t -> method.equals(Docs.str(t, "metadata", "transferMethod"))).findFirst().orElse(null);
+    }
 
     /** date의 time에 이 서비스에 배정된 차량 */
     public List<String> assignedAgents(String serviceId, LocalDate date, LocalTime time) {
@@ -60,6 +67,12 @@ public record ConfigSnapshot(Path source, Instant loadedAt, Map<String, Map<Stri
         if (today.isEmpty()) return "운영하지 않는 요일입니다";
         if (today.stream().anyMatch(h -> minute >= minutes(h.get("from")) && minute < minutes(h.get("to")))) return null;
         return "운영 시간이 아닙니다 (그날 " + String.join(", ", today.stream().map(h -> h.get("from") + "~" + h.get("to")).toList()) + ")";
+    }
+
+    /** "08:00-20:00" 같은 시간대 가운데 at이 드는 것이 있는지. 시간대가 없으면 늘 열려 있는 것이다 */
+    public static boolean within(List<String> hours, Instant at) {
+        int minute = at.atZone(RouteMissionPlanner.KST).toLocalTime().toSecondOfDay() / 60;
+        return hours.isEmpty() || hours.stream().map(h -> h.split("-")).anyMatch(h -> minute >= minutes(h[0]) && minute < minutes(h[1]));
     }
 
     /** mon, tue, ... */

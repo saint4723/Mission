@@ -1,0 +1,29 @@
+# 서비스 설정 예시: PBV와 실외 배송로봇의 연계 배송 (좌표는 시험용 가상값)
+# 배송로봇이 걸어가기 먼 거리를 PBV가 중계거점 사이로 나른다. 환적 방식은 요청이 정하거나 플랫폼이 고른다.
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: relay-sejong-demo
+  title: 세종 연계 배송 시험
+serviceType: relay-delivery
+hours:
+  - days: [mon, tue, wed, thu, fri, sat, sun]
+    from: "09:00"
+    to: "19:00"
+area:
+  - { mapId: demo-map, x: 100, y: -100 }
+  - { mapId: demo-map, x: 2600, y: -100 }
+  - { mapId: demo-map, x: 2600, y: 1900 }
+  - { mapId: demo-map, x: 100, y: 1900 }
+odd:
+  zones: [road-zone, relay-walk-zone]
+  timeOfDay: [day]
+  weather: [clear]
+relayDelivery:
+  relayHubs: [RH-WEST, RH-EAST]
+  transferMethods: [staffManual, lockerVia, robotBoarding, direct]
+  maxWeightKg: 20
+  sizes: [S, M]
+  temperatures: [ambient, chilled]
+  handoverMethods: [pin, qr]
+  handoverWaitMin: 10

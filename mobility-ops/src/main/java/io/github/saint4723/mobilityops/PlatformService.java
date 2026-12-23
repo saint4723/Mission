@@ -6,7 +6,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -27,6 +29,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.store.PlatformStore;
 import jakarta.annotation.PostConstruct;
@@ -47,6 +50,7 @@ public class PlatformService {
     private final RouteMissionPlanner planner;
     private final DeliveryPlanner deliveries;
     private final CallPlanner calls;
+    private final RelayPlanner relays;
     private final FleetRegistry fleet;
     private final SimulatorLink sim;
     private final EventLog events;
@@ -64,13 +68,14 @@ public class PlatformService {
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
-    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, FleetRegistry fleet, SimulatorLink sim,
+    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
                            EventLog events, PlatformStore store, TransactionTemplate tx, PlatformProperties props) {
         this.loader = loader;
         this.engine = engine;
         this.planner = planner;
         this.deliveries = deliveries;
         this.calls = calls;
+        this.relays = relays;
         this.fleet = fleet;
         this.sim = sim;
         this.events = events;
@@ -246,6 +251,36 @@ public class PlatformService {
 
     public synchronized String randomOrder(String serviceId) {
         return order(deliveries.random(config, serviceId));
+    }
+
+    // ---------- 연계 배송 ----------
+
+    /** 연계 배송 요청을 받는다. 할 수 있는 환적 방식과 중계거점 가운데 가장 빨리 전달할 것을 고른다. */
+    public synchronized String relay(RelayPlanner.Request q) {
+        save(true);
+        Map<String, Integer> lockerUse = new LinkedHashMap<>();
+        for (Mission o : engine.missions()) if (o.relay != null && o.relay.locker != null && !o.state.isFinal() && o.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())) lockerUse.merge(o.relay.locker, 1, Integer::sum);
+        RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, lockerUse);
+        Mission best = null;
+        Instant soonest = null;
+        for (Mission m : options.missions()) {
+            Map<String, String> why = new LinkedHashMap<>();
+            Instant at = engine.tryRelay(m, why);
+            if (at == null) options.reasons().add(RelayPlanner.METHOD.get(m.relay.method) + ": " + String.join(", ", why.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList()));
+            else if (soonest == null || at.isBefore(soonest)) {
+                best = m;
+                soonest = at;
+            }
+        }
+        if (best == null) throw new IllegalArgumentException("지금 이 요청을 나를 방법이 없습니다. " + String.join(" / ", options.reasons()));
+        if (best.delivery.simNoRecipient) sim.noRecipient(best.id);
+        engine.add(best);
+        save(true);
+        return best.id;
+    }
+
+    public synchronized String randomRelay(String serviceId) {
+        return relay(relays.random(config, serviceId));
     }
 
     // ---------- 차량 호출 ----------

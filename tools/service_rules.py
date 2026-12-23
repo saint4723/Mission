@@ -6,7 +6,9 @@ validate.py가 부른다. 브라우저 에디터(scenario-editor/web/src/rules.j
 - 서비스 설정: 운영 시간 from < to, ODD 구역이 있는지, 템플릿이 있는지
   PBV 노선 서비스: 노선이 있는지, 노선의 ODD 구역이 서비스 ODD에 들어 있는지, 차고지가 차량 등록의 차고지(depot)인지
   호출형 DRT: 정차 금지 구역 id 중복, 요청당 최대 인원을 태울 차량이 있는지  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
-- 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지,
+  연계 배송: 중계거점이 relay-hubs/에 있는지, 환적 방식마다 그 방식을 쓸 수 있는 거점이 있는지
+- 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지
+  (연계 배송은 도로와 보도를 나눠 맡으므로 서비스 구역 가운데 하나만 다녀도 된다),
   호출형 DRT 차량 정원이 요청당 최대 인원 이상인지,
   같은 차량이 같은 시간에 두 서비스에 겹치는지
 """
@@ -15,17 +17,26 @@ from pathlib import Path
 import yaml
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-# 서비스 종류별로 차량이 갖춰야 할 능력
+# 서비스 종류별로 쓸 수 있는 차량 종류와 그 차량이 갖춰야 할 능력
 SERVICE_NEEDS = {
-    "pbvRoute": ("pbv", {"navigate.road", "passenger.board", "passenger.carry"}),
-    "drt": ("pbv", {"navigate.road", "passenger.board", "passenger.carry"}),
-    "robotDelivery": ("robot", {"navigate.sidewalk", "cargo.carry"}),
+    "pbvRoute": {"pbv": {"navigate.road", "passenger.board", "passenger.carry"}},
+    "drt": {"pbv": {"navigate.road", "passenger.board", "passenger.carry"}},
+    "robotDelivery": {"robot": {"navigate.sidewalk", "cargo.carry"}},
+    "relayDelivery": {"pbv": {"navigate.road"}, "robot": {"navigate.sidewalk", "cargo.carry"}},
 }
 AGENT_NEEDS = {"pbv": {"navigate.road"}, "robot": {"navigate.sidewalk"}}
 # 할당 항목 종류 → 서비스 설정의 serviceType
-SERVICE_TYPE_OF_KIND = {"pbvRoute": "pbv-route", "drt": "drt", "robotDelivery": "robot-delivery"}
+SERVICE_TYPE_OF_KIND = {"pbvRoute": "pbv-route", "drt": "drt", "robotDelivery": "robot-delivery", "relayDelivery": "relay-delivery"}
 DEFAULT_TEMPLATE = {"pbv-route": "pbv-fixed-route", "drt": "drt-trip", "robot-delivery": "robot-parcel-delivery"}
-BLOCK = {"pbv-route": "pbvRoute", "drt": "drt", "robot-delivery": "robotDelivery"}
+BLOCK = {"pbv-route": "pbvRoute", "drt": "drt", "robot-delivery": "robotDelivery", "relay-delivery": "relayDelivery"}
+# 환적 방식마다 필요한 거점: (방식, 그 방식을 쓸 수 있어야 하는 거점 수). 보관함 경유는 도착지에서 현장요원이 꺼낸다
+METHOD_HUBS = {
+    "staffManual": [("staffManual", 2)],
+    "lockerVia": [("lockerVia", 1), ("staffManual", 1)],
+    "robotBoarding": [("robotBoarding", 2)],
+    "direct": [("direct", 1)],
+}
+METHOD_LABEL = {"staffManual": "현장요원 수작업", "lockerVia": "무인보관함 경유", "robotBoarding": "로봇 탑승", "direct": "직접 환적"}
 TIME_LABEL = {"day": "주간", "night": "야간"}
 WEATHER_LABEL = {"clear": "맑음", "rain": "비", "snow": "눈", "fog": "안개"}
 
@@ -48,7 +59,11 @@ def _docs(root, folder, kind):
 
 def load_registry(root):
     """저장소 전체의 ODD 구역·노선·거점·차량·서비스 설정 (참조 확인용)."""
-    sites, agents, services, zones, routes = {}, {}, {}, {}, {}
+    sites, agents, services, zones, routes, hubs = {}, {}, {}, {}, {}, {}
+    for doc in _docs(root, "relay-hubs", "RelayHubSet"):
+        for h in doc.get("hubs") or []:
+            if isinstance(h, dict) and h.get("id"):
+                hubs[h["id"]] = h
     for doc in _docs(root, "odd", "OddZoneSet"):
         for z in doc.get("zones") or []:
             if isinstance(z, dict) and z.get("id"):
@@ -68,7 +83,7 @@ def load_registry(root):
         sid = (doc.get("metadata") or {}).get("id")
         if sid:
             services[sid] = doc
-    return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes}
+    return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes, "relayHubs": hubs}
 
 
 def _dup(ids, what):
@@ -86,6 +101,16 @@ def _zone_refs(odd, registry, where):
 
 
 def odd_gaps(agent, svc):
+    """차량 ODD가 서비스 ODD를 덮지 못하는 점들."""
+    if svc.get("serviceType") != "relay-delivery" or not svc.get("odd") or not agent.get("odd"):
+        return _odd_gaps(agent, svc)
+    shared = [z for z in svc["odd"]["zones"] if z in agent["odd"]["zones"]]
+    if not shared:
+        return [f"구역 {', '.join(svc['odd']['zones'])} 중 다닐 수 있는 곳이 없음"]
+    return _odd_gaps(agent, {"odd": {**svc["odd"], "zones": shared}})
+
+
+def _odd_gaps(agent, svc):
     """차량 ODD가 서비스 ODD를 덮지 못하는 점들. 차량이 시간대·날씨를 적지 않았으면 제한 없음으로 본다."""
     need = svc.get("odd")
     if not need:
@@ -151,6 +176,8 @@ def check_service(doc, registry, templates):
         caps = [a.get("passengerCapacity", 0) for a in registry["agents"].values() if a.get("type") == "pbv"]
         if party and caps and party > max(caps):
             errs.append(f"drt.maxPartySize: 요청당 최대 인원 {party}명을 태울 수 있는 등록 차량이 없음 (최대 정원 {max(caps)}명)")
+    elif st == "relay-delivery":
+        return errs + _check_relay(doc, registry)
     else:
         for h in block["hubs"]:
             site = registry["sites"].get(h)
@@ -161,6 +188,19 @@ def check_service(doc, registry, templates):
     tpl = block.get("template", DEFAULT_TEMPLATE[st])
     if tpl not in names:
         errs.append(f"{BLOCK[st]}.template: templates/에 없는 템플릿 '{tpl}'")
+    return errs
+
+
+def _check_relay(doc, registry):
+    block = doc["relayDelivery"]
+    errs = [f"relayDelivery.relayHubs: relay-hubs/에 없는 중계거점 '{h}'" for h in block["relayHubs"] if h not in registry["relayHubs"]]
+    if errs:
+        return errs
+    hubs = [registry["relayHubs"][h] for h in block["relayHubs"]]
+    for m in block["transferMethods"]:
+        if len(hubs) < sum(n for _, n in METHOD_HUBS[m]) or any(sum(need in h["methods"] for h in hubs) < n for need, n in METHOD_HUBS[m]):
+            want = ", ".join(f"{METHOD_LABEL[need]} 거점 {n}곳" for need, n in METHOD_HUBS[m])
+            errs.append(f"relayDelivery.transferMethods: {METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 {want})")
     return errs
 
 
@@ -190,21 +230,25 @@ def check_assignment(doc, registry):
         elif svc.get("serviceType") != want:
             errs.append(f"{where}.service: '{ref}'는 {svc.get('serviceType')} 서비스라 {kind}에 쓸 수 없음")
             svc = None
-        agent_type, caps = SERVICE_NEEDS[kind]
+        needs = SERVICE_NEEDS[kind]
         for aid in e["agents"]:
             a = registry["agents"].get(aid)
             if a is None:
                 errs.append(f"{where}.agents: fleet/에 없는 차량 '{aid}'")
                 continue
-            if a.get("type") != agent_type:
+            fits = a.get("type") in needs
+            caps = needs.get(a.get("type"), set())
+            if not fits:
                 errs.append(f"{where}.agents: {aid}는 {a.get('type')}라 {kind} 서비스에 쓸 수 없음")
             elif not caps <= set(a.get("capabilities") or []):
                 errs.append(f"{where}.agents: {aid}에 필요한 능력 없음 {sorted(caps - set(a.get('capabilities') or []))}")
-            if svc is not None and a.get("type") == agent_type and kind == "drt":
+            elif kind == "relayDelivery" and not {"cargo.carry", "robot.carry"} & set(a["capabilities"]):
+                errs.append(f"{where}.agents: {aid}는 화물(cargo.carry)도 로봇(robot.carry)도 실을 수 없음")
+            if svc is not None and fits and kind == "drt":
                 party = svc["drt"].get("maxPartySize")
                 if party and a.get("passengerCapacity", 0) < party:
                     errs.append(f"{where}.agents: {aid} 정원 {a.get('passengerCapacity')}명 < 요청당 최대 인원 {party}명")
-            if svc is not None and a.get("type") == agent_type:
+            if svc is not None and fits:
                 for g in odd_gaps(a, svc):
                     errs.append(f"{where}.agents: {aid} ODD 불일치: {g}")
             for d, s, t in _slots(e):

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 import io.github.saint4723.mobilityops.mission.CallPlanner.Request;
@@ -296,7 +297,8 @@ class CallTest extends PlatformTest {
         assertTrue(msg.contains(why), msg);
     }
 
-    @Test
+    /** 받은 호출은 약속한 시각을 지켜 모두 태운다. 차례가 어긋나는 일은 가끔만 생기므로 여러 번 돌려 본다 */
+    @RepeatedTest(15)
     void randomCallsEnd() {
         int taken = 0;
         for (int i = 0; i < 60; i++) {

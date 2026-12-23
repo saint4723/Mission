@@ -1,0 +1,17 @@
+# 연계 배송 시험용 무인보관함 (좌표와 이름은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: LockerSet
+metadata:
+  id: relay-demo
+  version: "0.1.0"
+  title: 연계 배송 시험 무인보관함
+lockers:
+  - id: LK-WEST
+    name: 서쪽 무인보관함
+    location: { mapId: demo-map, x: 515, y: 315 }
+    stopPoint: { mapId: demo-map, x: 515, y: 311, theta: 1.57 }
+    handoverModes: [solutionLed]
+    compartments:
+      - { size: S, count: 6 }
+      - { size: M, count: 4 }
+    zone: relay-walk-zone

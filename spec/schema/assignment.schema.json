@@ -71,12 +71,13 @@
                 "enum": [
                   "pbvRoute",
                   "drt",
-                  "robotDelivery"
+                  "robotDelivery",
+                  "relayDelivery"
                 ]
               },
               "ref": {
                 "type": "string",
-                "description": "서비스 설정 id (services/). pbvRoute=PBV 노선 서비스(pbv-route), drt=DRT, robotDelivery=배송로봇 배송"
+                "description": "서비스 설정 id (services/). pbvRoute=PBV 노선 서비스(pbv-route), drt=DRT, robotDelivery=배송로봇 배송, relayDelivery=연계 배송(PBV와 배송로봇을 함께 배정)"
               }
             }
           },

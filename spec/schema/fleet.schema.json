@@ -115,8 +115,8 @@
         },
         "passengerCapacity": {
           "type": "integer",
-          "minimum": 1,
-          "description": "승객 정원 (PBV)"
+          "minimum": 0,
+          "description": "승객 정원 (PBV). 화물 전용이면 0"
         },
         "cargo": {
           "type": "object",

@@ -1,0 +1,64 @@
+# 연계 배송 시험용 차량 (좌표·식별자는 시험용 가상값). 화물과 배송로봇을 함께 실을 수 있는 PBV와, 양쪽 중계거점의 배송로봇
+apiVersion: mission.platform/v1alpha1
+kind: Fleet
+metadata:
+  id: relay-demo-fleet
+  title: 연계 배송 시험 차량
+sites:
+  - id: depot-relay
+    name: 화물 PBV 차고지
+    kind: depot
+    location: { mapId: demo-map, x: 900, y: 500 }
+  - id: base-relay-west
+    name: 서쪽 로봇 거점
+    kind: robotBase
+    location: { mapId: demo-map, x: 450, y: 250 }
+  - id: base-relay-east
+    name: 동쪽 로봇 거점
+    kind: robotBase
+    location: { mapId: demo-map, x: 2250, y: 1450 }
+agents:
+  - id: PBV-11
+    type: pbv
+    name: 화물 PBV 1호
+    capabilities: [navigate.road, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, robot.carry]
+    passengerCapacity: 0   # 사람은 태우지 않는다
+    cargo: { maxWeightKg: 300, sizes: [S, M, L], temperatures: [ambient, chilled] }
+    home: depot-relay
+    odd: { zones: [road-zone], timeOfDay: [day, night], weather: [clear, rain, fog], maxSpeedKph: 50 }
+  - id: PBV-12
+    type: pbv
+    name: 화물 PBV 2호
+    capabilities: [navigate.road, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, robot.carry]
+    passengerCapacity: 0   # 사람은 태우지 않는다
+    cargo: { maxWeightKg: 300, sizes: [S, M, L], temperatures: [ambient, chilled] }
+    home: depot-relay
+    odd: { zones: [road-zone], timeOfDay: [day, night], weather: [clear, rain, fog], maxSpeedKph: 50 }
+  - id: DR-11
+    type: robot
+    name: 연계 배송로봇 1호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo: { maxWeightKg: 20, sizes: [S, M], temperatures: [ambient, chilled] }
+    home: base-relay-west
+    odd: { zones: [relay-walk-zone], timeOfDay: [day], weather: [clear], maxSpeedKph: 6, minSidewalkWidthM: 1.2, maxSlopePct: 10 }
+  - id: DR-12
+    type: robot
+    name: 연계 배송로봇 2호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo: { maxWeightKg: 20, sizes: [S, M], temperatures: [ambient, chilled] }
+    home: base-relay-west
+    odd: { zones: [relay-walk-zone], timeOfDay: [day], weather: [clear], maxSpeedKph: 6, minSidewalkWidthM: 1.2, maxSlopePct: 10 }
+  - id: DR-13
+    type: robot
+    name: 연계 배송로봇 3호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo: { maxWeightKg: 20, sizes: [S, M], temperatures: [ambient, chilled] }
+    home: base-relay-east
+    odd: { zones: [relay-walk-zone], timeOfDay: [day], weather: [clear], maxSpeedKph: 6, minSidewalkWidthM: 1.2, maxSlopePct: 10 }
+  - id: DR-14
+    type: robot
+    name: 연계 배송로봇 4호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo: { maxWeightKg: 20, sizes: [S, M], temperatures: [ambient, chilled] }
+    home: base-relay-east
+    odd: { zones: [relay-walk-zone], timeOfDay: [day], weather: [clear], maxSpeedKph: 6, minSidewalkWidthM: 1.2, maxSlopePct: 10 }
