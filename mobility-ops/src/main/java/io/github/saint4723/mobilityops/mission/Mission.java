@@ -1,7 +1,9 @@
 package io.github.saint4723.mobilityops.mission;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -40,8 +42,8 @@ public class Mission {
         public boolean riskNotified;
     }
 
-    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것 */
-    public enum Result { DELIVERED, RETURNED, FAILED }
+    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이 나타나지 않은 것 */
+    public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW }
 
     /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
     public abstract static class Request {
@@ -52,6 +54,16 @@ public class Mission {
         public Result result; // 끝나기 전에는 null
         public Instant finishedAt;
         public boolean riskNotified;
+        public boolean soonNotified; // 곧 도착한다고 알렸음
+        public String token = newToken(); // 고객 화면의 열쇠. 아는 사람만 이 요청을 볼 수 있다
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static String newToken() {
+        byte[] b = new byte[18];
+        RANDOM.nextBytes(b);
+        return Base64.getUrlEncoder().encodeToString(b);
     }
 
     /** 호출형 운행. 한 팀만 태운다 */
@@ -65,6 +77,9 @@ public class Mission {
         public boolean stranded; // 고장 난 차량 안에서 대체 차량을 기다림
         public String strandedIn; // 그 고장 난 차량
         public Instant boardedAt;
+        public Instant arrivedAt; // 탑승지에 도착한 때
+        public int boardingWaitMin; // 승객이 나타나지 않을 때 기다리는 시간
+        public boolean simNoPassenger; // 시뮬레이션: 승객이 나타나지 않음
     }
 
     /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
@@ -141,6 +156,7 @@ public class Mission {
     public String routeId;
     public State state = State.CREATED;
     public boolean held; // 운영자가 보류함
+    public boolean cancelling; // 운영자가 취소하는 중이거나 취소했음
     public boolean withdrawn; // 시작하기 전에 설정이 바뀌어 새 임무로 대신함. 화면에는 보이지 않는다
     public String warning; // 계획 단계에서 발견한 문제 (차량 부족 등)
     public Instant startAt; // 첫 회차 출발

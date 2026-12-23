@@ -209,7 +209,7 @@ public final class TemplateExpander {
             case "handover" -> List.of(Step.act("give".equals(Docs.str(a, "params", "role")) ? Step.Type.GIVE : Step.Type.RECEIVE, null, null, no));
             case "board" -> List.of(Step.act(Step.Type.BOARD, null, null, no));
             case "alight" -> List.of(Step.act(Step.Type.ALIGHT, null, null, no).at(Docs.num(meetingAt.get("x")), Docs.num(meetingAt.get("y"))));
-            case "waitFor" -> List.of(Step.act(switch (String.valueOf(Docs.str(a, "params", "event"))) {
+            case "waitFor" -> "passengersBoarded".equals(Docs.str(a, "params", "event")) ? List.of(Step.act(Step.Type.WAIT_PASSENGERS, intOf(eval(Docs.get(a, "params", "timeoutMin"))) * 60, null, no)) : List.of(Step.act(switch (String.valueOf(Docs.str(a, "params", "event"))) {
                 case "robotBoarded" -> Step.Type.WAIT_BOARDED;
                 case "robotAlighted" -> Step.Type.WAIT_ALIGHTED;
                 default -> throw new IllegalArgumentException("지원하지 않는 waitFor: " + Docs.str(a, "params", "event"));

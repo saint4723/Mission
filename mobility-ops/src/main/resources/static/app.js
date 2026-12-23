@@ -23,9 +23,13 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
-async function post(path, body = {}) {
+const token = () => decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
+const send = (path, body = {}) => fetch('/api' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token() }, body: JSON.stringify(body) });
+
+async function post(path, body) {
   try {
-    const r = await fetch('/api' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await send(path, body);
+    if (r.status === 401) location.replace('/login.html');
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `요청 실패 (${r.status})`);
     $('net').textContent = '';
   } catch (e) {
@@ -51,7 +55,9 @@ async function drawMap(version, missions) {
   const key = active.join();
   if (version === mapVersion && key === mapRoutes) return;
   const fit = version !== mapVersion || !fitted;
-  const d = await (await fetch('/api/map')).json();
+  const r = await fetch('/api/map');
+  if (!r.ok) return;
+  const d = await r.json();
   mapVersion = version;
   mapRoutes = key;
   fillRequests(d);
@@ -224,7 +230,7 @@ $('callSvc').onchange = fillCall;
 $('callForm').onsubmit = async (e) => {
   e.preventDefault();
   const ok = await request('/calls', {
-    serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null,
+    serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked,
   }, 'callError');
   if (!ok) return;
   from.set(null);
@@ -262,11 +268,11 @@ function paint(id, data, build) {
 }
 
 function missionActions(m, what) {
-  if (FINAL.includes(m.state)) return null;
+  const track = m.track ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
+  if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
-  return el('div', { class: 'actions' },
-    m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
-    m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }));
+  return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
+    me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), track);
 }
 
 function deliveryCard(m) {
@@ -329,7 +335,7 @@ function callCard(m) {
   const when = c.boardedAt ? `${t(c.boardedAt)} 탑승` + (c.result === 'DELIVERED' ? `, ${t(c.finishedAt)} 하차` : c.eta ? `, 하차 예상 ${t(c.eta)}` : '')
     : `${c.reserved ? '예약 ' : '탑승 예정 '}${t(c.deadline)}` + (c.eta ? `, 도착 예상 ${t(c.eta)}` : '');
   const state = !final ? (agent ? STATE[m.state] : c.reserved && m.state === 'PLANNED' ? '예약됨' : m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state])
-    : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
+    : c.result === 'NO_SHOW' ? '미탑승' : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: `${m.title} (${c.passengers}명)` }), el('span', { class: 'state s-' + m.state, textContent: state })),
     el('div', { class: late ? 'WARN' : 'soft', textContent: when }),
@@ -350,7 +356,7 @@ function missionList(all) {
   const done = all.filter((m) => request(m) && FINAL.includes(m.state)).reverse();
   const count = (r, kind) => done.filter((m) => m[kind] && (!r || m[kind].result === r)).length;
   const summary = [
-    count(null, 'call') ? `호출 ${count(null, 'call')}건 중 ${count('DELIVERED', 'call')}건 운행` : '',
+    count(null, 'call') ? `호출 ${count(null, 'call')}건 중 ${count('DELIVERED', 'call')}건 운행` + (count('NO_SHOW', 'call') ? `, ${count('NO_SHOW', 'call')}건 미탑승` : '') : '',
     count(null, 'delivery') ? `배송 ${count(null, 'delivery')}건 중 ${count('DELIVERED', 'delivery')}건 전달, ${count('RETURNED', 'delivery')}건 반송` : '',
   ].filter(Boolean).join(' / ');
   return [
@@ -383,7 +389,31 @@ function vehicleCard(v) {
     el('div', { class: 'row' }, el('b', { textContent: `${v.id} ${v.name || ''}` }), el('span', { class: 'state s-' + v.mode, textContent: MODE[v.mode] })),
     el('div', { class: 'row' },
       el('span', { class: 'soft', textContent: `배터리 ${v.batteryPct}%` + (v.mode === 'MOVING' ? `, ${v.speedKph} km/h` : '') + (v.task ? `, ${v.task}` : '') }),
-      el('button', { type: 'button', textContent: broken ? '수리' : '고장 내기', onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${broken ? 'repair' : 'fault'}`) })));
+      el('button', { type: 'button', class: 'operate', textContent: broken ? '수리' : '고장 내기', onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${broken ? 'repair' : 'fault'}`) })));
+}
+
+// ---------- 운영자 알림 ----------
+/** 이 화면을 보고 있지 않아도 알 수 있게 확인할 일을 컴퓨터의 알림으로 띄운다. 켠 것은 이 브라우저에만 기억한다. */
+let told = null;
+const notifying = () => 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('notify') === 'on';
+function showNotify() {
+  $('notify').hidden = !('Notification' in window);
+  $('notify').textContent = notifying() ? '알림 끄기' : '알림 켜기';
+}
+$('notify').onclick = async () => {
+  const on = !notifying();
+  if (on && (await Notification.requestPermission()) !== 'granted') $('net').textContent = '브라우저가 알림을 막고 있습니다. 주소창 왼쪽의 사이트 설정에서 알림을 허용해 주세요.';
+  localStorage.setItem('notify', on ? 'on' : 'off');
+  showNotify();
+};
+showNotify();
+function tellAlerts(alerts) {
+  document.title = (alerts.length ? `(${alerts.length}) ` : '') + '통합 관제';
+  const fresh = told === null ? [] : alerts.filter((a) => a.seq > told);
+  told = Math.max(told ?? 0, ...alerts.map((a) => a.seq));
+  if (!fresh.length || !notifying()) return;
+  const n = new Notification(fresh.length > 1 ? `확인할 일 ${fresh.length}건` : '확인할 일', { body: fresh.slice(0, 3).map((a) => a.message).join('\n'), tag: 'alerts', renotify: true });
+  n.onclick = () => (window.focus(), n.close());
 }
 
 let seq = 0;
@@ -400,6 +430,7 @@ async function load() {
   let s;
   try {
     const r = await fetch('/api/snapshot?after=' + seq);
+    if (r.status === 401) return location.replace('/login.html');
     if (!r.ok) throw new Error();
     s = await r.json();
     if (run !== null && s.run !== run) { // 새 시뮬레이션이 시작됨: 기록을 처음부터 다시 받는다
@@ -420,9 +451,10 @@ async function load() {
   $('pause').onclick = () => post('/clock', { paused: !s.paused });
   if (document.activeElement !== $('speed')) $('speed').value = String(s.speed);
 
+  tellAlerts(s.alerts);
   paint('alerts', s.alerts, () => s.alerts.map((a) => el('div', { class: 'alert' },
     el('b', { textContent: `${t(a.at)} 확인 필요` }), el('div', { textContent: a.message }),
-    el('button', { type: 'button', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) }))));
+    el('button', { type: 'button', class: 'operate', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) }))));
   paint('missions', s.missions, () => (s.missions.length ? missionList(s.missions)
     : el('p', { class: 'soft', textContent: '이 날짜에 운행할 임무가 없습니다. 배정표의 기간과 요일을 확인하세요.' })));
   paint('vehicles', s.vehicles, () => s.vehicles.map(vehicleCard));
@@ -430,8 +462,9 @@ async function load() {
     seq = s.events.at(-1).seq;
     events = [...events, ...s.events].slice(-300);
   }
-  paint('events', events.map((e) => e.seq), () => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: t(e.at) }), el('span', { class: e.level, textContent: e.message }))));
+  paint('events', events.map((e) => e.seq), () => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: t(e.at) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') }))));
   paint('config', s.config, () => [
+    el('div', { class: 'soft', textContent: s.config.webhook }),
     s.config.errors.length ? el('div', { class: 'ALERT' }, '설정 오류가 있어 적용하지 않았습니다.', el('ul', {}, ...s.config.errors.map((x) => el('li', { textContent: x })))) : el('div', { class: 'soft', textContent: '설정 파일에 오류가 없습니다.' }),
     s.config.notices.length ? el('ul', {}, ...s.config.notices.map((x) => el('li', { textContent: x }))) : '',
   ]);
@@ -451,5 +484,74 @@ $('reset').onsubmit = (e) => {
   e.preventDefault();
   if (confirm('지금 시뮬레이션을 끝내고 이 시각부터 다시 시작할까요? 지난 기록은 DB에 남습니다.')) post('/sim/reset', { start: $('start').value });
 };
-refresh();
-setInterval(refresh, 1000);
+
+// ---------- 계정 ----------
+const ROLE = { VIEWER: '보기만', OPERATOR: '운영자', ADMIN: '관리자' };
+let me = {};
+let target = null; // 관리자가 비밀번호를 새로 정해 줄 계정. 내 비밀번호이면 null
+
+async function call(path, body, errorId) {
+  const r = await send(path, body).catch(() => null);
+  const err = !r ? '서버와 연결할 수 없습니다' : r.ok ? '' : (await r.json().catch(() => ({}))).error || `요청 실패 (${r.status})`;
+  $(errorId).textContent = err;
+  return !err;
+}
+
+async function showAccounts() {
+  const list = await (await fetch('/api/accounts')).json();
+  $('accountRows').replaceChildren(...list.map((a) => {
+    const path = `/accounts/${encodeURIComponent(a.username)}`;
+    const role = el('select', { onchange: async () => { await call(path, { role: role.value }, 'accountError'); if (a.username === me.username) location.reload(); else showAccounts(); } },
+      ...Object.entries(ROLE).map(([k, v]) => el('option', { value: k, textContent: v })));
+    role.value = a.role;
+    role.setAttribute('aria-label', `${a.username} 권한`);
+    return el('tr', {}, el('td', { textContent: a.username }), el('td', {}, role), el('td', {}, el('div', { class: 'actions' },
+      el('button', { type: 'button', textContent: '비밀번호 정하기', onclick: () => askPassword(a.username) }),
+      a.username === me.username ? null : el('button', { type: 'button', textContent: '삭제', onclick: async () => confirm(`'${a.username}' 계정을 지울까요?`) && (await call(path + '/delete', {}, 'accountError')) && showAccounts() }))));
+  }));
+}
+
+function askPassword(username) {
+  target = username && username !== me.username ? username : null;
+  $('passwordTitle').textContent = target ? `${target}의 비밀번호 정하기` : '비밀번호 바꾸기';
+  $('currentRow').hidden = !!target;
+  $('current').required = !target;
+  $('passwordForm').reset();
+  $('passwordError').textContent = '';
+  $('passwordBox').showModal();
+}
+
+$('newRole').append(...Object.entries(ROLE).map(([k, v]) => el('option', { value: k, textContent: v })));
+$('newRole').value = 'OPERATOR';
+$('accounts').onclick = () => ($('accountError').textContent = '', showAccounts(), $('accountBox').showModal());
+$('accountClose').onclick = () => $('accountBox').close();
+$('newAccount').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!(await call('/accounts', { username: $('newName').value.trim(), password: $('newPassword').value, role: $('newRole').value }, 'accountError'))) return;
+  $('newName').value = $('newPassword').value = '';
+  showAccounts();
+};
+$('myPassword').onclick = () => askPassword(null);
+$('passwordClose').onclick = () => $('passwordBox').close();
+$('passwordForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const next = $('next').value;
+  const ok = target ? await call(`/accounts/${encodeURIComponent(target)}`, { password: next }, 'passwordError') : await call('/password', { current: $('current').value, next }, 'passwordError');
+  if (!ok) return;
+  if (!target) return location.replace('/login.html');
+  $('passwordBox').close();
+};
+$('logout').onclick = async () => {
+  await send('/logout').catch(() => null);
+  location.replace('/login.html');
+};
+
+async function start() {
+  me = await (await fetch('/api/session')).json();
+  if (!me.username) return location.replace('/login.html');
+  document.body.classList.add(me.role);
+  $('who').textContent = `${me.username} (${ROLE[me.role]})`;
+  refresh();
+  setInterval(refresh, 1000);
+}
+start().catch(() => { $('net').textContent = '서버와 연결이 끊겼습니다. 화면을 새로 고쳐 주세요.'; });

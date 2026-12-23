@@ -154,6 +154,13 @@
           "minimum": 1,
           "description": "호출 후 탑승까지 최대 대기(분)"
         },
+        "boardingWaitMin": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 5,
+          "description": "승객이 나타나지 않을 때 탑승지에서 기다리는 시간(분). 탑승 예정 시각과 도착 시각 가운데 늦은 때부터 센다. 지나면 미탑승으로 끝낸다"
+        },
         "advanceBookingMin": {
           "type": "integer",
           "minimum": 0,

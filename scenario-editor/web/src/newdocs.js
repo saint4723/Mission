@@ -81,7 +81,7 @@ export function newService(taken, type, { routeId, zones } = {}) {
   if (type !== 'pbv-route') base.area = [];
   if (odd.zones.length) base.odd = odd;
   if (type === 'pbv-route') base.pbvRoute = { route: routeId || '', headwayMin: 15, minPassengerCapacity: 8, minBatteryPct: 60 };
-  else if (type === 'drt') base.drt = { maxWaitMin: 15, advanceBookingMin: 0, maxPartySize: 4 };
+  else if (type === 'drt') base.drt = { maxWaitMin: 15, boardingWaitMin: 5, advanceBookingMin: 0, maxPartySize: 4 };
   else if (type === 'relay-delivery') base.relayDelivery = { relayHubs: [], transferMethods: ['staffManual'], maxWeightKg: 20, sizes: ['S', 'M'], temperatures: ['ambient'], handoverMethods: ['pin', 'qr'], handoverWaitMin: 10 };
   else base.robotDelivery = { hubs: [], maxWeightKg: 20, sizes: ['S', 'M'], temperatures: ['ambient'], handoverMethods: ['pin', 'qr'], handoverWaitMin: 10 };
   return base;

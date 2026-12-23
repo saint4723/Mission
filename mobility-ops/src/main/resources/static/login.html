@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>통합 관제 로그인</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="login">
+  <main>
+    <h1>통합 관제</h1>
+    <form id="form" class="request">
+      <p id="intro" class="soft" hidden>아직 계정이 없습니다. 첫 관리자 계정을 만드세요. 설치 코드는 서버를 실행한 창(Eclipse의 Console)에 나옵니다.</p>
+      <label id="codeRow" hidden>설치 코드 <input id="code" autocomplete="off"></label>
+      <label>아이디 <input id="username" autocomplete="username" required autofocus></label>
+      <label>비밀번호 <input id="password" type="password" autocomplete="current-password" required></label>
+      <label id="againRow" hidden>비밀번호 확인 <input id="again" type="password" autocomplete="new-password"></label>
+      <div id="error" class="ALERT" role="alert"></div>
+      <button id="go" type="submit">로그인</button>
+    </form>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

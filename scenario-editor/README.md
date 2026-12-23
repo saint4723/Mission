@@ -75,9 +75,9 @@ https://saint4723.github.io/Mission/service-editor/
 - **ODD 구역** (`kind: OddZoneSet`, `odd/`): 구역마다 지도 다각형, 도로 종류(일반 도로, 버스 전용 도로, 보도, 횡단보도), 제한 속도, 허용 시간대(주간·야간), 허용 날씨(맑음·비·눈·안개), 보도 폭·경사.
 - **서비스 ODD** (`odd: {zones, timeOfDay, weather}`): 서비스가 운행해야 하는 구역·시간대·날씨.
 - **차량 ODD** (`odd: {zones, timeOfDay, weather, maxSpeedKph, minSidewalkWidthM, maxSlopePct}`): 차량이 운행할 수 있는 조건. 시간대·날씨를 비우면 제한 없음.
-- **호출형 DRT** (`serviceType: drt`, `drt` 블록): `maxWaitMin`(필수), `maxPartySize`, `advanceBookingMin`, `noStopZones[{id, name, area}]`. 가상 정류장·우회 시간(`virtualStops`, `pickupMode`, `maxDetourMin`)은 합승을 하지 않으므로 없앴습니다.
+- **호출형 DRT** (`serviceType: drt`, `drt` 블록): `maxWaitMin`(필수), `boardingWaitMin`(승객이 나오지 않을 때 기다리는 시간, 기본 5분), `maxPartySize`, `advanceBookingMin`, `noStopZones[{id, name, area}]`. 가상 정류장·우회 시간(`virtualStops`, `pickupMode`, `maxDetourMin`)은 합승을 하지 않으므로 없앴습니다.
 - **할당**: `pbvRoute` 항목의 `ref`는 노선 id가 아니라 PBV 노선 서비스 id입니다. 차량 ODD가 서비스 ODD를 덮지 못하면 검증 오류입니다.
-호출 1건(한 팀)을 임무로 만드는 템플릿은 `templates/drt-trip.yaml` 0.2.0(serviceType `demand-responsive`).
+호출 1건(한 팀)을 임무로 만드는 템플릿은 `templates/drt-trip.yaml` 0.3.0(serviceType `demand-responsive`).
 
 의미 검증(스키마로 표현하기 어려운 규칙)은 `tools/service_rules.py`와 `web/src/rules.js`가 같은 규칙을 씁니다. 한쪽을 고치면 다른 쪽도 고치고 `web`에서 `npm test`로 두 검증기의 판정이 같은지 확인합니다.
 
