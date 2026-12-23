@@ -258,9 +258,7 @@ public class PlatformService {
     /** 연계 배송 요청을 받는다. 할 수 있는 환적 방식과 중계거점 가운데 가장 빨리 전달할 것을 고른다. */
     public synchronized String relay(RelayPlanner.Request q) {
         save(true);
-        Map<String, Integer> lockerUse = new LinkedHashMap<>();
-        for (Mission o : engine.missions()) if (o.relay != null && o.relay.locker != null && !o.state.isFinal() && o.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())) lockerUse.merge(o.relay.locker, 1, Integer::sum);
-        RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, lockerUse);
+        RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, engine.lockerUse());
         Mission best = null;
         Instant soonest = null;
         for (Mission m : options.missions()) {

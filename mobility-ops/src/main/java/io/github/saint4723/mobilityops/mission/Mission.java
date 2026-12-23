@@ -87,6 +87,7 @@ public class Mission {
         public String holder; // 화물을 싣고 있는 차량
         public String heldAt; // 차량에 없을 때 화물이 있는 곳의 이름. 아직 싣지 않았으면 null
         public String ridingIn; // 화물을 실은 로봇이 타고 있는 PBV
+        public Instant detourAt; // 막힌 거점을 피할 길을 다음에 찾아볼 때. 막히지 않았으면 null
     }
 
     public record HubStop(String id, String name, double x, double y) {}
@@ -117,6 +118,7 @@ public class Mission {
         public Integer waitMin; // 상대를 기다리는 최대 시간
         public String arriveWith; // 이 태스크가 끝날 때에 맞춰 도착하도록 늦춰 떠난다
         public List<String> staffHours = new ArrayList<>(); // 현장요원이 있어야 하는 태스크의 근무 시간
+        public String hub; // 이 태스크를 하는 중계거점. 그곳으로 가는 길도 포함한다
         public String bay; // PBV가 이 태스크 동안 자리를 차지하는 중계거점. 그곳으로 가는 길도 포함한다
         public Instant readySince; // 상대를 기다리기 시작한 때
     }

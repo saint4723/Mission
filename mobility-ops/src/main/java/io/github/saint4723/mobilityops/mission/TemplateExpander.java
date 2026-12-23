@@ -35,7 +35,7 @@ public final class TemplateExpander {
     private final Map<Integer, Map<String, Object>> at = new LinkedHashMap<>(); // 차량 자리마다 마지막으로 간 곳
     private final Set<String> storage = new HashSet<>(); // 보관할 수 있는 거점에서 하는 태스크
     private final Set<Integer> onRoad = new HashSet<>(); // PBV가 맡는 차량 자리
-    private Map<String, Object> meetingAt; // 지금 펼치는 태스크가 상대와 만나는 곳
+    private Map<String, Object> meeting, meetingAt; // 지금 펼치는 태스크가 상대와 만나는 거점과 그 위치
 
     private TemplateExpander(Map<String, Object> template, Map<String, Object> params, Map<String, Object> route, Double zoneMaxKph, Map<String, Double> zoneKph) {
         this.template = template;
@@ -148,20 +148,24 @@ public final class TemplateExpander {
             }
         }
         if (out.requires.contains("navigate.road")) onRoad.add(out.slot);
+        if (m.relay != null && out.steps.stream().noneMatch(Step::home)) {
+            Object hub = meeting != null ? meeting.get("id") : at.getOrDefault(out.slot, Map.of()).get("id");
+            if (m.relay.hubs.stream().anyMatch(h -> h.id().equals(hub))) out.hub = String.valueOf(hub);
+        }
         if (m.relay != null && onRoad.contains(out.slot) && out.steps.stream().noneMatch(Step::home)) {
-            Object hub = at.getOrDefault(out.slot, Map.of()).get("id");
-            if (m.relay.hubs.stream().anyMatch(h -> h.id().equals(hub))) out.bay = String.valueOf(hub);
+            out.bay = out.hub;
         }
         return out;
     }
 
     private void sync(Mission.Task out, Map<String, Object> t, int slot) {
-        meetingAt = null;
+        meeting = meetingAt = null;
         if (!t.containsKey("sync")) return;
         ConfigSnapshot.strings(Docs.get(t, "sync", "with")).forEach(w -> out.syncWith.add(w + "-" + (slot + 1)));
         Object wait = Docs.get(t, "sync", "waitMin");
         out.waitMin = wait == null ? null : intOf(eval(wait));
-        meetingAt = Docs.map(asMap(eval(Docs.get(t, "sync", "at"))), "location");
+        meeting = asMap(eval(Docs.get(t, "sync", "at")));
+        meetingAt = Docs.map(meeting, "location");
     }
 
     /** 액션에서 단계로 남지 않는 것: 떠날 시각을 맞출 상대, 현장요원의 근무 시간, 수령인이 없을 때 갈 곳 */
