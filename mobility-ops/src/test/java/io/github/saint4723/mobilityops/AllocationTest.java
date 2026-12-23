@@ -74,7 +74,7 @@ class AllocationTest extends PlatformTest {
     /** 두 번째 차량과 로봇의 거점을 멀리 옮긴다 */
     void secondBase() throws Exception {
         Path f = repo.resolve("YAML/fleet/sejong-fleet.yaml");
-        String s = Files.readString(f);
+        String s = Files.readString(f).replace("\r\n", "\n"); // Windows에서 받으면 줄바꿈이 다르다
         s = s.replace("agents:\n", """
                   - id: depot-far
                     name: 먼 차고지
