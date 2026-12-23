@@ -9,19 +9,15 @@ metadata:
   createdAt: "2027-03-02T12:30:00+09:00"
 template:
   name: lastmile-transfer-delivery
-  version: "0.2.0"
+  version: "0.4.0"
 params:
-  hub: { mapId: demo-map, x: -4000, y: -2500 }
+  pickup: { mapId: demo-map, x: -4000, y: -2500 }
   destination: { mapId: demo-map, x: 640, y: 410 }
   parcel: { weightKg: 2, size: S }
   deadline: "2027-03-02T14:00:00+09:00"
-  pbvDepot: { mapId: demo-map, x: -3800, y: -2600 }
-  robotBase: { mapId: demo-map, x: 100, y: 60 }
-  roadZone: road-zone
-  sidewalkZone: sidewalk-zone
-  pbvMinBatteryPct: 40
-  robotMinBatteryPct: 30
+  oddZone: sidewalk-zone
+  minBatteryPct: 30
   handoverMethod: qr
-  transferPoint: TP01             # 비우면 수령지에서 가장 가까운 사용 가능 지점 자동 선택
+  relayHub: HUB01                 # 비우면 수령지에서 가장 가까운, 직접 환적이 되는 사용 가능 거점 자동 선택
 priority: 5
 deadline: "2027-03-02T14:00:00+09:00"

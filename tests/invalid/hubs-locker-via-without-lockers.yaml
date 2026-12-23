@@ -1,0 +1,11 @@
+# 실패해야 하는 예시: 무인보관함 경유(lockerVia)인데 연결된 무인보관함과 현장요원 근무 시간이 없음
+apiVersion: mission.platform/v1alpha1
+kind: RelayHubSet
+metadata: { id: bad-hubs-1, version: "0.1.0", title: 잘못된 중계거점 }
+hubs:
+  - id: HUBX
+    name: 보관함 없는 거점
+    location: { mapId: demo-map, x: 0, y: 0 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [lockerVia]

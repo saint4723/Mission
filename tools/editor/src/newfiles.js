@@ -71,19 +71,39 @@ stops:
     name: 종점
     location: { mapId: demo-map, x: 1000, y: 0 }
 `;
-  return `# 환적 지점 목록
+  if (kind === 'LockerSet')
+    return `# 무인보관함 목록
 ${api}
-kind: TransferPointSet
+kind: LockerSet
 metadata:
   id: new-area
   version: "0.1.0"
-  title: 새 환적 지점 목록
-points:
-  - id: TP01
-    name: 환적 지점 1
+  title: 새 무인보관함 목록
+lockers:
+  - id: LK01
+    name: 무인보관함 1
+    location: { mapId: demo-map, x: 0, y: 0 }
+    stopPoint: { mapId: demo-map, x: 0, y: -3, theta: 1.57 }
+    handoverModes: [solutionLed]
+    compartments:
+      - { size: S, count: 10 }
+`;
+  return `# 중계거점 목록
+${api}
+kind: RelayHubSet
+metadata:
+  id: new-area
+  version: "0.1.0"
+  title: 새 중계거점 목록
+hubs:
+  - id: HUB01
+    name: 중계거점 1
     location: { mapId: demo-map, x: 0, y: 0 }
     roadZone: road-zone
     sidewalkZone: sidewalk-zone
+    methods: [staffManual]
+    staffHours: ["08:00-20:00"]
+    storage: false
     capacity: 1
 `;
 }

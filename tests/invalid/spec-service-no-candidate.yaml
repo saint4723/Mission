@@ -1,0 +1,6 @@
+# 단독 배송만 후보인데 환적 방식을 지정
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata: { id: BAD-SV1, requestedBy: { role: operator } }
+service: { types: [parcel-delivery], transferMethods: [direct] }
+params: {}

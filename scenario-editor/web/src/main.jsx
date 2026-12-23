@@ -9,7 +9,7 @@ import './style.css';
 // 빌드할 때 저장소의 스키마와 예시 파일을 함께 넣는다 (GitHub Pages에서 서버 없이 열기 위해)
 const schemaMods = import.meta.glob('../../../spec/schema/*.schema.json', { eager: true, import: 'default' });
 const yamlMods = import.meta.glob(
-  ['../../../routes/*.yaml', '../../../examples/*.yaml', '../../../templates/*.yaml', '../../../odd/*.yaml', '../../../fleet/*.yaml', '../../../services/*.yaml', '../../../assignments/*.yaml', '../../../transfer-points/*.yaml', '../../../YAML/*/*.yaml'],
+  ['../../../routes/*.yaml', '../../../examples/*.yaml', '../../../templates/*.yaml', '../../../odd/*.yaml', '../../../fleet/*.yaml', '../../../services/*.yaml', '../../../assignments/*.yaml', '../../../relay-hubs/*.yaml', '../../../lockers/*.yaml', '../../../YAML/*/*.yaml'],
   { eager: true, query: '?raw', import: 'default' },
 );
 const rel = (p) => p.replace(/^(\.\.\/)+/, '');

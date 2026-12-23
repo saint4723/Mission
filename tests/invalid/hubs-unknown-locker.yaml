@@ -1,0 +1,13 @@
+# 실패해야 하는 예시: lockers/에 없는 무인보관함을 연결
+apiVersion: mission.platform/v1alpha1
+kind: RelayHubSet
+metadata: { id: bad-hubs-2, version: "0.1.0", title: 잘못된 중계거점 }
+hubs:
+  - id: HUBY
+    name: 없는 보관함을 쓰는 거점
+    location: { mapId: demo-map, x: 0, y: 0 }
+    roadZone: road-zone
+    sidewalkZone: sidewalk-zone
+    methods: [lockerVia]
+    staffHours: ["08:00-20:00"]
+    lockers: [LK99]

@@ -4,8 +4,8 @@ import { createValidator, buildContext, KIND_TO_SCHEMA } from './validate.js';
 import { makeResolver } from './schema.js';
 
 // 노선은 서비스 에디터의 저장 폴더(YAML/routes)와 저장소 최상위(routes) 두 곳에서 읽고, 새 노선은 YAML/routes에 저장한다
-export const REPO_DIRS = ['templates', 'examples', 'YAML/routes', 'routes', 'transfer-points'];
-export const KIND_DIR = { MissionTemplate: 'templates', MissionSpec: 'examples', Route: 'YAML/routes', TransferPointSet: 'transfer-points' };
+export const REPO_DIRS = ['templates', 'examples', 'YAML/routes', 'routes', 'relay-hubs', 'lockers'];
+export const KIND_DIR = { MissionTemplate: 'templates', MissionSpec: 'examples', Route: 'YAML/routes', RelayHubSet: 'relay-hubs', LockerSet: 'lockers' };
 
 let nextId = 1;
 const listeners = new Set();
@@ -191,7 +191,7 @@ export async function openFolder(dir) {
   if (!dir) dir = await window.showDirectoryPicker({ id: 'mission-repo', mode: 'readwrite' });
   const { schemas, files } = await readDir(dir);
   if (!files.length && !Object.keys(schemas).length) {
-    notify(`'${dir.name}' 폴더에 templates/, examples/, routes/, transfer-points/ 폴더가 없습니다. Mission 저장소 폴더를 골라 주세요.`, 'warn');
+    notify(`'${dir.name}' 폴더에 templates/, examples/, routes/, relay-hubs/, lockers/ 폴더가 없습니다. Mission 저장소 폴더를 골라 주세요.`, 'warn');
     return;
   }
   const missing = Object.values(KIND_TO_SCHEMA).filter((n) => !schemas[n]);

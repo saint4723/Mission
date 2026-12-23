@@ -31,7 +31,7 @@ public class MissionRepoHolder {
     private static final Logger log = LoggerFactory.getLogger(MissionRepoHolder.class);
     /** 웹 화면이 읽는 폴더 (web/src/kinds.js의 FOLDERS와 같다) */
     static final List<String> READ_FOLDERS = List.of("routes", "examples", "templates", "odd", "fleet", "services", "assignments",
-            "transfer-points", "relay-hubs", "lockers", "YAML/routes", "YAML/odd", "YAML/fleet", "YAML/services", "YAML/assignments");
+            "relay-hubs", "lockers", "YAML/routes", "YAML/odd", "YAML/fleet", "YAML/services", "YAML/assignments");
     /** 저장할 수 있는 경로. 템플릿과 스키마는 이 에디터에서 바꾸지 않는다. */
     static final Pattern SAVE_PATH = Pattern.compile("(?:YAML/(?:routes|odd|fleet|services|assignments)|routes|examples|odd|fleet|services|assignments)/[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml");
     static final String KEY = "saveDir";

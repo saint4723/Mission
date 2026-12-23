@@ -1,0 +1,10 @@
+# 실패해야 하는 예시: 정지 지점이 없고 인계 방식이 정의되지 않은 값
+apiVersion: mission.platform/v1alpha1
+kind: LockerSet
+metadata: { id: bad-lockers, version: "0.1.0", title: 잘못된 보관함 }
+lockers:
+  - id: LKX
+    name: 정지 지점 없는 보관함
+    location: { mapId: demo-map, x: 0, y: 0 }
+    handoverModes: [manual]
+    compartments: [{ size: S, count: 4 }]

@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { Field, ObjectField, ScalarField, Select, TextInput, Errors, Help, match, LocationField } from './form.jsx';
 import { setAt } from './yamlio.js';
 import { pathKey } from './schema.js';
-import { templateKey, NOTIFY_TARGETS } from './validate.js';
+import { templateKey, NOTIFY_TARGETS, TRANSFER_METHODS, SERVICE_TYPES, serviceCandidates, latestTemplates } from './validate.js';
 import * as ops from './ops.js';
 
 export const EVENT_LABEL = {
@@ -34,7 +34,22 @@ export const INPUT_TYPE_LABEL = {
   zoneRef: 'ODD 구역',
   routeRef: '노선',
   parcel: '화물',
-  transferPointRef: '환적 지점',
+  relayHubRef: '중계거점',
+  lockerRef: '무인보관함',
+  transferMethod: '환적 방식',
+};
+
+export const TRANSFER_METHOD_LABEL = {
+  staffManual: 'staffManual — 현장요원 수작업',
+  lockerVia: 'lockerVia — 무인보관함 경유',
+  robotBoarding: 'robotBoarding — 로봇 탑승',
+  direct: 'direct — PBV·로봇 직접 환적',
+};
+
+export const SERVICE_TYPE_LABEL = {
+  'passenger-transit': 'passenger-transit — PBV 단독 노선형',
+  'parcel-delivery': 'parcel-delivery — 실외배송로봇 단독',
+  'transfer-delivery': 'transfer-delivery — PBV와 배송로봇 연계',
 };
 
 export { agentKind, AGENT_LABEL } from './agent.js';
@@ -79,10 +94,32 @@ export function makeHints(kind, data, fx) {
         return { itemLabel: (v, i) => <span>{i + 1}. <b>{v?.do}</b> {DO_LABEL[v?.do] || ''} {v?.target ? `→ ${v.target}` : ''} {v?.when === 'previousFailed' ? '(앞 단계 실패 시)' : ''}</span>, newItem: () => ({ do: 'notify', target: 'operator' }) };
       if (match(path, 'exceptions.*.*.target')) return { list: 'dl-targets' };
       if (match(path, 'inputs')) return { newValue: () => ({ type: 'string', description: '' }), keyNote: (k, v) => INPUT_TYPE_LABEL[v?.type] || '' };
-      if (match(path, 'inputs.*')) return { order: ['type', 'required', 'default', 'enum', 'minimum', 'maximum', 'description'] };
+      if (match(path, 'inputs.*')) return { order: ['type', 'required', 'default', 'enum', 'minimum', 'maximum', 'transferMethod', 'description'], hide: value?.type === 'relayHubRef' ? [] : ['transferMethod'] };
+      if (match(path, 'metadata.serviceType'))
+        return {
+          render: (p) => (
+            <RowLike fx={fx} path={path} label="serviceType" required desc={p.schema.description}>
+              <Select value={value} options={SERVICE_TYPES.map((t) => ({ value: t, label: SERVICE_TYPE_LABEL[t] }))} onChange={(v) => fx.edit((doc) => setAt(doc, path, v))} />
+            </RowLike>
+          ),
+        };
+      if (match(path, 'metadata.transferMethod') || match(path, 'inputs.*.transferMethod'))
+        return {
+          render: (p) => (
+            <RowLike fx={fx} path={path} label="transferMethod" desc={p.schema.description} onRemove={p.onRemove}>
+              <Select value={value} options={TRANSFER_METHODS.map((m) => ({ value: m, label: TRANSFER_METHOD_LABEL[m] }))} onChange={(v) => fx.edit((doc) => setAt(doc, path, v))} />
+            </RowLike>
+          ),
+        };
     }
     if (kind === 'MissionSpec') {
+      if (path.length === 0)
+        return {
+          order: ['apiVersion', 'kind', 'metadata', 'template', 'service', 'params', 'priority', 'deadline'],
+          hide: data && 'service' in data ? ['template'] : data && 'template' in data ? ['service'] : [],
+        };
       if (match(path, 'template')) return { render: (p) => <TemplatePicker {...p} /> };
+      if (match(path, 'service')) return { render: (p) => <ServicePicker {...p} /> };
       if (match(path, 'params')) return { render: (p) => <ParamsForm {...p} /> };
       if (match(path, 'metadata.createdAt') || match(path, 'deadline')) return { render: (p) => <DateTimeRow {...p} /> };
     }
@@ -90,10 +127,16 @@ export function makeHints(kind, data, fx) {
       if (match(path, 'stops') || match(path, 'returnStops')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 } }) };
       if (match(path, 'odd')) return { list: 'dl-zones' };
     }
-    if (kind === 'TransferPointSet') {
-      if (match(path, 'points')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, roadZone: '', sidewalkZone: '' }) };
-      if (match(path, 'points.*.roadZone') || match(path, 'points.*.sidewalkZone')) return { list: 'dl-zones' };
-      if (match(path, 'points.*.operatingHours.*')) return { placeholder: '07:00-21:00' };
+    if (kind === 'RelayHubSet') {
+      if (match(path, 'hubs')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name} {(v?.methods || []).join(' · ')}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, roadZone: '', sidewalkZone: '', methods: ['staffManual'], staffHours: ['08:00-20:00'] }) };
+      if (match(path, 'hubs.*.roadZone') || match(path, 'hubs.*.sidewalkZone')) return { list: 'dl-zones' };
+      if (match(path, 'hubs.*.operatingHours.*') || match(path, 'hubs.*.staffHours.*')) return { placeholder: '07:00-21:00' };
+      if (match(path, 'hubs.*.lockers.*')) return { list: 'dl-lockers' };
+    }
+    if (kind === 'LockerSet') {
+      if (match(path, 'lockers')) return { itemLabel: (v) => <span><b>{v?.id}</b> {v?.name}</span>, newItem: () => ({ id: '', name: '', location: { mapId: guessMap(data), x: 0, y: 0 }, stopPoint: { mapId: guessMap(data), x: 0, y: 0 }, handoverModes: ['solutionLed'], compartments: [{ size: 'S', count: 1 }] }) };
+      if (match(path, 'lockers.*.zone')) return { list: 'dl-zones' };
+      if (match(path, 'lockers.*.operatingHours.*')) return { placeholder: '07:00-21:00' };
     }
     return null;
   };
@@ -226,12 +269,42 @@ function TaskRefs({ fx, path, value, label, mode, taskIds, onRemove, schema }) {
   );
 }
 
-// ---------- 주문(MissionSpec): 템플릿 고르기 ----------
+// ---------- 주문(MissionSpec): 템플릿 직접 지정 / 엔진이 고름 ----------
+function ModeSwitch({ fx, mode }) {
+  const toTemplate = () =>
+    fx.edit((doc) => {
+      const cands = serviceCandidates(fx.data.service || {}, fx.ctx.templates);
+      const first = [...cands.values()][0] || [...latestTemplates(fx.ctx.templates).values()][0];
+      setAt(doc, ['service'], undefined);
+      setAt(doc, ['template'], first ? { name: first.metadata.name, version: String(first.metadata.version) } : { name: '', version: '0.1.0' });
+    });
+  const toService = () =>
+    fx.edit((doc) => {
+      const t = fx.data.template || {};
+      const tpl = fx.ctx.templates.get(templateKey(t.name, String(t.version)));
+      setAt(doc, ['template'], undefined);
+      setAt(doc, ['service'], { types: [tpl?.metadata?.serviceType || 'transfer-delivery'] });
+    });
+  return (
+    <div class="addbar">
+      <span class="muted">수행 방법:</span>
+      <button class={`chip ${mode === 'template' ? 'on' : ''}`} onClick={mode === 'template' ? undefined : toTemplate}>
+        템플릿 직접 지정
+      </button>
+      <button class={`chip ${mode === 'service' ? 'on' : ''}`} onClick={mode === 'service' ? undefined : toService}>
+        엔진이 고름 (서비스 유형·환적 방식만 지정)
+      </button>
+    </div>
+  );
+}
+
 function TemplatePicker({ fx, path, value }) {
   const ctx = fx.ctx;
   const keys = [...ctx.templates.keys()].sort();
   const cur = value ? templateKey(value.name, String(value.version)) : '';
   return (
+    <>
+    <ModeSwitch fx={fx} mode="template" />
     <RowLike fx={fx} path={path} label="template" required desc="이 주문이 따를 임무 템플릿(이름@버전). 고르면 아래 파라미터 칸이 템플릿 inputs에 맞춰 바뀝니다.">
       <Select
         value={cur || undefined}
@@ -246,11 +319,137 @@ function TemplatePicker({ fx, path, value }) {
         }
       />
     </RowLike>
+    </>
   );
 }
 
+function CheckList({ options, value, onChange }) {
+  const cur = Array.isArray(value) ? value : [];
+  return (
+    <div class="checks">
+      {options.map((o) => (
+        <label class="chk">
+          <input
+            type="checkbox"
+            checked={cur.includes(o.value)}
+            onChange={(e) => onChange(e.currentTarget.checked ? options.map((x) => x.value).filter((v) => v === o.value || cur.includes(v)) : cur.filter((v) => v !== o.value))}
+          />{' '}
+          {o.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function ServicePicker({ fx, path, value }) {
+  const svc = value && typeof value === 'object' ? value : {};
+  const linked = (svc.types || []).includes('transfer-delivery');
+  const cands = serviceCandidates(svc, fx.ctx.templates);
+  return (
+    <>
+      <ModeSwitch fx={fx} mode="service" />
+      <fieldset class={`obj ${fx.errors.has(pathKey(path)) ? 'bad' : ''}`} data-path={pathKey(path)}>
+        <legend>
+          service <Help text="템플릿을 엔진이 고르게 할 때. 고른 서비스 유형에 속한 템플릿(이름마다 최신 버전) 가운데 이 주문의 params로 수행할 수 있는 것에서 엔진이 고릅니다." />
+        </legend>
+        <Errors fx={fx} path={path} />
+        <RowLike fx={fx} path={[...path, 'types']} label="types" required desc="후보 서비스 유형. 단독 배송과 연계 배송을 함께 고르면 엔진이 둘 중에서 고릅니다.">
+          <CheckList
+            options={SERVICE_TYPES.map((t) => ({ value: t, label: SERVICE_TYPE_LABEL[t] }))}
+            value={svc.types}
+            onChange={(v) =>
+              fx.edit((doc) => {
+                setAt(doc, [...path, 'types'], v);
+                if (!v.includes('transfer-delivery')) setAt(doc, [...path, 'transferMethods'], undefined);
+              })
+            }
+          />
+        </RowLike>
+        {linked && (
+          <RowLike fx={fx} path={[...path, 'transferMethods']} label="transferMethods" desc="연계 배송에서 허용할 환적 방식. 하나도 고르지 않으면 전부 허용합니다.">
+            <CheckList
+              options={TRANSFER_METHODS.map((m) => ({ value: m, label: TRANSFER_METHOD_LABEL[m] }))}
+              value={svc.transferMethods}
+              onChange={(v) => fx.edit((doc) => setAt(doc, [...path, 'transferMethods'], v.length ? v : undefined))}
+            />
+          </RowLike>
+        )}
+        <div class="row">
+          <label class="lbl">후보 템플릿</label>
+          <div class="ctl">
+            {cands.size ? (
+              <ul class="cands">
+                {[...cands.values()].map((t) => (
+                  <li>
+                    <b>{t.metadata.name}@{t.metadata.version}</b> {t.metadata.title}
+                    {t.metadata.transferMethod ? <span class="muted"> · {TRANSFER_METHOD_LABEL[t.metadata.transferMethod]}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span class="muted">조건에 맞는 템플릿이 없습니다</span>
+            )}
+          </div>
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
+// 엔진이 고르는 주문의 입력: 후보 템플릿 inputs의 합집합. 이름이 같으면 먼저 나온 템플릿의 정의를 쓴다.
+function mergedInputs(cands) {
+  const out = {};
+  for (const [name, tpl] of cands) {
+    for (const [k, s] of Object.entries(tpl.inputs || {})) {
+      if (!out[k]) out[k] = { spec: s, users: [] };
+      out[k].users.push(name);
+    }
+  }
+  return out;
+}
+
 // 템플릿 inputs에 맞춘 파라미터 폼
-function ParamsForm({ fx, path, value }) {
+function ParamsForm(props) {
+  if (props.fx.data.service) return <ServiceParamsForm {...props} />;
+  return <TemplateParamsForm {...props} />;
+}
+
+function ServiceParamsForm({ fx, path, value }) {
+  const params = value && typeof value === 'object' ? value : {};
+  const cands = serviceCandidates(fx.data.service || {}, fx.ctx.templates);
+  const merged = mergedInputs(cands);
+  const all = cands.size;
+  const isReq = (s) => (s.required ?? true) && !('default' in s);
+  const missing = Object.entries(merged).filter(([k, m]) => isReq(m.spec) && !(k in params));
+  const extra = Object.keys(params).filter((k) => !(k in merged));
+  return (
+    <fieldset class="obj params" data-path="params">
+      <legend>
+        params <span class="muted">— 후보 템플릿 {all}개의 입력을 합친 것</span>
+      </legend>
+      <Errors fx={fx} path={path} />
+      <p class="muted">일부 후보에만 있는 입력에는 표시를 붙였습니다. 엔진이 다른 템플릿을 고르면 그 입력은 무시됩니다.</p>
+      {missing.length > 0 && (
+        <div class="addbar">
+          <span class="muted">빠진 필수 파라미터 {missing.length}개</span>
+          <button class="btn sm" onClick={() => fx.edit((doc) => missing.forEach(([k, m]) => setAt(doc, ['params', k], blankFor(m.spec, fx.ctx))))}>
+            빈 칸 만들기
+          </button>
+        </div>
+      )}
+      {Object.entries(merged).map(([k, m]) => (
+        <ParamField fx={fx} name={k} spec={m.users.length < all ? { ...m.spec, description: `[${m.users.join(', ')}에만 있음] ${m.spec.description || ''}` } : m.spec} value={params[k]} present={k in params} />
+      ))}
+      {extra.map((k) => (
+        <RowLike fx={fx} path={['params', k]} label={k} onRemove={() => fx.edit((doc) => setAt(doc, ['params', k], undefined))}>
+          <span class="muted">어느 후보 템플릿에도 없는 파라미터</span>
+        </RowLike>
+      ))}
+    </fieldset>
+  );
+}
+
+function TemplateParamsForm({ fx, path, value }) {
   const t = fx.data.template || {};
   const tpl = fx.ctx.templates.get(templateKey(t.name, String(t.version)));
   const params = value && typeof value === 'object' ? value : {};
@@ -346,16 +545,30 @@ function ParamField({ fx, name, spec, value, present }) {
     case 'routeRef':
       ctl = <Select value={value} options={[...ctx.routes.entries()].map(([id, r]) => ({ value: id, label: `${id} — ${r.metadata?.title || ''} (${r.shape || 'one-way'}, 정류장 ${(r.stops || []).length}곳)` }))} onChange={(v) => set(v, false)} allowEmpty={!req} />;
       break;
-    case 'transferPointRef':
+    case 'relayHubRef':
       ctl = (
         <Select
           value={value}
-          options={ctx.transferPointList.map((p) => ({ value: p.id, label: `${p.id} — ${p.name || ''}${p.maxParcelSize ? ` (최대 ${p.maxParcelSize})` : ''}${p.enabled === false ? ' [폐쇄]' : ''}` }))}
+          options={[...ctx.relayHubs.values()].map((h) => ({ value: h.id, label: `${h.id} — ${h.name || ''} [${(h.methods || []).join(', ')}]${h.maxParcelSize ? ` (최대 ${h.maxParcelSize})` : ''}${h.enabled === false ? ' [폐쇄]' : ''}` }))}
           onChange={(v) => set(v, false)}
-          allowEmpty
-          emptyLabel={spec.default !== undefined ? '(비움: 수령지에서 가장 가까운 지점 자동 선택)' : '(선택)'}
+          allowEmpty={!req || spec.default !== undefined}
+          emptyLabel={spec.default !== undefined ? `(비움: 엔진이 자동 선택 — ${spec.default})` : '(선택)'}
         />
       );
+      break;
+    case 'lockerRef':
+      ctl = (
+        <Select
+          value={value}
+          options={[...ctx.lockers.values()].map((l) => ({ value: l.id, label: `${l.id} — ${l.name || ''} (${(l.compartments || []).map((c) => `${c.size}×${c.count}`).join(' ')})${l.enabled === false ? ' [폐쇄]' : ''}` }))}
+          onChange={(v) => set(v, false)}
+          allowEmpty={!req || spec.default !== undefined}
+          emptyLabel={spec.default !== undefined ? '(비움: 엔진이 자동 선택)' : '(선택)'}
+        />
+      );
+      break;
+    case 'transferMethod':
+      ctl = <Select value={value} options={TRANSFER_METHODS.map((m) => ({ value: m, label: TRANSFER_METHOD_LABEL[m] }))} onChange={(v) => set(v, false)} allowEmpty={!req || spec.default !== undefined} />;
       break;
     case 'boolean':
       ctl = <input type="checkbox" checked={value === true} onChange={(e) => set(e.currentTarget.checked, false)} />;

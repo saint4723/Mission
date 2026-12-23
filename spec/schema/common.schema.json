@@ -28,6 +28,25 @@
       "pattern": "^\\$\\{[^}]+\\}$",
       "description": "실행 시점에 값을 채우는 참조식. 예: ${inputs.route}, ${route.stops[0]}"
     },
+    "registryId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+      "description": "등록 목록(노선 정류장, 중계거점, 무인보관함)의 항목 id"
+    },
+    "timeRange": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-4]):[0-5][0-9]$",
+      "description": "HH:MM-HH:MM"
+    },
+    "transferMethod": {
+      "enum": [
+        "staffManual",
+        "lockerVia",
+        "robotBoarding",
+        "direct"
+      ],
+      "description": "환적 방식. staffManual=현장요원 수작업(DR → 현장요원 → PBV → 현장요원 → DR), lockerVia=무인보관함 경유(DR → 무인보관함 → 현장요원 → PBV), robotBoarding=배송로봇이 물품을 실은 채 PBV에 타고 내림, direct=PBV와 배송로봇이 사람 없이 직접 주고받음"
+    },
     "missionState": {
       "enum": [
         "Created",

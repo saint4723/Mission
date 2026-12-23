@@ -1,0 +1,21 @@
+# 임무 명세 예시: 연계 배송, 로봇 탑승 환적 (좌표는 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-2003
+  requestedBy:
+    role: serviceProvider
+    id: demo-shop
+  createdAt: "2027-03-02T13:00:00+09:00"
+template:
+  name: relay-robot-boarding-delivery
+  version: "0.1.0"
+params:
+  pickup: { mapId: demo-map, x: 1450, y: 1050 }
+  destination: { mapId: demo-map, x: 2380, y: 1620 }
+  parcel: { weightKg: 2, size: S }
+  deadline: "2027-03-02T14:30:00+09:00"
+  originHub: HUB02                # 정류장 S03의 로봇 탑승장
+  destHub: HUB04                  # 정류장 S04의 로봇 탑승장
+  oddZone: sidewalk-zone
+  minBatteryPct: 50               # 한 대가 처음부터 끝까지 가므로 넉넉하게

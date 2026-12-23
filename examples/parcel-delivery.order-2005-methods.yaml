@@ -1,0 +1,19 @@
+# 임무 명세 예시: 연계 배송만, 환적 방식은 현장요원 수작업이나 무인보관함 경유 중에서 엔진이 고름
+apiVersion: mission.platform/v1alpha1
+kind: MissionSpec
+metadata:
+  id: ORD-2005
+  requestedBy:
+    role: operator
+  createdAt: "2027-03-02T09:00:00+09:00"
+service:
+  types: [transfer-delivery]
+  transferMethods: [staffManual, lockerVia]
+params:
+  pickup: { mapId: demo-map, x: 420, y: 260 }
+  destination: { mapId: demo-map, x: -3700, y: -2300 }
+  parcel: { weightKg: 4, size: M }
+  deadline: "2027-03-02T11:30:00+09:00"
+  destHub: HUB03                  # 도착지 거점만 고정, 출발지 거점은 엔진이 고름
+  oddZone: sidewalk-zone
+  minBatteryPct: 30

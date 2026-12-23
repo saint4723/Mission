@@ -35,8 +35,7 @@ public final class SchemaValidator {
             "Fleet", "fleet.schema.json",
             "ServiceConfig", "service-config.schema.json",
             "OddZoneSet", "odd-zones.schema.json",
-            "Assignment", "assignment.schema.json",
-            "TransferPointSet", "transfer-points.schema.json");
+            "Assignment", "assignment.schema.json");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 

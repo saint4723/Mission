@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/lockers.schema.json",
+  "title": "무인보관함 목록 (LockerSet)",
+  "description": "배송로봇과 사람이 물품을 넣고 꺼내는 무인보관함. 칸 크기, 배송로봇과의 인계 방식, 배송로봇이 서는 정지 지점을 둔다. 임무 명세는 lockerRef(보관함 id)로 지정하고, 중계거점은 hubs[].lockers로 연결한다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "lockers"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "LockerSet" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "version", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "lockers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "location", "stopPoint", "handoverModes", "compartments"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/registryId" },
+          "name": { "type": "string" },
+          "location": { "$ref": "common.schema.json#/$defs/location", "description": "보관함 본체 위치" },
+          "stopPoint": {
+            "$ref": "common.schema.json#/$defs/location",
+            "description": "배송로봇이 서는 정지 지점. 본체 위치와 다르며, theta로 접근 방향을 쓴다"
+          },
+          "handoverModes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["solutionLed", "robotLed"] },
+            "description": "배송로봇과의 인계 방식. solutionLed=통합운영솔루션이 칸과 적재함에 개방·폐쇄 명령, robotLed=배송로봇에 인계 명령 하나를 내고 로봇이 스스로 처리"
+          },
+          "compartments": {
+            "type": "array",
+            "minItems": 1,
+            "description": "칸 크기별 개수",
+            "items": {
+              "type": "object",
+              "required": ["size", "count"],
+              "additionalProperties": false,
+              "properties": {
+                "size": { "enum": ["S", "M", "L"], "description": "칸 크기 등급(화물 크기 등급과 같은 기준)" },
+                "count": { "type": "integer", "minimum": 1 },
+                "temperature": { "enum": ["ambient", "chilled", "frozen"], "default": "ambient" }
+              }
+            }
+          },
+          "zone": { "type": "string", "description": "배송로봇이 접근하는 보도 ODD 구역" },
+          "operatingHours": {
+            "type": "array",
+            "description": "사용 가능 시간대. 없으면 상시",
+            "items": { "$ref": "common.schema.json#/$defs/timeRange" }
+          },
+          "enabled": { "type": "boolean", "default": true }
+        }
+      }
+    }
+  }
+}

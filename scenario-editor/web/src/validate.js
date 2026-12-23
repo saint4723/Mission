@@ -1,9 +1,10 @@
 // 브라우저 검증기. tools/validate.py와 같은 순서로 1) JSON Schema 2) 의미 검증을 한다.
-// 노선·임무 명세 의미 검증은 tools/editor/src/validate.js, 서비스 규칙은 rules.js(= tools/service_rules.py)와 같다.
+// 노선·템플릿·임무 명세·중계거점 의미 검증은 tools/editor/src/spec-rules.js를 함께 쓰고, 서비스 규칙은 rules.js(= tools/service_rules.py)와 같다.
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import localizeKo from 'ajv-i18n/localize/ko/index.js';
 import { buildRegistry, checkFleet, checkService, checkAssignment, checkOdd } from './rules.js';
+import { checkRelayHubs, checkSpec, checkTemplate, dupIds, err } from '../../../tools/editor/src/spec-rules.js';
 
 export const KIND_TO_SCHEMA = {
   MissionTemplate: 'mission-template.schema.json',
@@ -15,7 +16,6 @@ export const KIND_TO_SCHEMA = {
   OddZoneSet: 'odd-zones.schema.json',
   RelayHubSet: 'relay-hubs.schema.json',
   LockerSet: 'lockers.schema.json',
-  TransferPointSet: 'transfer-points.schema.json',
 };
 const COMMON_ID = 'https://github.com/saint4723/Mission/spec/schema/common.schema.json';
 
@@ -40,7 +40,13 @@ export function createValidator(schemas) {
     if (!v(doc)) return schemaErrors(v.errors);
     switch (doc.kind) {
       case 'Route':
-        return dupIds(doc.stops, ['stops'], '정류장 id 중복');
+        return dupIds(doc.stops, 'stops', '정류장 id 중복');
+      case 'MissionTemplate':
+        return checkTemplate(doc);
+      case 'RelayHubSet':
+        return checkRelayHubs(doc, ctx);
+      case 'LockerSet':
+        return dupIds(doc.lockers, 'lockers', '무인보관함 id 중복');
       case 'Fleet':
         return checkFleet(doc, ctx.registry);
       case 'OddZoneSet':
@@ -62,15 +68,17 @@ export function createValidator(schemas) {
 export function buildContext(docs) {
   const templates = new Map();
   const routes = new Map();
-  const transferPoints = new Set();
+  const relayHubs = new Map();
+  const lockers = new Map();
   for (const { doc } of docs) {
     if (!doc || typeof doc !== 'object') continue;
     if (doc.kind === 'MissionTemplate' && doc.metadata) templates.set(`${doc.metadata.name}@${doc.metadata.version}`, doc);
     if (doc.kind === 'Route' && doc.metadata) routes.set(doc.metadata.id, doc);
-    if (doc.kind === 'TransferPointSet') for (const p of doc.points || []) if (p?.id) transferPoints.add(p.id);
+    if (doc.kind === 'RelayHubSet') for (const h of doc.hubs || []) if (h?.id) relayHubs.set(h.id, h);
+    if (doc.kind === 'LockerSet') for (const l of doc.lockers || []) if (l?.id) lockers.set(l.id, l);
   }
   const templateNames = new Set([...templates.values()].map((t) => t.metadata.name));
-  return { templates, templateNames, routes, transferPoints, registry: buildRegistry(docs) };
+  return { templates, templateNames, routes, relayHubs, lockers, registry: buildRegistry(docs) };
 }
 
 // 이름별 최신 버전 템플릿
@@ -84,75 +92,6 @@ export function latestTemplate(ctx, name) {
   let best = null;
   for (const t of ctx.templates.values()) if (t.metadata.name === name && (!best || cmp(t.metadata.version, best.metadata.version) > 0)) best = t;
   return best;
-}
-
-function err(path, msg) {
-  return { path, msg };
-}
-
-function dupIds(list, path, what) {
-  const ids = (list || []).map((x) => x.id);
-  const d = [...new Set(ids.filter((i, k) => ids.indexOf(i) !== k))];
-  return d.length ? [err(path, `${what}: ${d.join(', ')}`)] : [];
-}
-
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
-function typeOk(kind, v, ctx, sub) {
-  switch (kind) {
-    case 'integer':
-      return Number.isInteger(v);
-    case 'number':
-      return typeof v === 'number';
-    case 'boolean':
-      return typeof v === 'boolean';
-    case 'string':
-    case 'zoneRef':
-    case 'duration':
-      return typeof v === 'string';
-    case 'datetime':
-      return typeof v === 'string' && DATE_TIME.test(v);
-    case 'routeRef':
-      return typeof v === 'string' && ctx.routes.has(v);
-    case 'transferPointRef':
-      return typeof v === 'string' && ctx.transferPoints.has(v);
-    case 'location':
-      return sub.location(v);
-    case 'parcel':
-      return sub.parcel(v);
-    default:
-      return true;
-  }
-}
-
-function checkSpec(doc, ctx, sub) {
-  const t = doc.template;
-  if (!t) return []; // service로 유형만 지정한 주문은 엔진이 템플릿을 고른다
-  const tpl = ctx.templates.get(`${t.name}@${t.version}`);
-  if (!tpl) return [err(['template'], `템플릿을 찾을 수 없음: ${t.name}@${t.version}`)];
-  const errs = [];
-  const inputs = tpl.inputs || {};
-  const params = doc.params || {};
-  for (const [name, spec] of Object.entries(inputs)) {
-    if ((spec.required ?? true) && !('default' in spec) && !(name in params)) errs.push(err(['params', name], `필수 파라미터 누락: ${name}`));
-  }
-  for (const [name, v] of Object.entries(params)) {
-    const p = ['params', name];
-    const spec = inputs[name];
-    if (!spec) {
-      errs.push(err(p, `템플릿에 없는 파라미터: ${name}`));
-      continue;
-    }
-    if (!typeOk(spec.type, v, ctx, sub)) {
-      errs.push(err(p, { routeRef: `${name}: routes/에 없는 노선 (${v})`, transferPointRef: `${name}: 없는 환적 지점 (${v})` }[spec.type] || `${name}: ${spec.type} 타입이 아님`));
-      continue;
-    }
-    if (spec.enum && !spec.enum.includes(v)) errs.push(err(p, `${name}: 허용 값 [${spec.enum.join(', ')}]에 없음`));
-    if (typeof v === 'number') {
-      if (spec.minimum !== undefined && v < spec.minimum) errs.push(err(p, `${name}: ${v} < 최솟값 ${spec.minimum}`));
-      if (spec.maximum !== undefined && v > spec.maximum) errs.push(err(p, `${name}: ${v} > 최댓값 ${spec.maximum}`));
-    }
-  }
-  return errs;
 }
 
 function pointerToPath(p) {

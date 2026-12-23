@@ -86,7 +86,7 @@ export function addSync(doc, a, b, inputs) {
 
 export function defaultMeetingPoint(inputs = {}) {
   const e = Object.entries(inputs);
-  const pick = e.find(([, v]) => v?.type === 'transferPointRef') || e.find(([, v]) => v?.type === 'location');
+  const pick = e.find(([, v]) => v?.type === 'relayHubRef') || e.find(([, v]) => v?.type === 'location');
   return pick ? `\${inputs.${pick[0]}}` : '${inputs.meetingPoint}';
 }
 
