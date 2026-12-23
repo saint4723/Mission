@@ -77,6 +77,8 @@ public class MissionEngine {
     private static final double BAY_M = 10;
     /** 차량 자리마다 가까운 순서로 따져 볼 후보 수 */
     private static final int TEAM_CHOICES = 6;
+    /** 도착하고 이만큼 지나도 타지 않으면 승객이 늦는 것으로 본다 */
+    private static final Duration BOARDING = Duration.ofSeconds(90);
     /** 도착까지 이만큼 남으면 고객에게 곧 도착한다고 알린다 */
     private static final Duration ARRIVING = Duration.ofMinutes(3);
     /** 할당 시간의 목표 (과제의 정량 목표 1초) */
@@ -313,6 +315,7 @@ public class MissionEngine {
                 t.progress++;
                 dirty.add(m);
                 if (done.type() == Step.Type.HANDOVER && s.outcome() == VehicleState.Outcome.NO_RECIPIENT) returnParcel(m, t);
+                else if (done.type() == Step.Type.WAIT_PASSENGERS && s.outcome() == VehicleState.Outcome.NO_PASSENGER) noShow(m, t);
                 else stepDone(m, t, done);
             }
             if (t.progress >= t.steps.size()) {
@@ -320,6 +323,20 @@ public class MissionEngine {
                 event("taskCompleted", INFO, m, t, t.agentId, t.agentId + " " + t.title + " 완료");
             }
         }
+    }
+
+    /** 승객이 나타나지 않으면 문을 닫고 임무를 끝낸다. 차량은 바로 다음 호출을 받을 수 있다. */
+    private void noShow(Mission m, Task t) {
+        m.call.result = Result.NO_SHOW;
+        m.call.finishedAt = now;
+        m.tasks = new ArrayList<>(m.tasks.subList(0, m.tasks.indexOf(t) + 1)); // 하차지로 가는 일은 없어진다
+        event("passengerNoShow", WARN, m, t, t.agentId, m.title + ": 승객이 " + m.call.boardingWaitMin + "분 동안 나타나지 않아 미탑승으로 끝냄");
+        tell(m, t, m.call.boardingWaitMin + "분 동안 기다렸지만 타지 않아 " + t.agentId + "가 떠남. 필요하면 다시 불러 주세요");
+    }
+
+    /** 탑승지에 선 차량이 승객을 언제까지 기다리는지 */
+    private static Instant waitsUntil(Call c) {
+        return (c.arrivedAt.isAfter(c.deadline) ? c.arrivedAt : c.deadline).plusSeconds(c.boardingWaitMin * 60L);
     }
 
     /** 수령인이 없으면 픽업지로 되돌리는 단계를 이어 붙인다 (템플릿의 onNoRecipient: returnToPickup). */
@@ -432,7 +449,7 @@ public class MissionEngine {
     private void stepDone(Mission m, Task t, Step s) {
         if (s.type() == Step.Type.MOVE && m.request() != null) reached(m, t, s);
         if (s.type().handlesCargo()) cargoDone(m, t, s);
-        if (m.call != null && s.type() == Step.Type.DWELL) passengersDone(m, t);
+        if (m.call != null && (s.type() == Step.Type.WAIT_PASSENGERS || s.type() == Step.Type.DWELL)) passengersDone(m, t);
         if (s.mark() == null) return;
         Trip trip = m.trip(s.trip());
         if (s.mark() == Step.Mark.DEPART) {
@@ -452,7 +469,9 @@ public class MissionEngine {
     private void reached(Mission m, Task t, Step s) {
         Request r = m.request();
         if (m.call != null) {
-            if (!m.call.onboard && m.call.boardedAt == null && t == m.tasks.getFirst()) tell(m, t, t.agentId + "가 탑승지에 도착");
+            if (m.call.onboard || m.call.boardedAt != null || t != m.tasks.getFirst()) return;
+            m.call.arrivedAt = now;
+            tell(m, t, t.agentId + "가 탑승지에 도착. " + hm(waitsUntil(m.call)) + "까지 기다립니다");
         } else if (!m.delivery.noShow && s.x() == r.destX && s.y() == r.destY) {
             tell(m, t, t.agentId + "가 받는 곳에 도착. " + ("qr".equals(m.delivery.handoverMethod) ? "QR코드" : "비밀번호") + "로 인증하고 받아 주세요");
         }
@@ -1178,6 +1197,8 @@ public class MissionEngine {
             for (Mission o : missions.values()) {
                 if (o.state.isFinal()) continue;
                 for (Task t : o.tasks) if (id.equals(t.agentId) && !t.state.isFinal()) run(f, withHome(t.steps.subList(t.progress, t.steps.size()), a));
+                // 승객이 제때 타지 않고 있으면 끝까지 기다릴 것으로 본다
+                if (o.call != null && o.call.arrivedAt != null && o.call.boardedAt == null && id.equals(o.tasks.getFirst().agentId) && now.isAfter(o.call.arrivedAt.plus(BOARDING)) && now.isBefore(waitsUntil(o.call))) f.at = f.at.plus(Duration.between(now, waitsUntil(o.call)));
             }
             cars.add(f);
         }
@@ -1453,7 +1474,7 @@ public class MissionEngine {
             Instant eta = Boolean.TRUE.equals(params.get("includeEta")) ? eta(m) : null;
             String what = switch (m.delivery.result) {
                 case FAILED -> m.title + " 배송을 마치지 못함";
-                case DELIVERED, RETURNED -> r.agentId + " 고장 (" + m.title + " 화물은 이미 내림)";
+                case DELIVERED, RETURNED, NO_SHOW -> r.agentId + " 고장 (" + m.title + " 화물은 이미 내림)";
                 case null -> m.title + ("agentFailure".equals(r.event) ? " " + (m.relay == null ? "로봇" : "차량") + " 고장으로 배송 지연" : " 배송 지연 예상");
             };
             if (m.delivery.result == Result.DELIVERED && "customer".equals(target)) return; // 이미 받은 고객에게는 알리지 않는다
@@ -1537,6 +1558,7 @@ public class MissionEngine {
         if (pick.isPresent()) {
             link.command(r.agentId, VehicleLink.Command.CANCEL_ORDER);
             m.request().soonNotified = false;
+            if (m.call != null) m.call.arrivedAt = null;
             for (Task o : m.tasks) {
                 o.state = TaskState.WAITING;
                 o.progress = 0;
@@ -1688,7 +1710,7 @@ public class MissionEngine {
             case RUNNING -> "실행 중";
             case SUSPENDED -> "보류";
             case REPLANNING -> "재계획 중";
-            case COMPLETED -> m.call != null ? "완료 (하차)" : m.delivery != null ? m.delivery.result == Result.DELIVERED ? "완료 (전달)" : "완료 (반송)" : "완료 (" + m.trips.size() + "회 중 " + done + "회 운행)";
+            case COMPLETED -> m.call != null ? m.call.result == Result.NO_SHOW ? "완료 (미탑승)" : "완료 (하차)" : m.delivery != null ? m.delivery.result == Result.DELIVERED ? "완료 (전달)" : "완료 (반송)" : "완료 (" + m.trips.size() + "회 중 " + done + "회 운행)";
             case FAILED -> "실패";
             case CANCELLED -> "취소";
         };

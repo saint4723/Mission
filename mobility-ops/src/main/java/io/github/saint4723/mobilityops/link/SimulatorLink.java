@@ -19,6 +19,8 @@ public class SimulatorLink implements VehicleLink {
     static final int DOOR_SEC = 5;
     /** 화물을 싣거나 옮기는 시간, 수령인이 인증하고 꺼내는 시간, 로봇이 PBV에 타거나 내리는 시간 */
     static final int CARGO_SEC = 60;
+    /** 승객이 타는 데 걸리는 시간 */
+    static final int BOARDING_SEC = 60;
 
     private static final class Vehicle {
         Agent agent;
@@ -36,6 +38,7 @@ public class SimulatorLink implements VehicleLink {
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
     private final Set<String> noRecipient = new HashSet<>();
+    private final Set<String> noPassenger = new HashSet<>();
     private final PlatformProperties.Sim cfg;
     private final Travel travel;
 
@@ -69,9 +72,15 @@ public class SimulatorLink implements VehicleLink {
     public void clear() {
         vehicles.clear();
         noRecipient.clear();
+        noPassenger.clear();
     }
 
     /** 이 임무의 수령인은 나타나지 않는다 */
+    /** 이 호출의 승객은 나타나지 않는다 */
+    public void noPassenger(String missionId) {
+        noPassenger.add(missionId);
+    }
+
     public void noRecipient(String missionId) {
         noRecipient.add(missionId);
     }
@@ -152,6 +161,7 @@ public class SimulatorLink implements VehicleLink {
                 case WAIT_BOARDED -> rider(v) ? 0 : -1;
                 case WAIT_ALIGHTED -> rider(v) ? -1 : 0;
                 case HANDOVER -> handover(v, s, left);
+                case WAIT_PASSENGERS -> passengers(v, s, left, now);
                 case WAIT_UNTIL -> s.until().isAfter(now) ? -1 : 0;
             };
             if (used < 0) return; // 이 단계를 아직 못 끝냄
@@ -181,6 +191,14 @@ public class SimulatorLink implements VehicleLink {
         if (!noRecipient.contains(v.order.orderId().split("/")[0])) return stay(v, CARGO_SEC, left);
         double used = stay(v, s.seconds(), left);
         if (used >= 0) v.outcome = VehicleState.Outcome.NO_RECIPIENT;
+        return used;
+    }
+
+    private double passengers(Vehicle v, Step s, double left, Instant now) {
+        if (!noPassenger.contains(v.order.orderId().split("/")[0])) return stay(v, BOARDING_SEC, left);
+        double used = stay(v, s.seconds(), left);
+        if (used < 0 || s.until() != null && now.isBefore(s.until().plusSeconds(s.seconds()))) return -1;
+        v.outcome = VehicleState.Outcome.NO_PASSENGER;
         return used;
     }
 

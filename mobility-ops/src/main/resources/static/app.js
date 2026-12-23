@@ -230,7 +230,7 @@ $('callSvc').onchange = fillCall;
 $('callForm').onsubmit = async (e) => {
   e.preventDefault();
   const ok = await request('/calls', {
-    serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null,
+    serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked,
   }, 'callError');
   if (!ok) return;
   from.set(null);
@@ -335,7 +335,7 @@ function callCard(m) {
   const when = c.boardedAt ? `${t(c.boardedAt)} 탑승` + (c.result === 'DELIVERED' ? `, ${t(c.finishedAt)} 하차` : c.eta ? `, 하차 예상 ${t(c.eta)}` : '')
     : `${c.reserved ? '예약 ' : '탑승 예정 '}${t(c.deadline)}` + (c.eta ? `, 도착 예상 ${t(c.eta)}` : '');
   const state = !final ? (agent ? STATE[m.state] : c.reserved && m.state === 'PLANNED' ? '예약됨' : m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state])
-    : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
+    : c.result === 'NO_SHOW' ? '미탑승' : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: `${m.title} (${c.passengers}명)` }), el('span', { class: 'state s-' + m.state, textContent: state })),
     el('div', { class: late ? 'WARN' : 'soft', textContent: when }),
@@ -356,7 +356,7 @@ function missionList(all) {
   const done = all.filter((m) => request(m) && FINAL.includes(m.state)).reverse();
   const count = (r, kind) => done.filter((m) => m[kind] && (!r || m[kind].result === r)).length;
   const summary = [
-    count(null, 'call') ? `호출 ${count(null, 'call')}건 중 ${count('DELIVERED', 'call')}건 운행` : '',
+    count(null, 'call') ? `호출 ${count(null, 'call')}건 중 ${count('DELIVERED', 'call')}건 운행` + (count('NO_SHOW', 'call') ? `, ${count('NO_SHOW', 'call')}건 미탑승` : '') : '',
     count(null, 'delivery') ? `배송 ${count(null, 'delivery')}건 중 ${count('DELIVERED', 'delivery')}건 전달, ${count('RETURNED', 'delivery')}건 반송` : '',
   ].filter(Boolean).join(' / ');
   return [

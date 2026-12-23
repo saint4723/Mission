@@ -130,7 +130,7 @@ class NoticeTest extends PlatformTest {
         assertEquals(4, got.size(), got.toString());
         assertTrue(got.get(0).startsWith("호출 1번 접수, 탑승 예정 13:"));
         assertTrue(got.get(1).contains("곧 도착"));
-        assertTrue(got.get(2).endsWith("탑승지에 도착"));
+        assertTrue(got.get(2).contains("탑승지에 도착. 13:"));
         assertTrue(got.get(3).startsWith("하차 완료"));
     }
 

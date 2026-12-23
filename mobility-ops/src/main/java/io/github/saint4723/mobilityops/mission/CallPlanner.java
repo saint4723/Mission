@@ -27,12 +27,17 @@ public class CallPlanner {
     /** 서비스 설정에 최소 배터리 항목이 없어 배송로봇과 같은 값을 쓴다 */
     private static final int MIN_BATTERY_PCT = 30;
     private static final int DEFAULT_WAIT_MIN = 15;
+    private static final int DEFAULT_BOARDING_WAIT_MIN = 5;
     /** 정차 금지 구역 경계에서 이만큼(m) 떨어진 곳에 세운다 */
     private static final double CLEARANCE = 5;
     private static final double MIN_TRIP_M = 50;
 
     /** @param pickupTime 예약한 탑승 시각(한국 시각). 바로 부르면 null */
-    public record Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime) {}
+    public record Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime, boolean noPassenger) {
+        public Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime) {
+            this(serviceId, pickup, dropoff, passengers, pickupTime, false);
+        }
+    }
 
     /** 임무를 만든다. 바로 부른 호출의 탑승 예정 시각(deadline)은 차량 상황을 보고 PlatformService가 정한다. */
     public Mission plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no) {
@@ -76,6 +81,9 @@ public class CallPlanner {
         c.latestPickup = at.plus(Duration.ofMinutes(wait));
         c.deadline = c.reservedAt == null ? c.latestPickup : c.reservedAt;
 
+        c.boardingWaitMin = block.get("boardingWaitMin") instanceof Number n ? n.intValue() : DEFAULT_BOARDING_WAIT_MIN;
+        c.simNoPassenger = q.noPassenger();
+
         Mission m = new Mission();
         m.run = run;
         m.id = "R" + run + "-" + q.serviceId() + "-C" + no;
@@ -96,10 +104,11 @@ public class CallPlanner {
         params.put("passengers", c.passengers);
         params.put("requestedPickupTime", c.reservedAt);
         params.put("maxWaitMin", wait);
+        params.put("boardingWaitMin", c.boardingWaitMin);
         m.template = tplName + "@" + Docs.str(tpl, "metadata", "version");
         Double kph = m.serviceOdd == null || m.serviceOdd.zones().isEmpty() ? null : Docs.num(Docs.get(cfg.zones().get(m.serviceOdd.zones().getFirst()), "maxSpeedKph"));
         TemplateExpander.expand(m, tpl, params, null, kph);
-        if (c.reservedAt != null) waitForPassengers(m, c.reservedAt);
+        if (c.reservedAt != null) promise(m, c.reservedAt);
         Mission.Task first = m.tasks.getFirst();
         if (first.minBatteryPct == null) first.minBatteryPct = MIN_BATTERY_PCT;
 
@@ -118,12 +127,14 @@ public class CallPlanner {
         return m;
     }
 
-    /** 예약한 시각보다 일찍 도착하면 그 시각까지 문을 닫지 않고 기다린다. */
-    private static void waitForPassengers(Mission m, Instant until) {
+    /** 탑승 예정 시각을 약속한다. 미탑승으로 보기까지의 시간은 이 시각보다 일찍 도착해도 이 시각부터 센다. 예약이면 승객이 일찍 타도 이 시각까지 떠나지 않는다. */
+    public static void promise(Mission m, Instant until) {
+        m.call.deadline = until;
         for (Mission.Task t : m.tasks) {
             for (int i = 0; i < t.steps.size(); i++) {
-                if (t.steps.get(i).type() != Step.Type.DWELL) continue;
-                t.steps.add(i, Step.act(Step.Type.WAIT_UNTIL, null, until, null));
+                if (t.steps.get(i).type() != Step.Type.WAIT_PASSENGERS) continue;
+                t.steps.set(i, t.steps.get(i).until(until));
+                if (m.call.reservedAt != null) t.steps.add(i, Step.act(Step.Type.WAIT_UNTIL, null, until, null));
                 return;
             }
         }

@@ -6,7 +6,7 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: drt-trip
-  version: "0.2.0"
+  version: "0.3.0"
   title: 호출형 승객 운송 (DRT)
   serviceType: demand-responsive
   description: >
@@ -37,6 +37,12 @@ inputs:
     required: false
     default: 15
     description: 최대 대기(분). 서비스 설정 값을 쓴다
+  boardingWaitMin:
+    type: integer
+    minimum: 1
+    required: false
+    default: 5
+    description: 승객이 나타나지 않을 때 탑승지에서 기다리는 시간(분). 서비스 설정 값을 쓴다
 
 sla:
   onTimeToleranceSec: 300        # 탑승 예정 시각보다 5분 이상 늦을 것으로 예측되면 deadlineRisk
@@ -58,8 +64,9 @@ tasks:
     requires: [passenger.board]
     actions:
       - action: openDoor
-      - action: dwell
-        params: { seconds: 60 }
+      # 탑승 예정 시각과 도착 시각 가운데 늦은 때부터 센다. 그때까지 타지 않으면 문을 닫고 임무를 미탑승으로 끝낸다
+      - action: waitFor
+        params: { event: passengersBoarded, timeoutMin: "${inputs.boardingWaitMin}", onTimeout: endAsNoShow }
       - action: closeDoor
 
   - id: ride

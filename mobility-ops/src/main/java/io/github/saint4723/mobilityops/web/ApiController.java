@@ -307,11 +307,11 @@ public class ApiController {
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00 */
-    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime) {}
+    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> call(@RequestBody CallRequest r) {
-        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime())));
+        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger()))));
     }
 
     @PostMapping(path = "/calls/random", consumes = MediaType.APPLICATION_JSON_VALUE)

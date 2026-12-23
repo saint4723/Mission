@@ -63,6 +63,7 @@ public class TrackController {
             return switch (r.result) {
                 case DELIVERED -> m.call != null ? "운행 완료" : "전달 완료";
                 case RETURNED -> "수령인이 없어 되가져감";
+                case NO_SHOW -> "타지 않아 끝남";
                 case FAILED -> m.call != null ? "운행하지 못함" : "배송하지 못함";
             };
         }

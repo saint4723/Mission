@@ -520,6 +520,9 @@ function DrtRules({ f }) {
         <Field label="요청당 최대 인원" hint="배정 차량 정원보다 클 수 없습니다" issues={issuesAt(f.issues, 'drt', 'maxPartySize')}>
           <Num integer min={1} allowEmpty value={drt.maxPartySize} onChange={(v) => set('maxPartySize', v)} />
         </Field>
+        <Field label="미탑승 대기(분)" hint="승객이 나오지 않으면 이만큼 기다렸다가 떠납니다. 비우면 5분">
+          <Num integer min={1} max={30} allowEmpty value={drt.boardingWaitMin} onChange={(v) => set('boardingWaitMin', v)} />
+        </Field>
         <Field label="사전 예약(분)" hint="0이면 즉시 호출만">
           <Num integer min={0} allowEmpty value={drt.advanceBookingMin} onChange={(v) => set('advanceBookingMin', v)} />
         </Field>
@@ -814,7 +817,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || '차량의 소속 차고지']);
   } else if (doc.serviceType === 'drt') {
     const d = doc.drt;
-    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
   } else if (doc.serviceType === 'relay-delivery') {
     const d = doc.relayDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);

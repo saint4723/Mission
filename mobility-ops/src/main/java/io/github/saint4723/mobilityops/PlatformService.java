@@ -103,6 +103,7 @@ public class PlatformService {
         // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
         engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null)).toList());
         engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.noRecipient(m.id));
+        engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.noPassenger(m.id));
         planDay();
         save(true);
         log.info("플랫폼 시계 {} (배속 {}), 설정 폴더 {}", now.atZone(RouteMissionPlanner.KST).toLocalDateTime(), speed, loader.root());
@@ -297,8 +298,9 @@ public class PlatformService {
                 throw new IllegalArgumentException("지금은 " + Duration.between(now, m.call.latestPickup).toMinutes() + "분 안에 갈 수 있는 차량이 없습니다"
                         + (at == null ? "" : " (가장 빠른 차량이 약 " + Math.ceilDiv(Duration.between(now, at).toSeconds(), 60) + "분 뒤 도착)"));
             }
-            m.call.deadline = at;
+            CallPlanner.promise(m, at);
         }
+        if (m.call.simNoPassenger) sim.noPassenger(m.id);
         engine.add(m);
         save(true);
         return m.id;

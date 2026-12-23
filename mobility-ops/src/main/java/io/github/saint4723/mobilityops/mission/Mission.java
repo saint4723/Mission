@@ -42,8 +42,8 @@ public class Mission {
         public boolean riskNotified;
     }
 
-    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것 */
-    public enum Result { DELIVERED, RETURNED, FAILED }
+    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이 나타나지 않은 것 */
+    public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW }
 
     /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
     public abstract static class Request {
@@ -77,6 +77,9 @@ public class Mission {
         public boolean stranded; // 고장 난 차량 안에서 대체 차량을 기다림
         public String strandedIn; // 그 고장 난 차량
         public Instant boardedAt;
+        public Instant arrivedAt; // 탑승지에 도착한 때
+        public int boardingWaitMin; // 승객이 나타나지 않을 때 기다리는 시간
+        public boolean simNoPassenger; // 시뮬레이션: 승객이 나타나지 않음
     }
 
     /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
