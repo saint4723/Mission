@@ -279,3 +279,5 @@ h3.sub { font-size: 14px; margin: 14px 0 0; padding-top: 12px; border-top: 1px s
 .mode-github { background: #f3e8ff; color: #6b21a8; }
 label.check { display: flex; align-items: center; gap: 6px; }
 .modal details ol { margin: 6px 0; padding-left: 20px; }
+.ok-text { color: var(--ok); }
+.vertex-tbl input { width: 110px; }

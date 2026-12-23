@@ -1,9 +1,10 @@
 // PBV 노선(Route)을 지도에서 그린다. 임무 명세(MissionSpec) 폼도 여기 있다 (파일 화면에서 씀)
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, issuesAt, setOrDelete } from './form.jsx';
 import { edit, frameFor, mapIdOf, context, state, setActive } from './store.js';
 import { MapOrigin } from './common.jsx';
+import { zonesForRoute } from './oddmatch.js';
 
 const SHAPES = [
   ['round-trip', '왕복 (종점에서 되돌아옴, 1회차 = 왕복 1회)'],
@@ -153,8 +154,9 @@ export function RouteEditor({ file, onOpenService, onNewService }) {
             <Field label="운행 형태" wide>
               <Select value={doc.shape || 'one-way'} options={SHAPES} onChange={(v) => up((d) => (d.shape = v))} />
             </Field>
-            <Field label="ODD 구역" hint="노선이 지나는 ODD 구역" issues={issuesAt(file.issues, 'odd')}>
-              <Select value={doc.odd} options={[...context().registry.zones.values()].map((z) => [z.id, z.name || z.id])} onChange={(v) => up((d) => (d.odd = v))} />
+            <Field label="ODD 구역" wide hint="노선을 그리면 노선 전체를 담는 ODD 구역을 자동으로 찾아 넣습니다" issues={issuesAt(file.issues, 'odd')}>
+              <Select value={doc.odd} placeholder="노선을 그리면 자동으로 찾습니다" options={[...context().registry.zones.values()].map((z) => [z.id, z.name || z.id])} onChange={(v) => up((d) => (d.odd = v))} />
+              <RouteOddHint doc={doc} up={up} />
             </Field>
             <Field label="기본 정차(초)">
               <Num integer min={0} value={doc.defaultDwellSec} onChange={(v) => up((d) => (d.defaultDwellSec = v))} />
@@ -405,5 +407,31 @@ function JsonInput({ value, onChange }) {
         }
       }}
     />
+  );
+}
+
+// 노선이 지나는 ODD 구역을 찾아 알려 준다. 노선의 구역이 비었거나 없는 구역이면 찾은 구역을 바로 넣는다
+function RouteOddHint({ doc, up }) {
+  const zones = [...context().registry.zones.values()];
+  const m = zonesForRoute(doc, zones);
+  const geo = JSON.stringify([doc.stops, doc.returnStops]);
+  const valid = context().registry.zones.has(doc.odd);
+  useEffect(() => {
+    if (m?.best && !valid) up((d) => (d.odd = m.best.id));
+  }, [geo, m?.best?.id, valid]);
+  if (!m) return <span class="muted small">정류장을 찍으면 지나는 ODD 구역을 찾습니다.</span>;
+  if (!m.best) {
+    const p = m.partial[0];
+    return <span class="v-warn">노선 전체를 담는 ODD 구역이 없습니다.{p ? ` 가장 많이 걸친 구역: ${p.zone.name} (${Math.round(p.ratio * 100)}%).` : ''} ‘ODD’ 메뉴에서 구역을 넓히거나 새로 그리세요.</span>;
+  }
+  if (m.best.id === doc.odd) return <span class="ok-text small">✓ 노선 전체가 ‘{m.best.name}’ 안에 있습니다{m.covering.length > 1 ? ` (이 노선을 담는 다른 구역: ${m.covering.slice(1).map((z) => z.name).join(', ')})` : ''}</span>;
+  const cur = m.covering.find((z) => z.id === doc.odd);
+  return (
+    <span class={cur ? 'muted small' : 'v-warn'}>
+      {cur ? `노선 전체를 담는 가장 작은 구역은 ‘${m.best.name}’입니다.` : `노선 일부가 ‘${context().registry.zones.get(doc.odd)?.name || doc.odd}’ 밖에 있습니다. 노선 전체를 담는 구역: ${m.best.name}.`}{' '}
+      <button class="small" onClick={() => up((d) => (d.odd = m.best.id))}>
+        ‘{m.best.name}’로 바꾸기
+      </button>
+    </span>
   );
 }

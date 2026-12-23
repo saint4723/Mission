@@ -194,8 +194,8 @@ export function OddEditor({ file }) {
               <Field label="id" hint="서비스·차량이 이 id로 가리킵니다">
                 <Text mono value={z.id} onChange={(v) => setZ((x) => (x.id = v))} />
               </Field>
-              <Field label="지도 구역" wide issues={issuesAt(issues, 'zones', sel, 'area')}>
-                <span>{(z.area || []).length >= 3 ? `꼭짓점 ${(z.area || []).length}개` : '왼쪽 지도에서 꼭짓점을 3개 이상 찍으세요'}</span>
+              <Field label="지도 구역 (꼭짓점 위도·경도)" wide hint="지도에 찍으면 위도·경도가 함께 저장됩니다. 숫자를 직접 고치거나 좌표로 꼭짓점을 추가할 수도 있습니다." issues={issuesAt(issues, 'zones', sel, 'area')}>
+                <VertexTable area={z.area || []} frame={frame} onChange={(fn) => setZ((x) => fn((x.area ||= [])))} />
               </Field>
               <Field label="도로 종류" wide>
                 <Chips value={z.roadTypes || []} options={ROAD_OPTS} onChange={(v) => setZ((x) => (x.roadTypes = v))} />
@@ -226,6 +226,60 @@ export function OddEditor({ file }) {
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+// 구역 꼭짓점을 위도·경도로 보고 고친다
+function VertexTable({ area, frame, onChange }) {
+  const lat = (l) => frame.latLngOf(l)[0];
+  const lon = (l) => frame.latLngOf(l)[1];
+  const r7 = (v) => Math.round(v * 1e7) / 1e7;
+  return (
+    <div>
+      {area.length < 3 && <span class="muted small">왼쪽 지도에서 꼭짓점을 3개 이상 찍거나 아래에서 좌표로 추가하세요.</span>}
+      {area.length > 0 && (
+        <table class="tbl vertex-tbl">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>위도</th>
+              <th>경도</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {area.map((l, i) => (
+              <tr>
+                <td class="c">{i + 1}</td>
+                <td>
+                  <Num step="any" value={r7(lat(l))} onChange={(v) => typeof v === 'number' && onChange((a) => (a[i] = frame.location(v, lon(a[i]))))} />
+                </td>
+                <td>
+                  <Num step="any" value={r7(lon(l))} onChange={(v) => typeof v === 'number' && onChange((a) => (a[i] = frame.location(lat(a[i]), v)))} />
+                </td>
+                <td>
+                  <button class="icon danger" aria-label="꼭짓점 삭제" onClick={() => onChange((a) => a.splice(i, 1))}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button
+        class="small"
+        onClick={() =>
+          onChange((a) => {
+            const last = a.at(-1);
+            const [la, lo] = last ? frame.latLngOf(last) : [frame.origin.lat, frame.origin.lon];
+            a.push(frame.location(la + 0.0005, lo + 0.0005));
+          })
+        }
+      >
+        + 좌표로 꼭짓점 추가
+      </button>
     </div>
   );
 }

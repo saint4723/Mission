@@ -9,6 +9,7 @@ import { state, edit, addDoc, frameFor, mapIdOf, context } from './store.js';
 import { ServiceMap, HoursEditor, oddPolygons, DAY_OPTS, useDraw } from './service.jsx';
 import { OddNeedFields, oddText } from './odd.jsx';
 import { pathOf } from './pbv.jsx';
+import { zonesForRoute, zonesForArea } from './oddmatch.js';
 import { MapOrigin } from './common.jsx';
 import { newRoute, newAssignment } from './newdocs.js';
 import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps } from './rules.js';
@@ -225,6 +226,7 @@ function StepBody({ f, step, onOpenRoute, onShowFile, draw }) {
         {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
         {t === 'robot-delivery' && <RobotAreaStep f={f} />}
         <h3 class="sub">서비스 ODD</h3>
+        <ServiceOddHint f={f} />
         <OddNeedFields odd={doc.odd} issues={issuesAt(issues, 'odd')} onChange={(v) => up((d) => setOrDelete(d, 'odd', v))} />
       </>
     );
@@ -233,6 +235,42 @@ function StepBody({ f, step, onOpenRoute, onShowFile, draw }) {
   if (t === 'pbv-route') return <PbvVehicleRules f={f} />;
   if (t === 'drt') return <DrtRules f={f} />;
   return <RobotRules f={f} />;
+}
+
+// 노선·운행 구역이 드는 ODD 구역을 찾아 서비스 ODD에 넣도록 제안한다
+function ServiceOddHint({ f }) {
+  const doc = f.doc;
+  const up = (fn) => edit(fn, f.path);
+  const ctx = context();
+  const zones = [...ctx.registry.zones.values()];
+  let need = null;
+  let why = '';
+  let partial = null;
+  if (doc.serviceType === 'pbv-route') {
+    const route = ctx.registry.routes.get(doc.pbvRoute?.route);
+    if (!route) return null;
+    const m = zonesForRoute(route, zones);
+    need = ctx.registry.zones.get(route.odd) || m?.best;
+    why = '노선이 지나는 구역';
+    partial = !need && m?.partial[0];
+  } else {
+    const m = zonesForArea(doc.area, zones, doc.serviceType === 'drt' ? 'road' : 'walk');
+    if (!m) return <p class="muted small">운행 구역을 그리면 그 구역을 담는 ODD 구역을 찾아 드립니다.</p>;
+    need = m.best;
+    why = '운행 구역을 모두 담는 구역';
+    partial = !need && m.partial[0];
+  }
+  if (!need) return <p class="v-warn">{why}을 ODD 구역 중에서 찾지 못했습니다.{partial ? ` 가장 많이 걸친 구역: ${partial.zone.name} (${Math.round(partial.ratio * 100)}%).` : ''} ‘ODD’ 메뉴에서 구역을 넓히거나 새로 그리세요.</p>;
+  const has = (doc.odd?.zones || []).includes(need.id);
+  if (has) return <p class="ok-text small">✓ {why} ‘{need.name}’이 서비스 ODD에 들어 있습니다.</p>;
+  return (
+    <p class="warn-box">
+      {why}은 ‘{need.name}’입니다.{' '}
+      <button class="small accent" onClick={() => up((d) => ((d.odd ||= { zones: [] }).zones = [...new Set([...(d.odd.zones || []), need.id])]))}>
+        서비스 ODD에 넣기
+      </button>
+    </p>
+  );
 }
 
 function PbvRouteStep({ f, onOpenRoute }) {
@@ -558,8 +596,24 @@ function EntryCard({ f, target, e, i, agents }) {
           </span>
         )}
       </div>
+      {(() => {
+        const ok = agents.filter((a) => !warnsOf(a).length);
+        const missing = ok.filter((a) => !(e.agents || []).includes(a.id));
+        return (
+          <div class="btn-row">
+            <span class="small">
+              서비스 ODD·조건에 맞는 {agents[0]?.type === 'robot' ? '로봇' : '차량'} <b>{ok.length}</b>대 / 전체 {agents.length}대
+            </span>
+            {missing.length > 0 && (
+              <button class="small accent" onClick={() => up((d) => (d.entries[i].agents = [...new Set([...(d.entries[i].agents || []), ...missing.map((a) => a.id)])]))}>
+                맞는 {missing.length}대 모두 고르기
+              </button>
+            )}
+          </div>
+        );
+      })()}
       <div class="vehicles">
-        {agents.map((a) => {
+        {[...agents].sort((a, b) => (warnsOf(a).length ? 1 : 0) - (warnsOf(b).length ? 1 : 0)).map((a) => {
           const on = (e.agents || []).includes(a.id);
           const warns = warnsOf(a);
           return (
@@ -575,9 +629,7 @@ function EntryCard({ f, target, e, i, agents }) {
                   {a.type === 'pbv' ? `정원 ${a.passengerCapacity}명` : `${a.cargo?.maxWeightKg}kg ${(a.cargo?.sizes || []).join('/')}`}
                   {` · ${oddText(a.odd)}`}
                 </span>
-                {warns.map((w) => (
-                  <span class="v-warn">{w}</span>
-                ))}
+                {warns.length ? warns.map((w) => <span class="v-warn">{w}</span>) : <span class="ok-text small">✓ 서비스 ODD·조건에 맞음</span>}
               </span>
             </button>
           );
