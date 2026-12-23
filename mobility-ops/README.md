@@ -53,7 +53,7 @@ http://localhost:8080 을 열면 관제 화면이 나옵니다. 서비스 에디
 - 수령인이 없으면 화물을 마지막 로봇의 거점으로 가져가 보관합니다.
 - 로봇이 PBV에 타고 있는 동안에는 취소할 수 없습니다.
 
-서비스 설정은 `serviceType: relay-delivery`이고 예시는 `YAML/services/relay-sejong-demo.yaml`입니다. 서비스 에디터에는 이 서비스의 단계별 설정 화면이 아직 없어 YAML로 고칩니다. 배정표에서는 고를 수 있습니다.
+서비스 설정은 `serviceType: relay-delivery`이고 예시는 `YAML/services/relay-sejong-demo.yaml`입니다. 서비스 에디터의 단계별 설정 화면에서 만들고 고칠 수 있습니다. 중계거점과 무인보관함 목록은 파일로 고칩니다.
 
 ## 모듈
 | 패키지 | 하는 일 |

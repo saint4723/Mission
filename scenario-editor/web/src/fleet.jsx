@@ -220,7 +220,7 @@ function AgentForm({ a, i, up, siteOpts }) {
       </Field>
       {a.type === 'pbv' ? (
         <Field label="승객 정원">
-          <Num integer min={1} value={a.passengerCapacity} onChange={(v) => set((x) => (x.passengerCapacity = v))} />
+          <Num integer min={0} value={a.passengerCapacity} onChange={(v) => set((x) => (x.passengerCapacity = v))} />
         </Field>
       ) : (
         <>
