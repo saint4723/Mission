@@ -5,7 +5,8 @@ import { GROUPS, groupOf, titleOf, viewOf, suggestPath } from './kinds.js';
 import { parseYaml } from './yamlio.js';
 import { canUseFolder, openFolder, download, pickLocalFiles } from './backend.js';
 import { GitHubDialog } from './ghconnect.jsx';
-import { rememberedDir, pickSaveDir } from './savedir.js';
+import { rememberedDir } from './savedir.js';
+import { SaveDirButton } from './savedirui.jsx';
 import { save, saveAll } from './save.js';
 import { newRoute, newPbvPlan, newFleet, newService as newServiceDoc, newAssignment, newOddSet } from './newdocs.js';
 import { latestTemplate } from './validate.js';
@@ -91,6 +92,7 @@ export function App() {
     <div class="app">
       <header class="top">
         <h1>서비스 에디터</h1>
+        <SaveDirButton onGitHub={() => setShowGh(true)} />
         <nav class="tabs" aria-label="메뉴">
           {TABS.map(([k, l]) => (
             <button class={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => (setTab(k), k === 'services' && setWiz(null))}>
@@ -105,11 +107,6 @@ export function App() {
         {b.type !== 'server' && (
           <button class={b.type === 'github' ? 'on' : ''} onClick={() => setShowGh(true)} title="어느 PC에서든 GitHub 저장소의 파일을 불러와 고치고 바로 저장합니다">
             {b.type === 'github' ? 'GitHub' : 'GitHub 연결'}
-          </button>
-        )}
-        {b.type === 'bundled' && canUseFolder() && (
-          <button onClick={doPickSaveDir} title="저장할 때 파일을 넣을 내 컴퓨터의 저장소 폴더(예: C:\work\Mission)를 고릅니다. 파일은 services/, routes/ 등 제 경로에 들어갑니다.">
-            {b.saveDir ? `저장 폴더: ${b.saveDir}` : '저장 폴더 고르기'}
           </button>
         )}
         {b.type !== 'server' && b.type !== 'github' && canUseFolder() && (
@@ -435,16 +432,6 @@ function modeHelp(b) {
   if (b.type === 'github') return `GitHub ${b.conn.repo}의 ${b.conn.branch} 브랜치에서 불러왔고, 저장하면 바로 커밋합니다. 다른 PC에서 올린 내용은 ‘GitHub’ 메뉴의 ‘최신 불러오기’로 받습니다.`;
   if (canUseFolder()) return `저장소의 예시 파일을 불러왔습니다. 저장하면 ${b.saveDir ? `고른 폴더(${b.saveDir})` : '처음 한 번 고르는 저장소 폴더(예: C:\\work\\Mission)'}의 제 경로에 들어갑니다. ‘GitHub 연결’을 하면 어느 PC에서든 저장소에 바로 저장할 수 있습니다.`;
   return '저장소의 예시 파일을 불러왔습니다. 저장은 내려받기로 합니다. ‘GitHub 연결’을 하면 어느 PC에서든 저장소에 바로 저장할 수 있습니다. Chrome·Edge에서는 ‘저장소 폴더 열기’로 내 컴퓨터의 저장소에 바로 저장할 수 있고, 서술로 만들기는 로컬 서버로 실행할 때만 쓸 수 있습니다.';
-}
-
-async function doPickSaveDir() {
-  try {
-    const d = await pickSaveDir();
-    setBackend({ ...state.backend, saveDir: d.name });
-    notify(`이제 저장하면 ${d.name} 폴더의 services/, routes/ 등 제 경로에 들어갑니다`, 'ok');
-  } catch (e) {
-    if (e.name !== 'AbortError') notify(`폴더를 고르지 못했습니다: ${e.message}`, 'error');
-  }
 }
 
 async function doOpenFolder() {
