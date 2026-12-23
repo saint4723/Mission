@@ -2,7 +2,7 @@
 import { state, isDirty, markSaved, notify, setBackend } from './store.js';
 import { server, saveToFolder, download } from './backend.js';
 import { commitFiles } from './github.js';
-import { ensureSaveDir } from './savedir.js';
+import { ensureSaveDir, pathInDir } from './savedir.js';
 import { canUseFolder } from './backend.js';
 
 export async function save(f, { quiet = false } = {}) {
@@ -87,9 +87,10 @@ async function saveToPickedDir(list) {
   const done = [];
   for (const f of list) {
     try {
-      await saveToFolder(dir, f.path, f.text);
+      const p = await pathInDir(dir, f.path);
+      await saveToFolder(dir, p, f.text);
       markSaved(f.path);
-      done.push(f.path);
+      done.push(p);
     } catch (e) {
       notify(`저장 실패 (${f.path}): ${e.message}`, 'error');
       return false;

@@ -31,9 +31,9 @@ public class MissionRepoHolder {
     private static final Logger log = LoggerFactory.getLogger(MissionRepoHolder.class);
     /** 웹 화면이 읽는 폴더 (web/src/kinds.js의 FOLDERS와 같다) */
     static final List<String> READ_FOLDERS = List.of("routes", "examples", "templates", "odd", "fleet", "services", "assignments",
-            "transfer-points", "relay-hubs", "lockers");
+            "transfer-points", "relay-hubs", "lockers", "YAML/routes", "YAML/odd", "YAML/fleet", "YAML/services", "YAML/assignments");
     /** 저장할 수 있는 경로. 템플릿과 스키마는 이 에디터에서 바꾸지 않는다. */
-    static final Pattern SAVE_PATH = Pattern.compile("(routes|examples|odd|fleet|services|assignments)/[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml");
+    static final Pattern SAVE_PATH = Pattern.compile("(?:YAML/(?:routes|odd|fleet|services|assignments)|routes|examples|odd|fleet|services|assignments)/[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml");
     static final String KEY = "saveDir";
 
     private final MissionRepo base;
@@ -178,9 +178,11 @@ public class MissionRepoHolder {
     /** 고른 폴더 안의 허용된 하위 폴더에만 쓴다. */
     public synchronized void save(String path, String text) throws IOException {
         if (path == null || !SAVE_PATH.matcher(path).matches()) {
-            throw new IllegalArgumentException("저장할 수 없는 경로입니다: " + path + " (routes, examples, odd, fleet, services, assignments 폴더의 .yaml만)");
+            throw new IllegalArgumentException("저장할 수 없는 경로입니다: " + path + " (routes, examples, odd, fleet, services, assignments 폴더와 YAML/ 아래 설정 폴더의 .yaml만)");
         }
         Path r = root;
+        // YAML 폴더 자체를 저장 폴더로 골랐으면 앞의 YAML/을 뗀다
+        if (path.startsWith("YAML/") && !isRepo() && !Files.isDirectory(r.resolve("YAML"))) path = path.substring("YAML/".length());
         Path target = r.resolve(path).normalize();
         if (!target.startsWith(r)) throw new IllegalArgumentException("저장 폴더 밖 경로입니다: " + path);
         if (repo.root().equals(r)) repo.save(target, text == null ? "" : text);

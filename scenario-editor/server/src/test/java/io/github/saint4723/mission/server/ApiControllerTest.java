@@ -31,7 +31,8 @@ class ApiControllerTest {
     static void props(DynamicPropertyRegistry r) throws IOException {
         repo = Files.createTempDirectory("mission-repo");
         Path src = Path.of(System.getProperty("mission.repo"));
-        for (String d : new String[] {"spec/schema", "routes", "templates", "odd", "fleet", "services", "assignments", "examples"}) {
+        for (String d : new String[] {"spec/schema", "routes", "templates", "odd", "fleet", "services", "assignments", "examples",
+                "YAML/routes", "YAML/odd", "YAML/fleet", "YAML/services", "YAML/assignments"}) {
             Path from = src.resolve(d);
             if (!Files.isDirectory(from)) continue;
             Files.createDirectories(repo.resolve(d));
@@ -83,7 +84,10 @@ class ApiControllerTest {
         var ok = send("PUT", "/api/files", "{\"path\":\"services/new-svc.yaml\",\"text\":\"# 시험\\n\"}");
         assertEquals(200, ok.statusCode(), ok.body());
         assertEquals("# 시험\n", Files.readString(repo.resolve("services/new-svc.yaml")));
-        for (String bad : new String[] {"../evil.yaml", "templates/x.yaml", "services/../../x.yaml", "spec/schema/a.json"}) {
+        var inData = send("PUT", "/api/files", "{\"path\":\"YAML/services/new-svc.yaml\",\"text\":\"# 시험\\n\"}");
+        assertEquals(200, inData.statusCode(), inData.body());
+        assertEquals("# 시험\n", Files.readString(repo.resolve("YAML/services/new-svc.yaml")));
+        for (String bad : new String[] {"../evil.yaml", "templates/x.yaml", "services/../../x.yaml", "spec/schema/a.json", "YAML/templates/x.yaml", "YAML/../x.yaml"}) {
             var r = send("PUT", "/api/files", "{\"path\":\"" + bad + "\",\"text\":\"x\"}");
             assertEquals(400, r.statusCode(), bad);
         }

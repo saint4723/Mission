@@ -35,7 +35,7 @@ export async function rememberedDir() {
 export const forgetDir = () => idb('readwrite', (s) => s.delete(KEY));
 
 async function looksLikeRepo(dir) {
-  for (const name of ['spec', 'services', 'routes', 'fleet']) {
+  for (const name of ['spec', 'YAML', 'services', 'routes', 'fleet']) {
     try {
       await dir.getDirectoryHandle(name);
       return true;
@@ -57,6 +57,21 @@ export async function pickSaveDir() {
     await idb('readwrite', (s) => s.put(dir, KEY));
     return dir;
   }
+}
+
+// 고른 폴더 안에서 경로를 맞춘다. 저장소 최상위(spec/ 또는 YAML/ 있음)면 그대로,
+// YAML 폴더 자체를 골랐으면 앞의 YAML/을 뗀다 (C:\\Work\\Mission\\YAML\\services\\x.yaml)
+export async function pathInDir(dir, path) {
+  if (!path.startsWith('YAML/')) return path;
+  for (const name of ['spec', 'YAML']) {
+    try {
+      await dir.getDirectoryHandle(name);
+      return path;
+    } catch {
+      /* 없음 */
+    }
+  }
+  return path.slice('YAML/'.length);
 }
 
 // 기억한 폴더를 쓸 수 있게 한다 (허락이 풀렸으면 다시 묻는다). 없으면 고르게 한다

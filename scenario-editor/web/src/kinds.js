@@ -1,5 +1,22 @@
 // 에디터가 다루는 문서 종류, 저장 폴더, 새 문서 틀
-export const FOLDERS = ['routes', 'examples', 'templates', 'odd', 'fleet', 'services', 'assignments', 'transfer-points', 'relay-hubs', 'lockers'];
+// 설정 파일(노선·ODD·차량·서비스·할당)은 저장소 최상위와 YAML/ 아래 두 곳에서 모두 읽는다.
+// templates, examples, transfer-points 등은 최상위에만 있다. 에디터 안의 경로는 실제 저장소 경로(YAML/services/x.yaml 등)다.
+export const DATA_DIR = 'YAML';
+export const CONFIG_FOLDERS = ['routes', 'odd', 'fleet', 'services', 'assignments'];
+const TOP_FOLDERS = ['routes', 'examples', 'templates', 'odd', 'fleet', 'services', 'assignments', 'transfer-points', 'relay-hubs', 'lockers'];
+export const FOLDERS = [...TOP_FOLDERS, ...CONFIG_FOLDERS.map((f) => `${DATA_DIR}/${f}`)];
+
+// 에디터가 읽고 쓰는 YAML 경로인가 (폴더/파일.yaml, 설정 폴더는 YAML/폴더/파일.yaml도)
+export function isEditorPath(p) {
+  const m = /^(?:(YAML)\/)?([^/]+)\/[^/]+\.ya?ml$/.exec(p || '');
+  return !!m && (m[1] ? CONFIG_FOLDERS.includes(m[2]) : TOP_FOLDERS.includes(m[2]));
+}
+
+// 새 설정 파일을 둘 곳: 열린 파일 중에 YAML/ 아래 것이 있으면 YAML/, 아니면 최상위
+let dataPrefix = '';
+export function setDataPrefixFrom(paths) {
+  dataPrefix = paths.some((p) => p.startsWith(`${DATA_DIR}/`)) ? `${DATA_DIR}/` : '';
+}
 
 // 문서 → 에디터 화면 종류
 export function viewOf(doc) {
@@ -47,15 +64,15 @@ export function suggestPath(doc) {
   const safe = (s) => String(s || 'new').replace(/[^A-Za-z0-9._-]/g, '_');
   switch (doc?.kind) {
     case 'Route':
-      return `routes/${safe(m.id)}.yaml`;
+      return `${dataPrefix}routes/${safe(m.id)}.yaml`;
     case 'Fleet':
-      return `fleet/${safe(m.id)}.yaml`;
+      return `${dataPrefix}fleet/${safe(m.id)}.yaml`;
     case 'ServiceConfig':
-      return `services/${safe(m.id)}.yaml`;
+      return `${dataPrefix}services/${safe(m.id)}.yaml`;
     case 'Assignment':
-      return `assignments/${safe(m.id)}.yaml`;
+      return `${dataPrefix}assignments/${safe(m.id)}.yaml`;
     case 'OddZoneSet':
-      return `odd/${safe(m.id)}.yaml`;
+      return `${dataPrefix}odd/${safe(m.id)}.yaml`;
     case 'MissionSpec':
       return `examples/${safe(doc.template?.name || 'order')}.${safe(m.id)}.yaml`;
     case 'MissionTemplate':
