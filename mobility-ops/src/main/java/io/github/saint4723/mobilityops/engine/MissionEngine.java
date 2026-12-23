@@ -507,6 +507,12 @@ public class MissionEngine {
         List<String> ids = config.assignedAgents(m.serviceId, local.toLocalDate(), local.toLocalTime());
         var list = fleet.candidates(ids, FleetRegistry.need(m, t), this::busy);
         Optional<Agent> pick = choose(m, t, c.pickupX, c.pickupY, list);
+        if (pick.isPresent() && c.reservedAt == null && !now.isAfter(c.latestPickup)) {
+            // 약속한 시각은 plan이 정한 차례로 어림한 것이므로 차량도 그대로 정한다. 먼저 빈 차량을 아무 호출에나 주면 뒤 호출의 약속이 깨진다
+            Free planned = plan(m, ids);
+            if (planned != null && busy(planned.agent.id())) return;
+            if (planned != null) pick = Optional.of(planned.agent);
+        }
         if (pick.isPresent()) {
             VehicleState v = fleet.state(pick.get().id());
             Instant arrive = Travel.finish(now, v.x(), v.y(), t.steps, 0, t.steps.size(), pick.get().maxSpeedKph(), cruise);
@@ -753,8 +759,14 @@ public class MissionEngine {
 
     /** 새 호출 m에 가장 빨리 갈 수 있는 시각. 하던 일을 마치고 가는 차량과, 먼저 들어와 기다리는 호출까지 따진다. 갈 차량이 없으면 null */
     public Instant earliestPickup(Mission m) {
+        Free f = plan(m, m.allowedAgents);
+        return f == null ? null : arrive(f, m);
+    }
+
+    /** m을 맡을 차량과 그 차량이 비는 때. m보다 먼저 들어온 호출부터 차례로 가장 빨리 갈 차량을 정해 본다 */
+    private Free plan(Mission m, List<String> ids) {
         List<Free> cars = new ArrayList<>();
-        for (String id : m.allowedAgents) {
+        for (String id : ids) {
             Agent a = fleet.agent(id);
             VehicleState v = fleet.state(id);
             if (a == null || v == null || v.faulted() || v.mode() == VehicleState.Mode.HELD) continue;
@@ -770,13 +782,13 @@ public class MissionEngine {
             cars.add(f);
         }
         for (Mission o : missions.values()) {
+            if (o == m) break;
             if (o.call == null || o.state.isFinal() || o.held || o.tasks.getFirst().agentId != null) continue;
             if (o.call.reservedAt != null && o.call.reservedAt.isAfter(now.plus(SOON))) continue;
             Free f = soonest(cars, o);
             if (f != null) for (Task t : o.tasks) run(f, t.steps);
         }
-        Free f = soonest(cars, m);
-        return f == null ? null : arrive(f, m);
+        return soonest(cars, m);
     }
 
     private Free soonest(List<Free> cars, Mission m) {
