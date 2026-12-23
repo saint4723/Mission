@@ -66,10 +66,10 @@ public class EventLog {
         if (level == Level.ALERT) openAlerts.add(e);
     }
 
-    /** 화면에서 시킨 일이면 로그인한 사람. 시계가 스스로 처리하는 중이면 null */
+    /** 화면에서 시킨 일이면 로그인한 사람, 로그인하지 않았으면 고객. 시계가 스스로 처리하는 중이면 null */
     private static String actor() {
         Authentication who = SecurityContextHolder.getContext().getAuthentication();
-        return who == null || who instanceof AnonymousAuthenticationToken ? null : who.getName();
+        return who == null ? null : who instanceof AnonymousAuthenticationToken ? "고객" : who.getName();
     }
 
     public boolean dirty() {

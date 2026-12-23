@@ -7,7 +7,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mobility")
-public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security) {
+public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security, @DefaultValue Request request) {
+    /** open: 고객 요청 화면에서 로그인 없이 요청을 받을지. false면 운영자로 로그인해야 한다 */
+    public record Request(@DefaultValue("true") boolean open) {}
+
     /** allowHttp: 다른 컴퓨터에서 암호화하지 않은 http로 들어오는 것도 받을지 */
     public record Security(@DefaultValue("false") boolean allowHttp) {}
 

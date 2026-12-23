@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>차량 부르기와 배송 요청</title>
+  <link rel="stylesheet" href="/webjars/leaflet/1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="track ask">
+  <main>
+    <section id="mine" hidden>
+      <h2>내 요청</h2>
+      <ul id="mineList"></ul>
+    </section>
+    <div class="tabs" role="group" aria-label="무엇을 할까요">
+      <button id="tabCall" type="button">차량 부르기</button>
+      <button id="tabDelivery" type="button">물건 보내기</button>
+    </div>
+    <p id="clock" class="soft"></p>
+    <p id="closed" class="WARN" role="status"></p>
+    <form id="form" class="request">
+      <label><span id="fromLabel"></span> <select id="from"></select></label>
+      <label><span id="toLabel"></span> <select id="to"></select></label>
+      <p id="hint" class="soft" aria-live="polite"></p>
+      <div id="map" aria-label="지도"></div>
+      <div id="callFields" class="fields">
+        <label>인원 <input id="passengers" type="number" min="1" value="1" required></label>
+        <label id="whenRow">언제 <select id="timing"><option value="">지금 바로</option><option value="book">시간 예약</option></select></label>
+        <label id="bookRow" hidden>탑승 시각 <input id="bookAt" type="datetime-local"></label>
+      </div>
+      <div id="deliveryFields" class="fields" hidden>
+        <label>무게(kg) <input id="weight" type="number" min="0.1" step="0.1" value="1" required></label>
+        <label>크기 <select id="size"></select></label>
+        <label>보관 <select id="temperature"></select></label>
+        <label>받을 때 확인 <select id="method"></select></label>
+        <label>언제까지 <select id="deadline"><option value="60">1시간 안에</option><option value="90" selected>1시간 30분 안에</option><option value="120">2시간 안에</option><option value="180">3시간 안에</option></select></label>
+      </div>
+      <div id="error" class="ALERT" role="alert"></div>
+      <button id="go" type="submit"></button>
+    </form>
+    <p id="net" role="status"></p>
+  </main>
+  <script src="/webjars/leaflet/1.9.4/dist/leaflet.js"></script>
+  <script src="request.js"></script>
+</body>
+</html>

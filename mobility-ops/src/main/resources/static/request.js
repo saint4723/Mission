@@ -1,0 +1,196 @@
+// 고객 요청 화면. 차량을 부르거나 물건을 보내고, 이 브라우저에서 넣은 요청의 상황을 모아 보여 준다.
+const $ = (id) => document.getElementById(id);
+const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉동' };
+const METHOD = { pin: '비밀번호', qr: 'QR코드' };
+const SIZE = { S: '작음 (S)', M: '보통 (M)', L: '큼 (L)' };
+const KIND = {
+  call: { from: '타는 곳', to: '내리는 곳', go: '차량 부르기', path: '/api/request/calls', none: '지금 운영하는 호출 서비스가 없습니다.' },
+  delivery: { from: '보내는 곳', to: '받는 곳', go: '배송 맡기기', path: '/api/request/deliveries', none: '지금 운영하는 배송 서비스가 없습니다.' },
+};
+const kst = (opt) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', ...opt });
+const hm = kst({ hour: '2-digit', minute: '2-digit' });
+const full = kst({ month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+/** 한국 시각을 datetime-local 칸에 넣을 모양으로 */
+const local = (ms) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 16);
+
+const csrf = () => decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
+let info, kind = location.hash === '#delivery' ? 'delivery' : 'call';
+let next = 'from'; // 지도를 누르면 정해질 자리
+const spot = { from: null, to: null };
+const pins = {};
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  e.append(...kids);
+  return e;
+}
+
+// ---------- 지도 ----------
+const map = L.map('map', { zoomSnap: 0.5 }).setView([36.4801, 127.289], 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+const areas = L.layerGroup().addTo(map);
+map.on('click', (e) => put(next, [e.latlng.lat, e.latlng.lng]));
+
+const services = () => (kind === 'call' ? info.calls : info.deliveries).services;
+const placeAt = (at) => info.places.findIndex((p) => p.at[0] === at[0] && p.at[1] === at[1]);
+
+/** key 자리를 정한다. 아직 비어 있는 다른 자리가 있으면 다음에는 그 자리를 고른다. */
+function put(key, at) {
+  spot[key] = at;
+  const other = key === 'from' ? 'to' : 'from';
+  next = at && !spot[other] ? other : key;
+  $('error').textContent = '';
+  drawSpots();
+}
+
+function drawSpots() {
+  const k = KIND[kind];
+  for (const key of ['from', 'to']) {
+    $(key + 'Label').textContent = k[key];
+    const at = spot[key], i = at ? placeAt(at) : -1;
+    $(key).querySelector('[value=map]').hidden = !at || i >= 0;
+    $(key).value = !at ? '' : i >= 0 ? String(i) : 'map';
+    pins[key]?.remove();
+    delete pins[key];
+    if (!at) continue;
+    const tag = el('span', { className: key === 'to' ? 'pin go' : 'pin', textContent: k[key] });
+    pins[key] = L.marker(at, { icon: L.divIcon({ html: tag, className: '', iconSize: [0, 0] }), draggable: true, keyboard: false }).addTo(map);
+    pins[key].on('dragend', (e) => put(key, [e.target.getLatLng().lat, e.target.getLatLng().lng]));
+  }
+  $('hint').textContent = `지도를 눌러 ${k[next]}을 ${spot[next] ? '바꾸거나 표시를 끌어 옮기세요' : '정하세요'}.`;
+}
+
+function drawAreas() {
+  areas.clearLayers();
+  for (const s of services()) L.polygon(s.area, { color: s.closed ? '#8a93a1' : '#1f5fbf', weight: 2, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(areas);
+  const all = services().flatMap((s) => s.area);
+  if (all.length) map.fitBounds(L.latLngBounds(all).pad(0.02));
+}
+
+function options(id, list, names) {
+  $(id).replaceChildren(...list.map((v) => el('option', { value: v, textContent: names[v] ?? v })));
+}
+
+// ---------- 양식 ----------
+function show() {
+  $('tabCall').setAttribute('aria-pressed', kind === 'call');
+  $('tabDelivery').setAttribute('aria-pressed', kind === 'delivery');
+  $('callFields').hidden = kind !== 'call';
+  $('deliveryFields').hidden = kind !== 'delivery';
+  // 숨은 칸의 값이 틀렸다고 보내기를 막지 않게 한다
+  for (const x of document.querySelectorAll('.fields input, .fields select')) x.disabled = x.closest('.fields').hidden;
+  $('go').textContent = KIND[kind].go;
+  $('error').textContent = '';
+  drawSpots();
+  drawAreas();
+  drawOpen();
+}
+
+/** 지금 시각과, 요청을 받지 않는 서비스 */
+function drawOpen() {
+  const c = info;
+  $('clock').textContent = `플랫폼 시각 ${full.format(new Date(c.now))}` + (c.paused ? ' (시계가 멈춰 있어 요청해도 차량이 움직이지 않습니다)' : c.speed > 1 ? ` (${c.speed}배로 빠르게 가는 시험 시계)` : '');
+  const list = services(), shut = list.filter((s) => s.closed);
+  $('closed').textContent = !list.length ? KIND[kind].none : shut.map((s) => `${s.title}: ${s.closed}`).join('\n');
+  // 닫혀 있어도 예약은 할 수 있다
+  $('go').disabled = !list.length || (shut.length === list.length && !(kind === 'call' && $('timing').value === 'book'));
+}
+
+function fill() {
+  const names = info.places.map((p, i) => el('option', { value: i, textContent: p.name }));
+  for (const key of ['from', 'to']) {
+    $(key).replaceChildren(el('option', { value: '', textContent: '지도를 누르거나 고르세요' }), el('option', { value: 'map', textContent: '지도에서 고른 곳', hidden: true }), ...names.map((n) => n.cloneNode(true)));
+    $(key).onfocus = () => { next = key; };
+    $(key).onchange = () => put(key, $(key).value === '' ? null : info.places[$(key).value].at);
+  }
+  $('passengers').max = info.calls.maxPassengers;
+  $('whenRow').hidden = !info.calls.bookingMin;
+  $('weight').max = info.deliveries.maxWeightKg;
+  options('size', info.deliveries.sizes, SIZE);
+  options('temperature', info.deliveries.temperatures, TEMPERATURE);
+  options('method', info.deliveries.handoverMethods, METHOD);
+}
+
+$('timing').onchange = () => {
+  const book = $('timing').value === 'book';
+  $('bookRow').hidden = !book;
+  $('bookAt').required = book;
+  if (book && info) {
+    const now = Date.parse(info.now);
+    $('bookAt').min = local(now);
+    $('bookAt').max = local(now + info.calls.bookingMin * 60_000);
+    $('bookAt').value = local(Math.ceil((now + 3600_000) / 600_000) * 600_000); // 한 시간쯤 뒤, 10분 단위
+  }
+  drawOpen();
+};
+const pick = (k) => () => { kind = k; history.replaceState(null, '', '#' + k); if (info) show(); };
+$('tabCall').onclick = pick('call');
+$('tabDelivery').onclick = pick('delivery');
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const at = (key) => spot[key] && { lat: spot[key][0], lon: spot[key][1] };
+  const body = kind === 'call'
+    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null }
+    : { pickup: at('from'), destination: at('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
+  $('error').textContent = '';
+  $('go').disabled = true;
+  try {
+    const r = await fetch(KIND[kind].path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf() }, body: JSON.stringify(body) });
+    const got = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(got.error || `요청하지 못했습니다 (${r.status})`);
+    remember([got.token, ...mine()]);
+    location.href = '/track.html#' + got.token;
+  } catch (x) {
+    $('error').textContent = x instanceof TypeError ? '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.' : x.message;
+    $('go').disabled = false;
+  }
+};
+
+// ---------- 내 요청 ----------
+/** 요청을 볼 열쇠는 이 브라우저에만 남긴다 */
+function mine() {
+  try {
+    return JSON.parse(localStorage.getItem('requests')) ?? [];
+  } catch {
+    return [];
+  }
+}
+const remember = (list) => localStorage.setItem('requests', JSON.stringify(list.slice(0, 20)));
+
+async function drawMine() {
+  const got = await Promise.all(mine().map(async (token) => {
+    const r = await fetch('/api/track/' + encodeURIComponent(token));
+    return { token, gone: r.status === 404, t: r.ok ? await r.json() : null };
+  }));
+  const gone = new Set(got.filter((x) => x.gone).map((x) => x.token)); // 시뮬레이션을 새로 시작하면 지난 요청은 없어진다
+  if (gone.size) remember(mine().filter((x) => !gone.has(x)));
+  const seen = got.filter((x) => x.t), done = seen.filter((x) => x.t.done).slice(0, 3);
+  const list = [...seen.filter((x) => !x.t.done), ...done];
+  $('mine').hidden = !list.length;
+  $('mineList').replaceChildren(...list.map(({ token, t }) => el('li', {}, el('a', { href: '/track.html#' + token }, el('b', { textContent: t.title }),
+    el('span', { textContent: t.status + (t.eta ? `, 도착 예상 ${hm.format(new Date(t.eta))}` : '') })))));
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/request');
+    if (r.status === 401 || r.status === 403) {
+      $('form').hidden = true;
+      $('closed').replaceChildren('지금은 운영자로 로그인해야 요청할 수 있습니다. ', el('a', { href: '/login.html', textContent: '로그인' }));
+      return;
+    }
+    if (!r.ok) throw new Error();
+    const first = !info;
+    info = await r.json();
+    if (first) (fill(), show());
+    else drawOpen();
+    await drawMine();
+    $('net').textContent = '';
+  } catch {
+    $('net').textContent = '서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.';
+  }
+}
+load();
+setInterval(load, 3000);

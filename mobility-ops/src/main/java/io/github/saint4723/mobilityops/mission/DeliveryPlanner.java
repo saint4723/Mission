@@ -112,7 +112,7 @@ public class DeliveryPlanner {
             String why = FleetRegistry.unfit(a, FleetRegistry.need(m, m.tasks.getFirst()));
             if (why != null) unfit.put(id, why);
         }
-        require(unfit.size() < m.allowedAgents.size(), "이 화물을 나를 수 있는 로봇이 없습니다: " + unfit);
+        if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 화물을 나를 수 있는 로봇이 없습니다", ": " + unfit);
         List<String> outside = new ArrayList<>();
         // 거점이 구역 밖인 것은 설정을 읽을 때 한 번 알린다
         if (q.pickup() != null && !inZones(cfg, m.serviceOdd, d.pickupX, d.pickupY)) outside.add("픽업지");

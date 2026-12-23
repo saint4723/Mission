@@ -117,7 +117,7 @@ public class CallPlanner {
             String why = FleetRegistry.unfit(cfg.agents().get(id), FleetRegistry.need(m, first));
             if (why != null) unfit.put(id, why);
         }
-        require(unfit.size() < m.allowedAgents.size(), "이 호출을 맡을 수 있는 차량이 없습니다: " + unfit);
+        if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 호출을 맡을 수 있는 차량이 없습니다", ": " + unfit);
         if (m.serviceOdd != null && !m.serviceOdd.zones().isEmpty()) {
             List<String> outside = new ArrayList<>();
             if (!DeliveryPlanner.inZones(cfg, m.serviceOdd, c.pickupX, c.pickupY)) outside.add("탑승지");
