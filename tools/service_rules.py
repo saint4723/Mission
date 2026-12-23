@@ -30,8 +30,14 @@ TIME_LABEL = {"day": "주간", "night": "야간"}
 WEATHER_LABEL = {"clear": "맑음", "rain": "비", "snow": "눈", "fog": "안개"}
 
 
+def data_files(root, folder):
+    """설정 파일 목록. 서비스 에디터의 저장 폴더인 YAML/<folder>와 저장소 최상위 <folder>를 모두 읽는다."""
+    root = Path(root)
+    return [p for d in (root / "YAML" / folder, root / folder) for p in sorted(d.glob("*.y*ml"))]
+
+
 def _docs(root, folder, kind):
-    for p in sorted((Path(root) / folder).glob("*.y*ml")):
+    for p in data_files(root, folder):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8"))
         except yaml.YAMLError:
