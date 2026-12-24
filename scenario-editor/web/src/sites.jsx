@@ -63,16 +63,26 @@ export function addDepot(location, agentIds) {
   return site.id;
 }
 
-function SiteCard({ entry: { site, meters }, on, onClick, radio, nearest, from, showKind }) {
-  return (
+// onOpen을 주면 옆에 그 거점을 고치러 가는 버튼을 둔다
+function SiteCard({ entry: { site, meters }, on, onClick, radio, nearest, from, showKind, onOpen }) {
+  const card = (
     <PickCard on={on} radio={radio} onClick={onClick} title={nameOf(site)} tag={nearest ? '가장 가까움' : ''}>
       <span class="muted small">{[showKind && SITE_LABEL[site.kind], meters !== null && `${from}까지 직선 ${distanceText(meters)}`, residentsText(site.id)].filter(Boolean).join(' · ')}</span>
     </PickCard>
   );
+  if (!onOpen) return card;
+  return (
+    <div class="site-row">
+      {card}
+      <button class="small" title={`‘${nameOf(site)}’의 위치와 이름을 ‘차량·로봇’ 화면에서 고칩니다`} onClick={() => onOpen(site.id)}>
+        고치기
+      </button>
+    </div>
+  );
 }
 
 // PBV 노선의 출발·복귀 차고지. 지도(RouteMap)와 placing을 함께 쓴다
-export function DepotPick({ f, route, agentIds, placing, setPlacing }) {
+export function DepotPick({ f, route, agentIds, placing, setPlacing, onOpenSite }) {
   const depot = f.doc.pbvRoute.depot;
   const set = (id) => edit((d) => (id ? (d.pbvRoute.depot = id) : delete d.pbvRoute.depot), f.path);
   const list = sitesByDistance('depot', firstStopAt(route));
@@ -99,7 +109,7 @@ export function DepotPick({ f, route, agentIds, placing, setPlacing }) {
           {!homes.length && <span class="muted small">아직 배정한 차량이 없습니다. 다음 단계에서 차량을 배정하면 실제 차고지가 여기에 보입니다.</span>}
         </PickCard>
         {list.map((entry, i) => (
-          <SiteCard key={entry.site.id} entry={entry} radio on={entry.site.id === depot} onClick={() => set(entry.site.id)} nearest={i === 0 && list.length > 1 && entry.meters !== null} from="첫 정류장" />
+          <SiteCard key={entry.site.id} entry={entry} radio on={entry.site.id === depot} onClick={() => set(entry.site.id)} nearest={i === 0 && list.length > 1 && entry.meters !== null} from="첫 정류장" onOpen={onOpenSite} />
         ))}
       </div>
       {issuesAt(f.issues, 'pbvRoute', 'depot').map((i) => (
@@ -128,14 +138,14 @@ export function DepotPick({ f, route, agentIds, placing, setPlacing }) {
 }
 
 // 배송로봇 서비스의 배송 거점 (여러 곳)
-export function BasePick({ value, area, onChange }) {
+export function BasePick({ value, area, onChange, onOpenSite }) {
   const list = sitesByDistance('robotBase', areaMiddle(area));
   return (
     <div class="vehicles">
       {list.map((entry, i) => {
         const { id } = entry.site;
         const on = value.includes(id);
-        return <SiteCard key={id} entry={entry} on={on} onClick={() => onChange(on ? value.filter((x) => x !== id) : [...value, id])} nearest={i === 0 && list.length > 1 && entry.meters !== null} from="배송 구역 가운데" />;
+        return <SiteCard key={id} entry={entry} on={on} onClick={() => onChange(on ? value.filter((x) => x !== id) : [...value, id])} nearest={i === 0 && list.length > 1 && entry.meters !== null} from="배송 구역 가운데" onOpen={onOpenSite} />;
       })}
     </div>
   );

@@ -11,7 +11,7 @@ export const DAY_OPTS = DAYS.map((d) => [d, DAY_LABEL[d]]);
 
 // 지도: 호출형 DRT·배송로봇·연계 배송의 운행 구역, DRT 정차 금지 구역, 배송 거점, 중계거점. editable이 아니면 보기만 한다
 // mode·selZ를 주면 바깥(단계별 설정의 오른쪽 입력 칸)과 그리기 상태를 함께 쓴다
-export function ServiceMap({ file, editable = true, draw }) {
+export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
   const doc = file.doc;
   const up = (fn) => edit(fn, file.path);
   const ctx = context();
@@ -63,8 +63,9 @@ export function ServiceMap({ file, editable = true, draw }) {
     });
   };
   const onContext = (k) => {
-    if (!editable) return;
     const [t, i] = k.split(':');
+    if (t === 'h' && !isRelay && onOpenSite) return onOpenSite(i);
+    if (!editable) return;
     if (t === 'a') (up((d) => d.area.splice(Number(i), 1)), setSelV(null));
     if (t === 'n') up((d) => d.drt.noStopZones[Number(i)].area.splice(Number(k.split(':')[2]), 1));
   };
@@ -82,7 +83,7 @@ export function ServiceMap({ file, editable = true, draw }) {
     : {
         area: `지도를 눌러 운행 구역 꼭짓점 추가${selV === null ? '' : ` (${selV + 1}번 뒤)`} · 끌어서 이동 · 우클릭 삭제`,
         nostop: selZ === null ? '지도를 눌러 새 정차 금지 구역의 첫 꼭짓점을 찍습니다' : `‘${noStop[selZ]?.name || ''}’ 꼭짓점 추가 · 끌어서 이동 · 우클릭 삭제`,
-      }[mode] || (isRelay ? '중계거점을 눌러 이 서비스에 쓰거나 뺍니다' : !isDrt ? '로봇 거점을 눌러 배송 거점으로 쓰거나 뺍니다' : '');
+      }[mode] || (isRelay ? '중계거점을 눌러 이 서비스에 쓰거나 뺍니다' : !isDrt ? '로봇 거점을 누르면 배송 거점으로 쓰거나 빼고, 우클릭하면 위치·이름을 고치러 갑니다' : '');
   return (
     <div class="col-map">
       {editable && (

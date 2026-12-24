@@ -99,7 +99,7 @@ export function serviceStatus(f) {
   return { checks, badge, agents };
 }
 
-export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpenRelay, onShowFile }) {
+export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpenSite, onShowFile }) {
   const f = state.files.find((x) => x.path === path);
   if (!f || !f.doc || f.doc.kind !== 'ServiceConfig' || !TYPE_INFO[f.doc.serviceType]) {
     return (
@@ -115,10 +115,10 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpe
   if (assignmentIssues(doc).length) badSteps.add(3);
   const last = info.steps.length - 1;
   const related = relatedPaths(f);
-  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
+  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
 }
 
-function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onShowFile, info, badSteps, last, related }) {
+function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, info, badSteps, last, related }) {
   const doc = f.doc;
   const draw = useDraw(doc);
   const [placing, setPlacing] = useState(false); // 새 차고지를 지도에 찍는 중
@@ -142,12 +142,12 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onSho
         </ol>
       </div>
       <div class="wiz-body two-col">
-        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} picking={step === 2} placing={placing} setPlacing={setPlacing} /> : <ServiceMap file={f} editable={step === 0} draw={draw} key={`${f.path}:${step === 0}`} />}
+        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} picking={step === 2} placing={placing} setPlacing={setPlacing} onOpenSite={onOpenSite} /> : <ServiceMap file={f} editable={step === 0} draw={draw} onOpenSite={onOpenSite} key={`${f.path}:${step === 0}`} />}
         <div class="col-form wiz-panel">
           <h2 class="step-title">
             {step + 1}. {info.steps[step]}
           </h2>
-          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} draw={draw} placing={placing} setPlacing={setPlacing} />
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} draw={draw} placing={placing} setPlacing={setPlacing} />
           <div class="wiz-foot">
             <button disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
@@ -188,7 +188,7 @@ function routeFileOf(id) {
 
 // PBV 노선 서비스의 지도: 노선과 차고지를 보여 준다 (노선 편집은 ‘노선’ 화면에서)
 // picking이면 모든 차고지를 보이고 눌러서 고르거나 새로 찍는다
-function RouteMap({ svc, picking, placing, setPlacing }) {
+function RouteMap({ svc, picking, placing, setPlacing, onOpenSite }) {
   const ctx = context();
   const rf = routeFileOf(svc.doc.pbvRoute?.route);
   const route = rf?.doc;
@@ -231,15 +231,16 @@ function RouteMap({ svc, picking, placing, setPlacing }) {
           setPlacing(false);
         }}
         onPointClick={(k) => picking && k.startsWith('d:') && pick(k.slice(2))}
+        onPointContext={(k) => k.startsWith('d:') && onOpenSite(k.slice(2))}
         onPointDrag={(k, lat, lon) => moveSite(k.slice(2), frame.location(lat, lon))}
-        hint={placing ? '지도를 눌러 새 차고지 위치 지정' : picking ? '차고지를 누르면 이 서비스의 출발·복귀 차고지가 됩니다' : route ? '' : '노선을 고르면 지도에 보입니다'}
+        hint={placing ? '지도를 눌러 새 차고지 위치 지정' : picking ? '차고지를 누르면 출발·복귀 차고지로 정하고, 우클릭하면 위치·이름을 고치러 갑니다' : route ? '' : '노선을 고르면 지도에 보입니다'}
       />
       <MapOrigin mapId={mapId} />
     </div>
   );
 }
 
-function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw, placing, setPlacing }) {
+function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, draw, placing, setPlacing }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const issues = f.issues;
@@ -279,7 +280,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw, placing
         </Field>
         {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
         {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
-        {t === 'robot-delivery' && <RobotAreaStep f={f} />}
+        {t === 'robot-delivery' && <RobotAreaStep f={f} onOpenSite={onOpenSite} />}
         {t === 'relay-delivery' && <RelayAreaStep f={f} onOpenRelay={onOpenRelay} />}
         <h3 class="sub">서비스 ODD</h3>
         <ServiceOddHint f={f} />
@@ -288,7 +289,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw, placing
     );
   }
   // step 2
-  if (t === 'pbv-route') return <PbvVehicleRules f={f} placing={placing} setPlacing={setPlacing} />;
+  if (t === 'pbv-route') return <PbvVehicleRules f={f} onOpenSite={onOpenSite} placing={placing} setPlacing={setPlacing} />;
   if (t === 'drt') return <DrtRules f={f} />;
   if (t === 'relay-delivery') return <RelayRules f={f} />;
   return <CargoRules f={f} block="robotDelivery" />;
@@ -461,7 +462,7 @@ function DrtAreaStep({ f, draw }) {
   );
 }
 
-function RobotAreaStep({ f }) {
+function RobotAreaStep({ f, onOpenSite }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const bases = [...context().registry.sites.values()].filter((s) => s.kind === 'robotBase');
@@ -469,7 +470,7 @@ function RobotAreaStep({ f }) {
     <>
       <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 배송 구역을 그립니다. 로봇 거점을 누르면 배송 거점으로 쓰거나 뺍니다.</p>
       <h3 class="sub">배송 거점</h3>
-      <BasePick value={doc.robotDelivery.hubs || []} area={doc.area} onChange={(v) => up((d) => (d.robotDelivery.hubs = v))} />
+      <BasePick onOpenSite={onOpenSite} value={doc.robotDelivery.hubs || []} area={doc.area} onChange={(v) => up((d) => (d.robotDelivery.hubs = v))} />
       {!bases.length && <p class="warn-box">로봇 거점이 없습니다. ‘차량·로봇’ 메뉴에서 먼저 추가하세요.</p>}
       {issuesAt(f.issues, 'robotDelivery', 'hubs').map((i) => (
         <div class="err">{i.msg}</div>
@@ -508,7 +509,7 @@ function RelayAreaStep({ f, onOpenRelay }) {
   );
 }
 
-function PbvVehicleRules({ f, placing, setPlacing }) {
+function PbvVehicleRules({ f, onOpenSite, placing, setPlacing }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const set = (k, v) => up((d) => setOrDelete(d.pbvRoute, k, v));
@@ -526,7 +527,7 @@ function PbvVehicleRules({ f, placing, setPlacing }) {
           <Num integer min={0} allowEmpty value={rf?.doc.defaultDwellSec} onChange={(v) => rf && edit((d) => setOrDelete(d, 'defaultDwellSec', v), rf.path)} />
         </Field>
       </div>
-      <DepotPick f={f} route={rf?.doc} agentIds={assignedAgents(doc.metadata?.id, doc.serviceType)} placing={placing} setPlacing={setPlacing} />
+      <DepotPick f={f} onOpenSite={onOpenSite} route={rf?.doc} agentIds={assignedAgents(doc.metadata?.id, doc.serviceType)} placing={placing} setPlacing={setPlacing} />
     </>
   );
 }

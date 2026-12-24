@@ -11,7 +11,7 @@ import { save, saveAll } from './save.js';
 import { newRoute, newPbvPlan, newFleet, newService as newServiceDoc, newAssignment, newOddSet } from './newdocs.js';
 import { latestTemplate } from './validate.js';
 import { RouteEditor, SpecEditor } from './pbv.jsx';
-import { FleetEditor } from './fleet.jsx';
+import { FleetEditor, FleetScreen } from './fleet.jsx';
 import { ServiceWizard, TYPE_INFO, serviceStatus } from './wizard.jsx';
 import { ServicesHome, NewServiceDialog } from './home.jsx';
 import { OddEditor } from './odd.jsx';
@@ -50,7 +50,7 @@ export function App() {
   const [tab, setTab] = useState('services');
   const [wiz, setWiz] = useState(null); // { path, step }
   const [routeId, setRouteId] = useState(null);
-  const [picked, setPicked] = useState({}); // { path }: 차량·ODD·배정표 화면에서 열 파일
+  const [picked, setPicked] = useState({}); // { path }: 차량·ODD·배정표 화면에서 열 파일, { site }: 차량 화면에서 고칠 거점
 
   useEffect(() => {
     const onKey = (e) => {
@@ -74,6 +74,11 @@ export function App() {
     setActive(path);
     setWiz({ path, step: step < 0 ? 4 : step });
     setTab('services');
+  };
+  // 서비스 설정에서 차고지·로봇 거점을 고치러 간다
+  const openSite = (id) => {
+    setPicked({ site: id });
+    setTab('fleet');
   };
   const openRoute = (id) => {
     const f = state.files.find((x) => x.doc?.kind === 'Route' && x.doc.metadata?.id === id);
@@ -141,7 +146,7 @@ export function App() {
         <SaveDirButton onGitHub={() => setShowGh(true)} />
         <nav class="tabs" aria-label="메뉴">
           {TABS.map(([k, l]) => (
-            <button class={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => (setTab(k), k === 'services' && setWiz(null))}>
+            <button class={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => (setTab(k), setPicked({}), k === 'services' && setWiz(null))}>
               {l}
             </button>
           ))}
@@ -179,12 +184,12 @@ export function App() {
       <div class="body">
         {tab === 'services' &&
           (wiz ? (
-            <ServiceWizard path={wiz.path} step={wiz.step} setStep={(s) => setWiz({ ...wiz, step: s })} onClose={() => setWiz(null)} onOpenRoute={openRoute} onOpenRelay={() => setTab('relay')} onShowFile={showFile} />
+            <ServiceWizard path={wiz.path} step={wiz.step} setStep={(s) => setWiz({ ...wiz, step: s })} onClose={() => setWiz(null)} onOpenRoute={openRoute} onOpenRelay={() => setTab('relay')} onOpenSite={openSite} onShowFile={showFile} />
           ) : (
             <ServicesHome onOpen={openWizard} onNew={() => setShowNew(true)} onOpenRoute={openRoute} />
           ))}
         {tab === 'routes' && <RoutesScreen routeId={routeId} setRouteId={setRouteId} onOpenService={(p) => openWizard(p, 0)} onNewService={(rid) => newService('pbv-route', rid)} />}
-        {tab === 'fleet' && <DocScreen picked={picked} kind="Fleet" label="차량·로봇 등록" make={(taken) => newFleet(taken)} render={(f) => <FleetEditor file={f} key={f.path} />} />}
+        {tab === 'fleet' && <FleetScreen open={picked} onBack={picked.site && wiz ? () => setTab('services') : null} key={picked.path || picked.site} />}
         {tab === 'odd' && <DocScreen picked={picked} kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
         {tab === 'relay' && (
           <div class="screen">
@@ -342,7 +347,7 @@ function Editor({ f, onOpenService, onOpenRelay }) {
     case 'spec':
       return <SpecEditor file={f} key={f.path} />;
     case 'fleet':
-      return <FleetEditor file={f} key={f.path} />;
+      return <FleetEditor files={[f]} key={f.path} />;
     case 'service':
       return TYPE_INFO[f.doc.serviceType] ? (
         <div class="pad">

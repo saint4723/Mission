@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -82,6 +83,13 @@ public class ApiController {
     public Map<String, Object> save(@RequestBody SaveRequest req) throws IOException {
         holder.save(req.path(), req.text());
         return Map.of("saved", req.path());
+    }
+
+    /** 다른 파일로 합친 파일을 지운다. text는 화면이 읽었던 내용이다. */
+    @DeleteMapping("/files")
+    public Map<String, Object> delete(@RequestBody SaveRequest req) throws IOException {
+        holder.delete(req.path(), req.text());
+        return Map.of("deleted", req.path());
     }
 
     public record RepoRequest(String path) {}

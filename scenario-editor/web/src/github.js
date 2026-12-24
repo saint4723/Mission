@@ -82,7 +82,7 @@ export async function loadRepo(conn) {
   return { head, files, shas, schemas };
 }
 
-// 여러 파일을 커밋 하나로 브랜치에 올린다.
+// 여러 파일을 커밋 하나로 브랜치에 올린다. remove인 항목은 지운다.
 // 읽은 뒤에 다른 PC 등에서 같은 파일이 바뀌었으면 올리지 않고 conflicts로 알려 준다.
 export async function commitFiles(conn, known, list, message) {
   const call = client(conn);
@@ -94,7 +94,7 @@ export async function commitFiles(conn, known, list, message) {
     const now = Object.fromEntries(tree.tree.filter((e) => e.type === 'blob').map((e) => [e.path, e.sha]));
     const conflicts = list.filter((f) => (now[f.path] || null) !== (known[f.path] || null)).map((f) => f.path);
     if (conflicts.length) return { conflicts, remote: Object.fromEntries(conflicts.map((p) => [p, now[p] || null])) };
-    const newTree = await call('POST', '/git/trees', { base_tree: commit.tree.sha, tree: list.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.text })) });
+    const newTree = await call('POST', '/git/trees', { base_tree: commit.tree.sha, tree: list.map((f) => ({ path: f.path, mode: '100644', type: 'blob', ...(f.remove ? { sha: null } : { content: f.text }) })) });
     const made = await call('POST', '/git/commits', { message, tree: newTree.sha, parents: [head] });
     try {
       await call('PATCH', `/git/refs/heads/${encodeURIComponent(conn.branch)}`, { sha: made.sha, force: false });
