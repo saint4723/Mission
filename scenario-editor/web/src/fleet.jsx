@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, Chips, issuesAt, setOrDelete } from './form.jsx';
-import { edit, frameFor, mapIdOf, state } from './store.js';
+import { edit, frameFor, mapIdOf, state, context } from './store.js';
 import { MapOrigin } from './common.jsx';
 import { newAgent, CAPABILITIES } from './newdocs.js';
 import { OddCapFields, oddText } from './odd.jsx';
@@ -22,13 +22,14 @@ export function FleetEditor({ file }) {
   const mapId = mapIdOf(doc);
   const frame = frameFor(mapId);
   const issues = file.issues;
+  const { registry } = context();
   const sites = doc.sites || [];
   const agents = doc.agents || [];
 
   const addSite = (lat, lon) => {
     if (!adding) return;
     const prefix = adding === 'depot' ? 'depot' : 'base';
-    const ids = new Set(sites.map((s) => s.id));
+    const ids = new Set(registry.sites.keys());
     let n = 1;
     while (ids.has(`${prefix}-${String(n).padStart(2, '0')}`)) n++;
     setSelSite(sites.length);
@@ -44,7 +45,7 @@ export function FleetEditor({ file }) {
     selected: selSite === i,
     title: `${s.id} · 소속 ${agents.filter((a) => a.home === s.id).length}대`,
   }));
-  const siteOpts = sites.map((s) => [s.id, `${s.id} · ${s.name}`]);
+  const siteOpts = [...registry.sites.values()].map((s) => [s.id, `${s.id} · ${s.name}`]); // 다른 파일의 거점에도 둘 수 있다
   const used = new Set(state.files.filter((f) => f.doc?.kind === 'Assignment').flatMap((f) => f.doc.entries || []).flatMap((e) => e.agents || []));
 
   return (
@@ -134,10 +135,10 @@ export function FleetEditor({ file }) {
           <h3>
             차량·로봇
             <span class="h-btns">
-              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('pbv', new Set(agents.map((a) => a.id)), sites.find((s) => s.kind === 'depot')?.id))))}>
+              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('pbv', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'depot')?.id))))}>
                 + PBV
               </button>
-              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('robot', new Set(agents.map((a) => a.id)), sites.find((s) => s.kind === 'robotBase')?.id))))}>
+              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('robot', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'robotBase')?.id))))}>
                 + 배송로봇
               </button>
             </span>

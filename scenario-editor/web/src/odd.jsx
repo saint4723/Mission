@@ -106,7 +106,7 @@ export function OddEditor({ file }) {
   };
 
   const addZone = () => {
-    const ids = new Set(zones.map((x) => x.id));
+    const ids = new Set(context().registry.zones.keys());
     let n = 1;
     while (ids.has(`zone-${n}`)) n++;
     const at = zones.length;

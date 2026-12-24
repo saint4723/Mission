@@ -415,6 +415,11 @@ def main():
         for e in errs:
             print("     - " + e)
         failed += bool(errs)
+    if not args.paths:
+        shared = service_rules.shared_ids(ROOT)
+        for e in shared:
+            print("FAIL " + e)
+        failed += len(shared)
     return 1 if failed else 0
 
 

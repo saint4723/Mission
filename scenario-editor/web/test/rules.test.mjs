@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseYaml } from '../src/yamlio.js';
 import { createValidator, buildContext } from '../src/validate.js';
+import { sharedIds } from '../src/rules.js';
 import { FOLDERS } from '../src/kinds.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -46,6 +47,15 @@ if (py.status === 0) {
   }
   console.log('validate.py와 파일별 판정 비교 완료');
 } else console.log('python3·jsonschema가 없어 validate.py 비교는 건너뜀');
+
+// 다른 파일과 겹치는 id: 두 파일 모두에 알리고, 문서 id까지 같은 파일(플랫폼이 읽지 않음)은 넘어간다
+const fleet = (path, id, ...agents) => ({ path, doc: { kind: 'Fleet', metadata: { id }, sites: [], agents: agents.map((a) => ({ id: a })) } });
+const dup = sharedIds([fleet('YAML/fleet/a.yaml', 'a', 'PBV-01', 'PBV-02'), fleet('YAML/fleet/b.yaml', 'b', 'DR-01', 'PBV-01'), fleet('fleet/a.yaml', 'a', 'PBV-02')]);
+const got = JSON.stringify([...dup].map(([p, l]) => [p, l.map((x) => [x.path.join('.'), x.shared.other])]));
+const want = JSON.stringify([['YAML/fleet/a.yaml', [['agents.0.id', 'YAML/fleet/b.yaml']]], ['YAML/fleet/b.yaml', [['agents.1.id', 'YAML/fleet/a.yaml']]]]);
+console.log(`${got === want ? 'ok  ' : 'FAIL'} 파일끼리 겹치는 id`);
+if (got !== want) (console.log(`       ${got}`), fail++);
+if (sharedIds(good.map((p) => ({ path: p, doc: load(p).doc }))).size) (console.log('FAIL 저장소 파일끼리 id가 겹침'), fail++);
 
 if (fail) {
   console.log(`${fail}건 실패`);

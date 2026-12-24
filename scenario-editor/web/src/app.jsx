@@ -18,6 +18,7 @@ import { OddEditor } from './odd.jsx';
 import { Select } from './form.jsx';
 import { RelayEditor } from './relay.jsx';
 import { AssignmentEditor } from './assignment.jsx';
+import { SharedIds } from './shared.jsx';
 import { IssueList } from './common.jsx';
 import { GenerateDialog } from './generate.jsx';
 
@@ -175,6 +176,9 @@ export function App() {
         {tab === 'odd' && <DocScreen picked={picked} kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
         {tab === 'relay' && (
           <div class="screen">
+            {state.files.filter((f) => ['RelayHubSet', 'LockerSet'].includes(f.doc?.kind) && f.issues.some((i) => i.shared)).slice(0, 1).map((f) => (
+              <SharedIds file={f} />
+            ))}
             <div class="screen-body">
               <RelayEditor />
             </div>
@@ -212,6 +216,7 @@ function DocScreen({ picked, kind, label, make, render }) {
           + 새 {label} 파일
         </button>
       </div>
+      {f && f.doc && !f.errors.length && <SharedIds file={f} onOpen={setPick} />}
       <div class="screen-body">{f ? f.doc && !f.errors.length ? render(f) : <div class="pad err">YAML을 읽지 못했습니다. ‘파일’ 메뉴에서 고치세요.</div> : <div class="pad">{label} 파일이 없습니다. 오른쪽 위 버튼으로 만드세요.</div>}</div>
     </div>
   );
