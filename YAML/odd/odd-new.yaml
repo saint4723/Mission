@@ -27,3 +27,15 @@ zones:
     maxSpeedKph: 30
     timeOfDay: [day]
     weather: [clear]
+  - id: zone-3
+    name: 보람동 배송 로봇 구역
+    area:
+      - { mapId: demo-map, x: -494.1, y: -967.3, lat: 36.4714101, lon: 127.2834808 }
+      - { mapId: demo-map, x: -1124, y: -199.1, lat: 36.4783115, lon: 127.2764429 }
+      - { mapId: demo-map, x: 1161.9, y: 1805.5, lat: 36.4963185, lon: 127.3019818 }
+      - { mapId: demo-map, x: 2083.5, y: 1129.8, lat: 36.4902494, lon: 127.3122773 }
+    roadTypes: [sidewalk]
+    maxSpeedKph: 30
+    timeOfDay: [day]
+    weather: [clear, fog]
+    sidewalk: { minWidthM: 5, maxSlopePct: 30 }

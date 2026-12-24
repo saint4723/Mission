@@ -1,0 +1,29 @@
+# 연계 배송 시험용 중계거점 (좌표와 이름은 시험용 가상값). 환적 방식 네 가지를 모두 시험할 수 있게 했다
+apiVersion: mission.platform/v1alpha1
+kind: RelayHubSet
+metadata:
+  id: relay-demo
+  version: "0.1.0"
+  title: 연계 배송 시험 중계거점
+hubs:
+  - id: RH-WEST
+    name: 서쪽 중계거점
+    location: { mapId: demo-map, x: 500, y: 300 }
+    roadZone: road-zone
+    sidewalkZone: relay-walk-zone
+    methods: [staffManual, lockerVia, robotBoarding, direct]
+    staffHours: ["08:00-20:00"]
+    lockers: [LK-WEST]
+    storage: true
+    capacity: 2
+    maxParcelSize: L
+  - id: RH-EAST
+    name: 동쪽 중계거점
+    location: { mapId: demo-map, x: 2200, y: 1400 }
+    roadZone: road-zone
+    sidewalkZone: relay-walk-zone
+    methods: [staffManual, robotBoarding, direct]
+    staffHours: ["08:00-20:00"]
+    storage: true
+    capacity: 2
+    maxParcelSize: L

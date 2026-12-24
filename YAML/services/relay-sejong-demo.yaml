@@ -11,17 +11,17 @@ hours:
     from: "09:00"
     to: "19:00"
 area:
-  - { mapId: demo-map, x: 100, y: -100 }
-  - { mapId: demo-map, x: 2600, y: -100 }
-  - { mapId: demo-map, x: 2600, y: 1900 }
-  - { mapId: demo-map, x: 100, y: 1900 }
+  - { mapId: demo-map, x: -771, y: -483.4, lat: 36.475757, lon: 127.2803864 }
+  - { mapId: demo-map, x: 773.5, y: 246.2, lat: 36.4823113, lon: 127.2976418 }
+  - { mapId: demo-map, x: 1657.2, y: 1329.2, lat: 36.4920398, lon: 127.3075146 }
+  - { mapId: demo-map, x: 650.2, y: 1183.1, lat: 36.4907281, lon: 127.2962641 }
 odd:
-  zones: [road-zone, relay-walk-zone]
+  zones: [zone-3, road-zone, sidewalk-zone, relay-walk-zone]
   timeOfDay: [day]
   weather: [clear]
 relayDelivery:
-  relayHubs: [RH-WEST, RH-EAST]
-  transferMethods: [staffManual, lockerVia, robotBoarding, direct]
+  relayHubs: [HUB02, RH-WEST]
+  transferMethods: [lockerVia, robotBoarding, direct]
   maxWeightKg: 20
   sizes: [S, M]
   temperatures: [ambient, chilled]

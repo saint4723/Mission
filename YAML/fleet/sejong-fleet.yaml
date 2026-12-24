@@ -13,8 +13,20 @@ sites:
     name: 나성동 로봇 거점
     kind: robotBase
     location: { mapId: demo-map, x: 100, y: 60 }
+  - id: depot-relay
+    name: 화물 PBV 차고지
+    kind: depot
+    location: { mapId: demo-map, x: 900, y: 500 }
+  - id: base-relay-west
+    name: 서쪽 로봇 거점
+    kind: robotBase
+    location: { mapId: demo-map, x: 450, y: 250 }
+  - id: base-relay-east
+    name: 동쪽 로봇 거점
+    kind: robotBase
+    location: { mapId: demo-map, x: 2250, y: 1450 }
 agents:
-  - id: PBV-01
+  - id: PBV-07
     type: pbv
     name: PBV 1호
     capabilities: [navigate.road, passenger.board, passenger.carry]
@@ -25,7 +37,7 @@ agents:
       timeOfDay: [day, night]
       weather: [clear, rain, snow, fog]
       maxSpeedKph: 50
-  - id: PBV-02
+  - id: PBV-08
     type: pbv
     name: PBV 2호
     capabilities: [navigate.road, passenger.board, passenger.carry]
@@ -36,7 +48,7 @@ agents:
       timeOfDay: [day, night]
       weather: [clear, rain, fog]
       maxSpeedKph: 50
-  - id: PBV-03
+  - id: PBV-09
     type: pbv
     name: PBV 3호
     capabilities: [navigate.road, passenger.board, passenger.carry]
@@ -78,3 +90,129 @@ agents:
       maxSpeedKph: 6
       minSidewalkWidthM: 1.2
       maxSlopePct: 10
+  - id: PBV-11
+    type: pbv
+    name: 화물 PBV 1호
+    capabilities: [navigate.road, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, robot.carry]
+    passengerCapacity: 0
+    cargo:
+      maxWeightKg: 300
+      sizes: [S, M, L]
+      temperatures: [ambient, chilled]
+    home: depot-relay
+    odd:
+      zones: [road-zone]
+      timeOfDay: [day, night]
+      weather: [clear, rain, fog]
+      maxSpeedKph: 50
+  - id: PBV-12
+    type: pbv
+    name: 화물 PBV 2호
+    capabilities: [navigate.road, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, robot.carry]
+    passengerCapacity: 0
+    cargo:
+      maxWeightKg: 300
+      sizes: [S, M, L]
+      temperatures: [ambient, chilled]
+    home: depot-relay
+    odd:
+      zones: [road-zone]
+      timeOfDay: [day, night]
+      weather: [clear, rain, fog]
+      maxSpeedKph: 50
+  - id: DR-11
+    type: robot
+    name: 연계 배송로봇 1호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+      temperatures: [ambient, chilled]
+    home: base-relay-west
+    odd:
+      zones: [relay-walk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10
+  - id: DR-12
+    type: robot
+    name: 연계 배송로봇 2호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+      temperatures: [ambient, chilled]
+    home: base-relay-west
+    odd:
+      zones: [relay-walk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10
+  - id: DR-13
+    type: robot
+    name: 연계 배송로봇 3호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+      temperatures: [ambient, chilled]
+    home: base-relay-east
+    odd:
+      zones: [relay-walk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10
+  - id: DR-14
+    type: robot
+    name: 연계 배송로봇 4호
+    capabilities: [navigate.sidewalk, cargo.carry, cargo.lock, cargo.unload, cargo.transfer, transit.board]
+    cargo:
+      maxWeightKg: 20
+      sizes: [S, M]
+      temperatures: [ambient, chilled]
+    home: base-relay-east
+    odd:
+      zones: [relay-walk-zone]
+      timeOfDay: [day]
+      weather: [clear]
+      maxSpeedKph: 6
+      minSidewalkWidthM: 1.2
+      maxSlopePct: 10
+  - id: PBV-01
+    type: pbv
+    name: PBV 1호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-relay
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone]
+  - id: PBV-02
+    type: pbv
+    name: PBV 2호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-relay
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone]
+  - id: PBV-03
+    type: pbv
+    name: PBV 3호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-relay
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone]
+  - id: PBV-04
+    type: pbv
+    name: PBV 4호
+    capabilities: [navigate.road, passenger.board, passenger.carry]
+    passengerCapacity: 12
+    home: depot-relay
+    odd:
+      zones: [zone-1, zone-2, road-zone, brt-zone]

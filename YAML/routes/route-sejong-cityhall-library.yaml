@@ -15,14 +15,14 @@ stops:
     name: 세종시청
     location: { mapId: demo-map, x: 81.9, y: -53.3, lat: 36.4796212, lon: 127.2899147 }
   - id: S02
-    name: 세종호수공원
+    name: 교통연구원 앞
     location: { mapId: demo-map, x: 1603.1, y: 1705.8, lat: 36.4954235, lon: 127.3069096 }
   - id: S03
-    name: 정부세종청사 남측
-    location: { mapId: demo-map, x: -1923.3, y: 3087.9, lat: 36.5078389, lon: 127.2675125 }
+    name: 양지중학교 앞
+    location: { mapId: demo-map, x: -1846.5, y: 3086.4, lat: 36.5078252, lon: 127.2683712 }
   - id: S04
-    name: 국립세종도서관
+    name: 행정중심복합도시 건설청 앞
     location: { mapId: demo-map, x: -2099.8, y: 2327.8, lat: 36.5010113, lon: 127.2655407 }
   - id: S05
-    name: 정류장 5
-    location: { mapId: demo-map, x: -1847.4, y: 2162.4, lat: 36.4995249, lon: 127.2683606 }
+    name: 정부세종컨벤션센터 앞
+    location: { mapId: demo-map, x: -1810, y: 2346.1, lat: 36.5011753, lon: 127.2687791 }

@@ -18,3 +18,4 @@ pbvRoute:
   headwayMin: 15
   minPassengerCapacity: 12
   minBatteryPct: 30
+  depot: depot-city-hall
