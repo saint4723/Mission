@@ -130,7 +130,7 @@ class CustomerRequestTest extends PlatformTest {
         assertFalse(day.contains("closed"), day);
         platform.reset(TUESDAY);
         assertTrue(b.get("/api/request").body().contains("운영 시간이 아닙니다"));
-        for (String path : List.of("/request.html", "/request.js")) assertEquals(200, b.get(path).statusCode());
+        for (String path : List.of("/request.html", "/request.js", "/zones.js")) assertEquals(200, b.get(path).statusCode());
     }
 
     @Test

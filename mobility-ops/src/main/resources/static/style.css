@@ -64,6 +64,7 @@ summary { cursor: pointer; font-weight: 600; }
 [hidden] { display: none !important; }
 .picking, .picking .leaflet-interactive { cursor: crosshair; }
 .pin.go { border-color: var(--green); color: var(--green); font-weight: 600; }
+.zone-name { display: inline-block; padding: 1px 6px; border: 1px solid currentColor; border-radius: 3px; background: rgba(255, 255, 255, 0.92); font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 .pin { display: inline-block; transform: translate(-50%, -100%); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--ink); background: #fff; color: var(--ink); font-size: 12px; white-space: nowrap; }
 @media (max-width: 1000px) {
   body { height: auto; }

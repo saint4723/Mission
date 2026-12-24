@@ -1,4 +1,6 @@
 // 고객 요청 화면. 차량을 부르거나 물건을 보내고, 이 브라우저에서 넣은 요청의 상황을 모아 보여 준다.
+import { zoneLabels } from './zones.js';
+
 const $ = (id) => document.getElementById(id);
 const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉동' };
 const METHOD = { pin: '비밀번호', qr: 'QR코드' };
@@ -30,6 +32,7 @@ function el(tag, props = {}, ...kids) {
 const map = L.map('map', { zoomSnap: 0.5 }).setView([36.4801, 127.289], 14);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
 const areas = L.layerGroup().addTo(map);
+const nameZones = zoneLabels(map);
 map.on('click', (e) => put(next, [e.latlng.lat, e.latlng.lng]));
 
 const services = () => (kind === 'call' ? info.calls : info.deliveries).services;
@@ -66,6 +69,7 @@ function drawAreas() {
   for (const s of services()) L.polygon(s.area, { color: s.closed ? '#8a93a1' : '#1f5fbf', weight: 2, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(areas);
   const all = services().flatMap((s) => s.area);
   if (all.length) map.fitBounds(L.latLngBounds(all).pad(0.02));
+  nameZones(services().map((s) => ({ area: s.area, text: `${s.title} · ${kind === 'call' ? '호출' : '배송'} 구역`, color: s.closed ? '#5b6472' : '#1f5fbf' })));
 }
 
 function options(id, list, names) {

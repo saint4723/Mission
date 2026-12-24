@@ -166,7 +166,7 @@ export function RelayEditor() {
           placing={!!adding}
           points={points}
           lines={lines}
-          polygons={curZones.map((z) => ({ locs: (z.area || []).map(asLatLon), color: '#94a3b8' }))}
+          polygons={curZones.map((z) => ({ locs: (z.area || []).map(asLatLon), color: '#64748b', text: `ODD 구역: ${z.name}` }))}
           onMapClick={addAt}
           onPointClick={(key) => {
             const [type, id] = key.split('|');
