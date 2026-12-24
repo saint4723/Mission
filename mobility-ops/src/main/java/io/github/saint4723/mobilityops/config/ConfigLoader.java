@@ -9,12 +9,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
@@ -136,6 +138,8 @@ public class ConfigLoader {
         final List<Problem> notices = new ArrayList<>();
         final List<Doc> read = new ArrayList<>();
         final Map<Object, String> fileOf = new IdentityHashMap<>(); // 읽은 문서가 어느 파일의 것인지
+        final Map<String, String> owners = new HashMap<>(); // 종류와 id → 처음 읽은 파일
+        final Map<List<String>, Set<String>> repeats = new LinkedHashMap<>(); // [종류, 처음 파일, 겹친 파일] → id
         SchemaValidator schemas;
 
         Reader(Map<String, String> texts, List<Problem> unread) {
@@ -191,6 +195,7 @@ public class ConfigLoader {
             odd.values().forEach(d -> Docs.maps(d, "zones").forEach(z -> put(d, zones, z, "ODD 구역")));
             fleets.values().forEach(d -> Docs.maps(d, "sites").forEach(s -> put(d, sites, s, "거점")));
             fleets.values().forEach(d -> Docs.maps(d, "agents").forEach(a -> agent(d, a, sites, zones, agents)));
+            reportRepeats();
 
             routes.forEach((id, r) -> zone(r, zones, Docs.str(r, "odd"), "노선 " + id));
             services.forEach((id, s) -> {
@@ -283,7 +288,22 @@ public class ConfigLoader {
 
         void put(Map<String, Object> doc, Map<String, Map<String, Object>> map, Map<String, Object> v, String what) {
             String id = Docs.str(v, "id");
-            if (map.putIfAbsent(id, v) != null) error(doc, null, what + " id 중복: " + id);
+            if (!repeated(doc, what, id)) map.put(id, v);
+        }
+
+        /** 이미 읽은 id인지. 같은 두 파일에서 겹친 것은 오류 하나로 모은다 */
+        boolean repeated(Map<String, Object> doc, String what, String id) {
+            String first = owners.putIfAbsent(what + " " + id, fileOf.get(doc));
+            if (first == null) return false;
+            repeats.computeIfAbsent(List.of(what, first, fileOf.get(doc)), k -> new LinkedHashSet<>()).add(id);
+            return true;
+        }
+
+        void reportRepeats() {
+            repeats.forEach((k, ids) -> {
+                String first = k.get(1), file = k.get(2);
+                errors.add(new Problem(file, null, null, k.get(0) + " id 중복: " + String.join(", ", ids) + (first.equals(file) ? " (" + file + " 안에 두 번 있음)" : " (" + first + "와 " + file + "에 모두 있음)")));
+            });
         }
 
         void zone(Map<String, Object> doc, Map<String, ?> zones, String id, String where) {
@@ -292,6 +312,7 @@ public class ConfigLoader {
 
         void agent(Map<String, Object> doc, Map<String, Object> a, Map<String, Map<String, Object>> sites, Map<String, Map<String, Object>> zones, Map<String, Agent> out) {
             String id = Docs.str(a, "id");
+            if (repeated(doc, "차량", id)) return;
             Map<String, Object> home = sites.get(Docs.str(a, "home"));
             if (home == null) {
                 error(doc, "차량 " + id, "거점(home)이 없거나 등록되지 않음");
@@ -301,8 +322,8 @@ public class ConfigLoader {
             Agent v = new Agent(id, Docs.str(a, "type"), Docs.str(a, "name"), new LinkedHashSet<>(ConfigSnapshot.strings(a.get("capabilities"))),
                     (int) cap, Docs.str(a, "home"), Docs.num(Docs.get(home, "location", "x")), Docs.num(Docs.get(home, "location", "y")),
                     ConfigSnapshot.odd(Docs.map(a, "odd")), cargo(Docs.map(a, "cargo")));
-            if (out.putIfAbsent(id, v) != null) error(doc, null, "차량 id 중복: " + id);
-            else if (v.odd() != null) v.odd().zones().forEach(z -> zone(doc, zones, z, "차량 " + id));
+            out.put(id, v);
+            if (v.odd() != null) v.odd().zones().forEach(z -> zone(doc, zones, z, "차량 " + id));
         }
 
         Agent.Cargo cargo(Map<String, Object> c) {

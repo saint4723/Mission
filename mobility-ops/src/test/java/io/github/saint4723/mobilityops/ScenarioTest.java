@@ -119,6 +119,21 @@ class ScenarioTest extends PlatformTest {
         assertFalse(commute().problems().isEmpty());
     }
 
+    /** 에디터에서 차량 파일을 새로 만들어 PBV를 넣으면 번호가 다시 01부터 매겨지던 일 */
+    @Test
+    void vehiclesInTwoFilesAreReportedTogetherWithBothFiles() throws Exception {
+        Path extra = repo.resolve("YAML/fleet/fleet-new.yaml");
+        String text = Files.readString(repo.resolve("YAML/fleet/sejong-fleet.yaml"));
+        Files.writeString(extra, text.replace("id: sejong-fleet", "id: fleet-new").replaceAll("(id|home): (depot|base)", "$1: other-$2").replace("id: DR-", "id: DR-9"));
+        try {
+            Problem p = controller.scenarios().problems().getFirst();
+            assertEquals(1, controller.scenarios().problems().size());
+            assertEquals("차량 id 중복: PBV-01, PBV-02, PBV-03 (YAML/fleet/fleet-new.yaml와 YAML/fleet/sejong-fleet.yaml에 모두 있음)", p.message());
+        } finally {
+            Files.delete(extra);
+        }
+    }
+
     @Test
     void anUnreadableFileIsShownOnItsOwn() throws Exception {
         Files.writeString(repo.resolve("YAML/routes/broken.yaml"), "kind: [Route\n");

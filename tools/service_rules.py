@@ -7,6 +7,7 @@ validate.py가 부른다. 브라우저 에디터(scenario-editor/web/src/rules.j
   PBV 노선 서비스: 노선이 있는지, 노선의 ODD 구역이 서비스 ODD에 들어 있는지, 차고지가 차량 등록의 차고지(depot)인지
   호출형 DRT: 정차 금지 구역 id 중복, 요청당 최대 인원을 태울 차량이 있는지  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
   연계 배송: 중계거점이 relay-hubs/에 있는지, 환적 방식마다 그 방식을 쓸 수 있는 거점이 있는지
+- 파일끼리: 거점·차량·ODD 구역·중계거점·무인보관함 id가 다른 파일과 겹치는지 (저장소 전체를 검사할 때)
 - 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지
   (연계 배송은 도로와 보도를 나눠 맡으므로 서비스 구역 가운데 하나만 다녀도 된다),
   호출형 DRT 차량 정원이 요청당 최대 인원 이상인지,
@@ -86,6 +87,34 @@ def load_registry(root):
     return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes, "relayHubs": hubs}
 
 
+# 여러 파일에 나누어 적어도 저장소 전체에서 하나뿐이어야 하는 id: (폴더, 문서 종류, 목록 이름, 부르는 말)
+SHARED = [("fleet", "Fleet", "sites", "거점"), ("fleet", "Fleet", "agents", "차량"), ("odd", "OddZoneSet", "zones", "ODD 구역"),
+          ("relay-hubs", "RelayHubSet", "hubs", "중계거점"), ("lockers", "LockerSet", "lockers", "무인보관함")]
+
+
+def shared_ids(root):
+    """서로 다른 파일에 함께 있는 id. 문서 id가 같은 파일은 플랫폼이 앞의 것만 읽으므로 뒤의 것은 보지 않는다."""
+    errs = []
+    for folder, kind, key, what in SHARED:
+        docs, where = set(), {}
+        for p in data_files(root, folder):
+            try:
+                doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+            except yaml.YAMLError:
+                continue
+            if not isinstance(doc, dict) or doc.get("kind") != kind:
+                continue
+            did = (doc.get("metadata") or {}).get("id")
+            if did in docs:
+                continue
+            docs.add(did)
+            for x in doc.get(key) or []:
+                if isinstance(x, dict) and x.get("id"):
+                    where.setdefault(x["id"], set()).add(p.relative_to(root).as_posix())
+        errs += [f"{what} id 중복: {i} ({', '.join(sorted(ps))}에 모두 있음)" for i, ps in where.items() if len(ps) > 1]
+    return errs
+
+
 def _dup(ids, what):
     dup = sorted({i for i in ids if ids.count(i) > 1})
     return [f"{what} id 중복: {dup}"] if dup else []
@@ -140,8 +169,8 @@ def check_fleet(doc, registry):
     errs = _dup([s["id"] for s in sites], "거점") + _dup([a["id"] for a in agents], "차량")
     site_ids = {s["id"] for s in sites}
     for a in agents:
-        if a.get("home") and a["home"] not in site_ids:
-            errs.append(f"{a['id']}.home: sites에 없는 거점 '{a['home']}'")
+        if a.get("home") and a["home"] not in site_ids and a["home"] not in registry["sites"]:
+            errs.append(f"{a['id']}.home: 등록되지 않은 거점 '{a['home']}'")
         need = AGENT_NEEDS.get(a["type"], set()) - set(a["capabilities"])
         if need:
             errs.append(f"{a['id']}: {a['type']} 차량에 필요한 능력 없음 {sorted(need)}")

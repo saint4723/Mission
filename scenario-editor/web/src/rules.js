@@ -38,6 +38,47 @@ function dup(list, what, path) {
   return d.length ? [e(path, `${what} id 중복: ${d.join(', ')}`)] : [];
 }
 
+// 여러 파일에 나누어 적어도 저장소 전체에서 하나뿐이어야 하는 id: 문서 종류 → [목록 이름, 부르는 말]
+export const SHARED = {
+  Fleet: [['sites', '거점'], ['agents', '차량']],
+  OddZoneSet: [['zones', 'ODD 구역']],
+  RelayHubSet: [['hubs', '중계거점']],
+  LockerSet: [['lockers', '무인보관함']],
+};
+
+// 다른 파일과 겹치는 id. files: [{ path, doc }]. 돌려주는 값: 경로 → [{ path, msg, shared: { key, id, other } }]
+// 문서 id가 같은 파일은 플랫폼이 앞의 것(YAML/ 먼저)만 읽으므로 뒤의 것은 보지 않는다
+export function sharedIds(files) {
+  const first = (f) => (f.path.startsWith('YAML/') ? 0 : 1);
+  const seen = new Set();
+  const where = new Map(); // 종류/목록/id → [{ file, i }]
+  for (const f of [...files].sort((a, b) => first(a) - first(b) || (a.path < b.path ? -1 : 1))) {
+    const lists = SHARED[f.doc?.kind];
+    if (!lists) continue;
+    const doc = `${f.doc.kind}/${f.doc.metadata?.id}`;
+    if (seen.has(doc)) continue;
+    seen.add(doc);
+    for (const [key, word] of lists) {
+      (Array.isArray(f.doc[key]) ? f.doc[key] : []).forEach((x, i) => {
+        if (!x?.id) return;
+        const k = `${key}/${x.id}`;
+        if (!where.has(k)) where.set(k, []);
+        where.get(k).push({ path: f.path, key, word, id: x.id, i });
+      });
+    }
+  }
+  const out = new Map();
+  for (const hits of where.values()) {
+    for (const h of hits) {
+      const other = hits.find((o) => o.path !== h.path);
+      if (!other) continue;
+      if (!out.has(h.path)) out.set(h.path, []);
+      out.get(h.path).push({ ...e([h.key, h.i, 'id'], `${h.word} id 중복: ${h.id} (${other.path}에도 있음)`), shared: { key: h.key, id: h.id, other: other.path } });
+    }
+  }
+  return out;
+}
+
 // 작업 공간의 문서들에서 ODD 구역·노선·거점·차량·서비스 목록을 모은다. docs: [{ doc }]
 export function buildRegistry(docs) {
   const zones = new Map();
@@ -100,7 +141,7 @@ export function checkFleet(doc, registry) {
   const errs = [...dup(sites, '거점', ['sites']), ...dup(agents, '차량', ['agents'])];
   const siteIds = new Set(sites.map((s) => s.id));
   agents.forEach((a, i) => {
-    if (a.home && !siteIds.has(a.home)) errs.push(e(['agents', i, 'home'], `${a.id}.home: sites에 없는 거점 '${a.home}'`));
+    if (a.home && !siteIds.has(a.home) && !registry.sites.has(a.home)) errs.push(e(['agents', i, 'home'], `${a.id}.home: 등록되지 않은 거점 '${a.home}'`));
     const need = (AGENT_NEEDS[a.type] || []).filter((c) => !a.capabilities.includes(c));
     if (need.length) errs.push(e(['agents', i, 'capabilities'], `${a.id}: ${a.type} 차량에 필요한 능력 없음 ${need.join(', ')}`));
     errs.push(...zoneRefs(a.odd, registry, ['agents', i, 'odd']).map((x) => ({ ...x, msg: `${a.id}: ${x.msg}` })));

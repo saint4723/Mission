@@ -113,6 +113,7 @@ export function newAssignment(taken) {
   };
 }
 
+// taken: 모든 차량 파일의 id. 한 파일만 보면 파일마다 같은 번호가 생긴다
 export function newAgent(type, taken, home) {
   const prefix = type === 'pbv' ? 'PBV' : 'DR';
   let n = 1;
