@@ -1,4 +1,4 @@
-# 실패해야 함: PBV-03은 비 오는 날 운행할 수 없는데, 비 오는 날도 운행해야 하는 DRT에 배정함
+# 실패해야 함: PBV-09는 낮에만 운행할 수 있는데, 밤에도 운행해야 하는 DRT에 배정함
 apiVersion: mission.platform/v1alpha1
 kind: Assignment
 metadata:
@@ -8,5 +8,5 @@ validFrom: "2027-03-01"
 validTo: "2027-03-31"
 entries:
   - service: { kind: drt, ref: drt-sejong-north }
-    agents: [PBV-03]
+    agents: [PBV-09]
     days: [sat, sun]
