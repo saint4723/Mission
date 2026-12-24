@@ -23,6 +23,8 @@ export function subscribe(fn) {
 function emit() {
   for (const fn of listeners) fn(state);
 }
+// 작업 공간 밖의 자료(길망)를 다 받아 화면을 다시 그려야 할 때
+export const refresh = emit;
 
 export function setSchemas(schemas) {
   validator = createValidator(schemas);

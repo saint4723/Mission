@@ -22,6 +22,7 @@ val buildWeb by tasks.registering(NpmTask::class) {
     dependsOn(tasks.named("npmInstall"))
     args = listOf("run", "build")
     inputs.dir("../web/src")
+    inputs.dir("../../road-network")
     inputs.files("../web/index.html", "../web/vite.config.js", "../web/package.json")
     outputs.dir("../web/dist")
 }
