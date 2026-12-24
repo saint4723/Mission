@@ -320,4 +320,15 @@ class CallTest extends PlatformTest {
             assertFalse(m.call.boardedAt.isAfter(m.call.deadline.plusSeconds(180)), m.id + " 약속 " + m.call.deadline + " 탑승 " + m.call.boardedAt);
         }
     }
+
+    /** 관제 화면은 예약한 탑승 시각이 아니라 요청을 받은 때를 보여 준다 */
+    @Test
+    void remembersWhenTheRequestCameIn() {
+        Mission booked = call(at("14:30"));
+        assertEquals(kst("13:00"), booked.call.requestedAt);
+        platform.advance(600);
+        assertEquals(kst("13:10"), call(now(1)).call.requestedAt);
+        platform.reloadConfig();
+        assertEquals(kst("13:00"), find(booked.id).call.requestedAt);
+    }
 }

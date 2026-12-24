@@ -78,7 +78,8 @@ public class ApiController {
 
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
-    public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt,
+    /** requestedAt: 요청을 받은 때. 노선 임무이면 null */
+    public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt, Instant requestedAt,
                               List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
@@ -186,6 +187,7 @@ public class ApiController {
 
     private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
+                m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null ? null : m.request().token);
     }

@@ -153,3 +153,19 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .gap { margin-top: 10px; }
 .alert.note { border-color: #e2c27a; background: #fdf8ec; }
 #services > div:not(.card) { margin-bottom: 10px; }
+.ops #kinds { display: flex; gap: 6px; padding: 8px 16px 0; background: #fff; overflow-x: auto; }
+#kinds button { display: flex; align-items: baseline; gap: 8px; flex: none; padding: 7px 14px; }
+#kinds [aria-pressed=true] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); color: var(--blue); }
+#kinds .ALERT { font-size: 13px; font-weight: 600; }
+.incoming { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; white-space: normal; }
+.steps { display: flex; gap: 2px; margin: 5px 0; width: 100%; }
+.steps i { flex: 1; height: 6px; border-radius: 2px; background: #dfe3e9; }
+.steps .t-COMPLETED { background: var(--green); }
+.steps .t-RUNNING, .steps .t-ASSIGNED { background: var(--blue); }
+.steps .t-FAILED { background: var(--red); }
+.all { margin: 0 0 4px; padding: 0; border: 0; font-size: 13px; }
+.all summary { font-weight: 400; color: var(--soft); }
+.all ol { margin: 4px 0; padding-left: 22px; }
+.all li.t-RUNNING, .all li.t-ASSIGNED { color: var(--blue); font-weight: 600; }
+.all li.t-COMPLETED::marker { color: var(--green); }
+#missions .actions { flex-wrap: wrap; }

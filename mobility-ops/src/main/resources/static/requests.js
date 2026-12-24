@@ -1,4 +1,4 @@
-// 배송, 호출, 연계 배송 요청 넣기. 상황을 지어내는 시험 항목(class test)은 시뮬레이션 화면에만 나온다.
+// 배송, 호출, 연계 배송 요청 넣기. 시뮬레이션 화면에만 나온다.
 import { $, el, TEMPERATURE, METHOD } from './common.js';
 import { map } from './map.js';
 import { post } from './live.js';
@@ -13,9 +13,9 @@ const FORMS = `
     <label>탑승 인원 <input id="passengers" type="number" min="1" value="1" required></label>
     <label id="bookRow">예약 시각 <input id="bookAt" type="datetime-local" title="비워 두면 바로 부릅니다"></label>
     <div id="bookHint" class="soft">예약 시각을 비워 두면 바로 부릅니다.</div>
-    <label class="check test"><input id="noPassenger" type="checkbox"> 승객이 나오지 않는 상황 시험</label>
+    <label class="check"><input id="noPassenger" type="checkbox"> 승객이 나오지 않는 상황 시험</label>
     <div id="callError" class="ALERT" role="alert"></div>
-    <div class="actions"><button type="submit">호출하기</button><button id="callRandom" class="test" type="button">무작위 호출</button></div>
+    <div class="actions"><button type="submit">호출하기</button><button id="callRandom" type="button">무작위 호출</button></div>
   </form>
 </details>
 <details id="order" class="operate" hidden>
@@ -33,9 +33,9 @@ const FORMS = `
       <label>온도 <select id="temperature"></select></label>
     </div>
     <label>수령 인증 <select id="method"></select></label>
-    <label class="check test"><input id="noRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
+    <label class="check"><input id="noRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
     <div id="orderError" class="ALERT" role="alert"></div>
-    <div class="actions"><button type="submit">요청 넣기</button><button id="random" class="test" type="button">무작위 요청</button></div>
+    <div class="actions"><button type="submit">요청 넣기</button><button id="random" type="button">무작위 요청</button></div>
   </form>
 </details>
 <details id="relay" class="operate" hidden>
@@ -54,9 +54,9 @@ const FORMS = `
       <label>온도 <select id="relayTemperature"></select></label>
     </div>
     <label>수령 인증 <select id="relayHandover"></select></label>
-    <label class="check test"><input id="relayNoRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
+    <label class="check"><input id="relayNoRecipient" type="checkbox"> 수령인이 나오지 않는 상황 시험</label>
     <div id="relayError" class="ALERT" role="alert"></div>
-    <div class="actions"><button type="submit">요청 넣기</button><button id="relayRandom" class="test" type="button">무작위 요청</button></div>
+    <div class="actions"><button type="submit">요청 넣기</button><button id="relayRandom" type="button">무작위 요청</button></div>
   </form>
 </details>`;
 
@@ -148,9 +148,8 @@ async function request(path, body, errorId) {
 }
 
 /** box 안에 요청 양식을 넣는다 */
-export function requestForms(box, test) {
+export function requestForms(box) {
   box.innerHTML = FORMS;
-  if (!test) for (const x of box.querySelectorAll('.test')) x.hidden = true;
   const dest = picker('pickDest', 'destText', '새 수령지');
   const from = picker('pickFrom', 'fromText', '새 탑승지');
   const to = picker('pickTo', 'toText', '새 하차지');

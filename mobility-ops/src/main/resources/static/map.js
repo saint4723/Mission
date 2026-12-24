@@ -7,24 +7,35 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, att
 const base = L.layerGroup().addTo(map);
 const nameZones = zoneLabels(map);
 const cars = new Map();
-let mapVersion = null;
-let mapRoutes = '';
-let fitted = false;
+let data = null; // 받아 둔 노선, 구역, 거점
+let dataVersion = null;
+let asked = 0;
+let drawnMap = null;
+let fitted = null;
 let drawn = null;
 const parcels = L.layerGroup().addTo(map);
 
-/** 노선, 구역, 거점을 그린다. 설정이나 운행하는 노선이 바뀔 때만 다시 받고, 받은 것을 onData에 넘긴다 */
-export async function drawMap(version, missions, onData) {
+/** 노선, 구역, 거점을 그린다. type이 있으면 그 종류의 서비스 것만 그린다. 설정이 바뀔 때만 다시 받고, 받은 것을 onData에 넘긴다 */
+export async function drawMap(version, missions, onData, type = null) {
+  const turn = ++asked;
+  if (version !== dataVersion) {
+    const r = await fetch(WORLD + '/map');
+    if (!r.ok) return;
+    const got = await r.json();
+    if (version !== dataVersion) {
+      data = got;
+      dataVersion = version;
+      onData?.(got);
+    }
+    if (turn !== asked) return; // 받는 동안 다른 것을 그리라고 했다. 그것이 그린다
+  }
   const active = [...new Set(missions.map((m) => m.routeId).filter(Boolean))].sort();
-  const key = active.join();
-  if (version === mapVersion && key === mapRoutes) return;
-  const fit = version !== mapVersion || !fitted;
-  const r = await fetch(WORLD + '/map');
-  if (!r.ok) return;
-  const d = await r.json();
-  mapVersion = version;
-  mapRoutes = key;
-  onData?.(d);
+  const key = JSON.stringify([version, active, type]), frame = JSON.stringify([version, type]);
+  if (key === drawnMap) return;
+  drawnMap = key;
+  const fit = frame !== fitted;
+  const only = (kind, list) => (!type || type === kind ? list : []);
+  const d = { routes: only('pbv-route', data.routes), deliveries: only('robot-delivery', data.deliveries), calls: only('drt', data.calls), relays: only('relay-delivery', data.relays), hubs: only('relay-delivery', data.hubs), sites: data.sites };
   base.clearLayers();
   const all = [], zones = [];
   const text = (s) => el('span', { textContent: s });
@@ -55,14 +66,17 @@ export async function drawMap(version, missions, onData) {
   for (const h of d.hubs) L.circleMarker(h.at, { radius: 9, color: '#7a3fa0', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`${h.name} (${h.methods.join(', ')}, PBV ${h.capacity}대까지)`)).addTo(base);
   for (const s of d.sites) {
     L.circleMarker(s.at, { radius: 5, color: '#1b2330', weight: 2, fillColor: '#ffd666', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
-    if (all.length) all.push(s.at);
+    if (all.length && !type) all.push(s.at);
   }
   if (fit && all.length) {
     map.fitBounds(L.latLngBounds(all).pad(0.1));
-    fitted = true;
+    fitted = frame;
   }
   nameZones(zones);
 }
+
+/** 요청 한 건이 지나갈 길을 화면에 맞춘다 */
+export const showLine = (m) => map.fitBounds(L.latLngBounds(m.line).pad(0.25), { maxZoom: 16 });
 
 /** 진행 중인 배송과 호출의 출발지와 목적지 */
 export function drawRequests(missions) {

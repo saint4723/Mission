@@ -45,6 +45,7 @@ public class CallPlanner {
         Map<String, Object> block = Docs.map(svc, "drt");
         Mission.Call c = new Mission.Call();
         c.no = no;
+        c.requestedAt = now;
         if (q.pickupTime() != null) {
             int ahead = block.get("advanceBookingMin") instanceof Number n ? n.intValue() : 0;
             c.reservedAt = q.pickupTime().atZone(RouteMissionPlanner.KST).toInstant();

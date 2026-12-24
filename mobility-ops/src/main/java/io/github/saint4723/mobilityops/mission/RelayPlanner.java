@@ -169,6 +169,7 @@ public class RelayPlanner {
     private static Mission.Delivery delivery(Request q, String temperature, String handover, Instant now, int no) {
         Mission.Delivery d = new Mission.Delivery();
         d.no = no;
+        d.requestedAt = now;
         d.pickupName = "픽업지";
         d.pickupX = q.pickup().x();
         d.pickupY = q.pickup().y();
