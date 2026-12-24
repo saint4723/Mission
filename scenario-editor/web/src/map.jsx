@@ -7,7 +7,7 @@ import { zoneLabels } from './zones.js';
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // points: [{ key, loc, label, kind, selected, draggable, title }]
-// focus: { key, loc } key가 바뀌면 그 위치로 다가간다
+// focus: { key, loc, zoom } key가 바뀌면 그 위치로 다가간다
 // placing: 새 위치를 찍는 중이면 표시 위를 눌러도 지도를 누른 것으로 본다
 // lines: [{ locs, color, dash, weight }]   polygons: [{ locs, color, text }] text는 구역 위에 늘 보이는 이름
 export function MapView({ frame, fitKey, points = [], lines = [], polygons = [], focus, placing, onMapClick, onPointClick, onPointDrag, onPointContext, hint, height }) {
@@ -82,7 +82,7 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
   });
 
   useEffect(() => {
-    if (focus) map.current.setView(frame.latLngOf(focus.loc), 19);
+    if (focus) map.current.setView(frame.latLngOf(focus.loc), focus.zoom || 19);
   }, [focus?.key]);
 
   return (

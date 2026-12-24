@@ -34,6 +34,10 @@ export const server = {
   async save(path, text) {
     return json(await fetch('api/files', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, text }) }));
   },
+  // text: 화면이 읽었던 내용. 그 사이 바뀌었으면 서버가 지우지 않는다
+  async remove(path, text) {
+    return json(await fetch('api/files', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, text }) }));
+  },
   // 저장 폴더 바꾸기 (빈 값이면 처음 저장소로). 바뀐 capabilities를 돌려준다
   async switchRepo(path) {
     return json(await fetch('api/repo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }));
@@ -90,6 +94,18 @@ export async function saveToFolder(dir, path, text) {
   const w = await fh.createWritable();
   await w.write(text);
   await w.close();
+}
+
+async function folderOf(dir, path) {
+  let d = dir;
+  for (const p of path.split('/').slice(0, -1)) d = await d.getDirectoryHandle(p);
+  return d;
+}
+export async function readFromFolder(dir, path) {
+  return (await (await (await folderOf(dir, path)).getFileHandle(path.split('/').at(-1))).getFile()).text();
+}
+export async function removeFromFolder(dir, path) {
+  await (await folderOf(dir, path)).removeEntry(path.split('/').at(-1));
 }
 
 export function download(path, text) {

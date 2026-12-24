@@ -177,6 +177,26 @@ public class MissionRepoHolder {
 
     /** 고른 폴더 안의 허용된 하위 폴더에만 쓴다. */
     public synchronized void save(String path, String text) throws IOException {
+        Path target = target(path);
+        if (repo.root().equals(root)) repo.save(target, text == null ? "" : text);
+        else {
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, text == null ? "" : text, StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 다른 파일로 합친 파일을 지운다. 화면이 읽은 뒤에 내용이 바뀌었으면(expected와 다르면) 지우지 않는다. */
+    public synchronized void delete(String path, String expected) throws IOException {
+        Path target = target(path);
+        if (!Files.exists(target)) return;
+        if (!Files.readString(target, StandardCharsets.UTF_8).equals(expected)) {
+            throw new IllegalArgumentException("그 사이 파일이 바뀌어 지우지 않았습니다: " + path);
+        }
+        Files.delete(target);
+        if (repo.root().equals(root)) repo.reload();
+    }
+
+    private Path target(String path) {
         if (path == null || !SAVE_PATH.matcher(path).matches()) {
             throw new IllegalArgumentException("저장할 수 없는 경로입니다: " + path + " (routes, examples, odd, fleet, services, assignments, relay-hubs, lockers 폴더와 YAML/ 아래 설정 폴더의 .yaml만)");
         }
@@ -185,10 +205,6 @@ public class MissionRepoHolder {
         if (path.startsWith("YAML/") && !isRepo() && !Files.isDirectory(r.resolve("YAML"))) path = path.substring("YAML/".length());
         Path target = r.resolve(path).normalize();
         if (!target.startsWith(r)) throw new IllegalArgumentException("저장 폴더 밖 경로입니다: " + path);
-        if (repo.root().equals(r)) repo.save(target, text == null ? "" : text);
-        else {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, text == null ? "" : text, StandardCharsets.UTF_8);
-        }
+        return target;
     }
 }

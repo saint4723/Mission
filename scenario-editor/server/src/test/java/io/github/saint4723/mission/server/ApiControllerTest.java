@@ -99,6 +99,18 @@ class ApiControllerTest {
     }
 
     @Test
+    void deletesOnlyUnchangedFilesInsideAllowedFolders() throws Exception {
+        Path file = repo.resolve("YAML/fleet/old-fleet.yaml");
+        Files.writeString(file, "# 지금\n");
+        assertEquals(400, send("DELETE", "/api/files", "{\"path\":\"YAML/fleet/old-fleet.yaml\",\"text\":\"# 예전\\n\"}").statusCode());
+        assertTrue(Files.exists(file));
+        assertEquals(400, send("DELETE", "/api/files", "{\"path\":\"templates/pbv-fixed-route.yaml\",\"text\":\"\"}").statusCode());
+        var ok = send("DELETE", "/api/files", "{\"path\":\"YAML/fleet/old-fleet.yaml\",\"text\":\"# 지금\\n\"}");
+        assertEquals(200, ok.statusCode(), ok.body());
+        assertTrue(!Files.exists(file));
+    }
+
+    @Test
     void generateNeedsDescription() throws Exception {
         var r = send("POST", "/api/generate", "{\"description\":\"\"}");
         assertEquals(400, r.statusCode());

@@ -95,7 +95,10 @@ export function edit(fn, path = state.active) {
 }
 
 export function undo() {
-  const f = activeFile();
+  undoIn(state.active);
+}
+export function undoIn(path) {
+  const f = state.files.find((x) => x.path === path);
   if (!f || !f.history.length) return;
   f.future.push(structuredClone(f.doc));
   f.doc = f.history.pop();
