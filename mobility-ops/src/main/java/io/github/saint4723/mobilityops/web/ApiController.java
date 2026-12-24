@@ -2,6 +2,7 @@ package io.github.saint4723.mobilityops.web;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -34,6 +36,7 @@ import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
+import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.notify.OperatorWebhook;
 import io.github.saint4723.mobilityops.road.RoadNetwork;
 
@@ -41,6 +44,7 @@ import io.github.saint4723.mobilityops.road.RoadNetwork;
  * 관제 화면이 부르는 API. 바꾸는 요청은 JSON 본문만 받는다. 그러면 다른 웹사이트가 이 서버에 몰래 요청을 보낼 때
  * 브라우저가 먼저 허락을 묻고, 서버는 허락하지 않는다.
  */
+@Primary // 시뮬레이션 화면의 것(trial 모듈)과 가린다
 @RestController
 @RequestMapping("/api")
 public class ApiController {
@@ -99,12 +103,39 @@ public class ApiController {
             cfg.put("notices", c == null ? List.of() : c.notices());
             cfg.put("webhook", !webhook.on() ? "운영자 알림을 메신저로 보내지 않음" : webhook.problem() == null ? "운영자 알림을 메신저로 보냄" : "운영자 알림을 메신저로 보내지 못함: " + webhook.problem());
             out.put("config", cfg);
+            out.put("services", services());
             out.put("vehicles", vehicles());
             out.put("missions", platform.missions().stream().map(this::view).toList());
             out.put("alerts", events.openAlerts());
             out.put("events", events.after(after));
             return out;
         });
+    }
+
+    /** STOPPING: 중지했지만 떠난 회차나 받은 요청이 남음. CLOSED: 운영 시간이 아님 */
+    public enum ServiceState { RUNNING, STOPPING, STOPPED, CLOSED, NO_VEHICLE }
+
+    /** agents: 지금 배정된 차량. going: 하고 있는 회차나 요청 수. trips, done: 노선의 오늘 회차 수와 마친 수. next: 다음 출발 */
+    public record ServiceView(String id, String title, String type, ServiceState state, String note, List<String> agents, long going, long trips, long done, Instant next) {}
+
+    private List<ServiceView> services() {
+        ConfigSnapshot c = platform.config();
+        if (c == null) return List.of();
+        ZonedDateTime at = platform.now().atZone(RouteMissionPlanner.KST);
+        List<ServiceView> out = new ArrayList<>();
+        c.services().forEach((id, s) -> {
+            List<Mission> mine = platform.missions().stream().filter(m -> m.serviceId.equals(id)).toList();
+            List<Mission.Trip> trips = mine.stream().flatMap(m -> m.trips.stream()).filter(t -> !t.released && t.departure.atZone(RouteMissionPlanner.KST).toLocalDate().equals(at.toLocalDate())).toList();
+            long going = mine.stream().filter(m -> m.request() != null && !m.state.isFinal()).count() + trips.stream().filter(t -> t.state == Mission.TripState.RUNNING).count();
+            List<String> agents = c.assignedAgents(id, at.toLocalDate(), at.toLocalTime());
+            Instant stopped = platform.stoppedAt(id), next = trips.stream().filter(t -> t.state == Mission.TripState.PLANNED).map(t -> t.departure).min(Instant::compareTo).orElse(null);
+            String closed = ConfigSnapshot.closed(s, at);
+            ServiceState state = stopped != null ? going > 0 ? ServiceState.STOPPING : ServiceState.STOPPED : going > 0 ? ServiceState.RUNNING
+                    : closed != null ? ServiceState.CLOSED : agents.isEmpty() ? ServiceState.NO_VEHICLE : ServiceState.RUNNING;
+            out.add(new ServiceView(id, String.valueOf(Docs.str(s, "metadata", "title")), Docs.str(s, "serviceType"), state, state == ServiceState.CLOSED ? closed : null, agents, going,
+                    trips.size(), trips.stream().filter(t -> t.state == Mission.TripState.COMPLETED).count(), next));
+        });
+        return out;
     }
 
     private List<Vehicle> vehicles() {
@@ -330,6 +361,16 @@ public class ApiController {
         switch (action) {
             case "fault" -> platform.fault(id, true);
             case "repair" -> platform.fault(id, false);
+            default -> throw new IllegalArgumentException("없는 명령: " + action);
+        }
+    }
+
+    @PostMapping(path = "/services/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void service(@PathVariable String id, @PathVariable String action, @RequestBody Map<String, Object> ignored) {
+        switch (action) {
+            case "start" -> platform.startService(id);
+            case "stop" -> platform.stopService(id);
+            case "restart" -> platform.restartService(id);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }
     }

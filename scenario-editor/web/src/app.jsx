@@ -122,6 +122,13 @@ export function App() {
     setShowNew(false);
     openWizard(path, 0);
   };
+  // 저장한 서비스를 플랫폼의 시뮬레이션 화면에서 돌려 본다. 서비스를 고치는 중이면 그 서비스를 고른 채로 연다
+  const simulate = async () => {
+    if (state.files.some(isDirty)) await saveAll();
+    if (state.files.some(isDirty)) return; // 저장하지 못한 까닭은 이미 알렸다
+    const id = tab === 'services' && wiz ? state.files.find((f) => f.path === wiz.path)?.doc?.metadata?.id : null;
+    window.open(`${b.platformUrl}/simulation.html#run=${encodeURIComponent(id || '')}`, 'mission-simulation');
+  };
   const showFile = (path) => {
     setActive(path);
     setTab('files');
@@ -157,6 +164,11 @@ export function App() {
         {b.canGenerate && (
           <button onClick={() => setShowGen(true)} title="PBV 노선 서비스만 서술로 만들 수 있습니다">
             서술로 만들기
+          </button>
+        )}
+        {b.type === 'server' && b.platformUrl && (
+          <button onClick={simulate} title="저장된 설정으로 시뮬레이션을 처음부터 돌립니다. 플랫폼 서버가 켜져 있어야 하고, 서비스 관제의 운행은 바뀌지 않습니다">
+            {dirty.length ? '저장하고 시뮬레이션' : '시뮬레이션'}
           </button>
         )}
         <button class="accent" disabled={!dirty.length || b.busy} onClick={() => saveAll()} title={(b.type === 'github' ? 'GitHub에 커밋:\n' : '') + dirty.map((f) => f.path).join('\n')}>

@@ -1,0 +1,92 @@
+// 노선, 구역, 차량을 그리는 지도
+import { FINAL, WORLD, el } from './common.js';
+
+export const map = L.map('map', { zoomControl: true }).setView([36.4801, 127.289], 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+const base = L.layerGroup().addTo(map);
+const cars = new Map();
+let mapVersion = null;
+let mapRoutes = '';
+let fitted = false;
+let drawn = null;
+const parcels = L.layerGroup().addTo(map);
+
+/** 노선, 구역, 거점을 그린다. 설정이나 운행하는 노선이 바뀔 때만 다시 받고, 받은 것을 onData에 넘긴다 */
+export async function drawMap(version, missions, onData) {
+  const active = [...new Set(missions.map((m) => m.routeId).filter(Boolean))].sort();
+  const key = active.join();
+  if (version === mapVersion && key === mapRoutes) return;
+  const fit = version !== mapVersion || !fitted;
+  const r = await fetch(WORLD + '/map');
+  if (!r.ok) return;
+  const d = await r.json();
+  mapVersion = version;
+  mapRoutes = key;
+  onData?.(d);
+  base.clearLayers();
+  const all = [];
+  const text = (s) => el('span', { textContent: s });
+  for (const r of d.routes) {
+    const on = active.includes(r.id);
+    L.polyline(r.line, { color: on ? '#1f5fbf' : '#8a93a1', weight: on ? 5 : 2, opacity: on ? 0.6 : 0.5, dashArray: on ? null : '4 6' }).bindTooltip(text(r.title), { sticky: true }).addTo(base);
+    if (!on) continue;
+    all.push(...r.line);
+    for (const s of r.stops) L.circleMarker(s.at, { radius: 6, color: '#1f5fbf', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
+  }
+  for (const s of d.deliveries) {
+    L.polygon(s.area, { color: '#1d6b3a', weight: 1.5, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(base);
+    all.push(...s.area);
+  }
+  for (const s of d.calls) {
+    L.polygon(s.area, { color: '#1f5fbf', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
+    for (const z of s.noStop) L.polygon(z.area, { color: '#b3261e', weight: 1.5, fillOpacity: 0.15, bubblingMouseEvents: true }).bindTooltip(text(`정차 금지: ${z.name}`), { sticky: true }).addTo(base);
+    all.push(...s.area);
+  }
+  for (const s of d.relays) {
+    L.polygon(s.area, { color: '#7a3fa0', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
+    all.push(...s.area);
+  }
+  for (const h of d.hubs) L.circleMarker(h.at, { radius: 9, color: '#7a3fa0', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`${h.name} (${h.methods.join(', ')}, PBV ${h.capacity}대까지)`)).addTo(base);
+  for (const s of d.sites) {
+    L.circleMarker(s.at, { radius: 5, color: '#1b2330', weight: 2, fillColor: '#ffd666', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
+    if (all.length) all.push(s.at);
+  }
+  if (fit && all.length) {
+    map.fitBounds(L.latLngBounds(all).pad(0.1));
+    fitted = true;
+  }
+}
+
+/** 진행 중인 배송과 호출의 출발지와 목적지 */
+export function drawRequests(missions) {
+  const list = missions.filter((m) => (m.delivery || m.call) && !FINAL.includes(m.state) && !(m.delivery || m.call).result);
+  const key = list.map((m) => m.id + (m.call?.boardedAt ? '+' : '') + (m.relay?.hubs.join() ?? '')).join();
+  if (key === drawn) return;
+  drawn = key;
+  parcels.clearLayers();
+  const pin = (at, s, go) => L.marker(at, { icon: L.divIcon({ html: el('span', { class: go ? 'pin go' : 'pin', textContent: s }), className: '', iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(parcels);
+  for (const m of list) {
+    const r = m.delivery || m.call;
+    L.polyline(m.line, { color: m.call ? '#1f5fbf' : m.relay ? '#7a3fa0' : '#1d6b3a', weight: 3, opacity: 0.6, interactive: false }).addTo(parcels);
+    if (m.call && !m.call.boardedAt) pin(r.pickup, `${m.title} 탑승`, true);
+    pin(r.destination, m.call ? `${m.title} 하차` : m.title);
+  }
+}
+
+export function drawCars(vehicles) {
+  const seen = new Set();
+  for (const v of vehicles) {
+    seen.add(v.id);
+    let m = cars.get(v.id);
+    if (!m) {
+      const tag = el('span');
+      m = { tag, marker: L.marker(v.at, { icon: L.divIcon({ html: tag, className: '', iconSize: [0, 0] }), keyboard: false }).addTo(map) };
+      cars.set(v.id, m);
+    }
+    m.marker.setLatLng(v.at);
+    m.marker.setZIndexOffset(v.mode === 'FAULT' ? 1000 : v.missionId ? 500 : 0);
+    m.tag.className = 'veh ' + v.mode;
+    m.tag.textContent = v.id;
+  }
+  for (const [id, m] of cars) if (!seen.has(id)) (m.marker.remove(), cars.delete(id));
+}

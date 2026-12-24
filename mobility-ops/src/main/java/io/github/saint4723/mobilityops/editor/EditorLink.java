@@ -13,6 +13,7 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -38,9 +39,11 @@ public class EditorLink {
     private final Path startLog = Path.of(System.getProperty("java.io.tmpdir"), "mobility-ops-editor.log");
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(700)).proxy(ProxySelector.of(null)).build();
     private final ObjectMapper json = new ObjectMapper();
+    private final int port; // 이 서버의 포트
     private Process process; // 이 서버가 켠 에디터
 
-    public EditorLink(PlatformProperties props, ConfigLoader loader) {
+    public EditorLink(PlatformProperties props, ConfigLoader loader, @Value("${server.port:8080}") int port) {
+        this.port = port;
         this.url = props.editor().url().replaceAll("/+$", "");
         this.root = loader.root();
     }
@@ -93,8 +96,9 @@ public class EditorLink {
             Map<String, String> env = b.environment();
             env.put("JAVA_HOME", System.getProperty("java.home")); // Eclipse에 든 JDK로 돌고 있으면 따로 설치한 JDK가 없을 수 있다
             env.put("EDITOR_OPENBROWSER", "false"); // 관제 화면이 고칠 곳을 바로 연다
-            int port = URI.create(url).getPort();
-            if (port > 0) env.put("SERVER_PORT", String.valueOf(port));
+            env.put("EDITOR_PLATFORMURL", "http://localhost:" + port); // 에디터가 시뮬레이션 화면을 열 곳
+            int editorPort = URI.create(url).getPort();
+            if (editorPort > 0) env.put("SERVER_PORT", String.valueOf(editorPort));
             env.remove("SERVER_ADDRESS");
             try {
                 process = b.start();

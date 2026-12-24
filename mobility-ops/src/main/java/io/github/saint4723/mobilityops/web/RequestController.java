@@ -93,7 +93,7 @@ public class RequestController {
 
     private Service service(ConfigSnapshot c, Map<String, Object> s) {
         ZonedDateTime at = platform.now().atZone(RouteMissionPlanner.KST);
-        String closed = ConfigSnapshot.closed(s, at);
+        String closed = platform.stoppedAt(Docs.str(s, "metadata", "id")) != null ? "지금은 운행을 멈춰 요청을 받지 않습니다" : ConfigSnapshot.closed(s, at);
         if (closed == null && c.assignedAgents(Docs.str(s, "metadata", "id"), at.toLocalDate(), at.toLocalTime()).isEmpty()) closed = "지금 배정된 차량이 없습니다";
         return new Service(String.valueOf(Docs.str(s, "metadata", "title")), Docs.maps(s, "area").stream().map(p -> latLon(p)).toList(), closed);
     }

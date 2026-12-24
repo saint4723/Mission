@@ -11,3 +11,5 @@ editor:
   repo: ""
   # 시작하면 기본 브라우저로 화면을 연다
   open-browser: true
+  # 플랫폼 서버(mobility-ops)의 주소. '시뮬레이션' 단추가 저장한 서비스를 그 화면에서 돌려 본다
+  platform-url: http://localhost:8080
