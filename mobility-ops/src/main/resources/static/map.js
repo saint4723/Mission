@@ -1,9 +1,11 @@
 // 노선, 구역, 차량을 그리는 지도
 import { FINAL, WORLD, el } from './common.js';
+import { zoneLabels } from './zones.js';
 
 export const map = L.map('map', { zoomControl: true }).setView([36.4801, 127.289], 14);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
 const base = L.layerGroup().addTo(map);
+const nameZones = zoneLabels(map);
 const cars = new Map();
 let mapVersion = null;
 let mapRoutes = '';
@@ -24,7 +26,7 @@ export async function drawMap(version, missions, onData) {
   mapRoutes = key;
   onData?.(d);
   base.clearLayers();
-  const all = [];
+  const all = [], zones = [];
   const text = (s) => el('span', { textContent: s });
   for (const r of d.routes) {
     const on = active.includes(r.id);
@@ -34,15 +36,19 @@ export async function drawMap(version, missions, onData) {
     for (const s of r.stops) L.circleMarker(s.at, { radius: 6, color: '#1f5fbf', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(s.name)).addTo(base);
   }
   for (const s of d.deliveries) {
+    zones.push({ area: s.area, text: `${s.title} · 배송 구역`, color: '#1d6b3a' });
     L.polygon(s.area, { color: '#1d6b3a', weight: 1.5, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(base);
     all.push(...s.area);
   }
   for (const s of d.calls) {
+    zones.push({ area: s.area, text: `${s.title} · 호출 구역`, color: '#1f5fbf' });
+    for (const z of s.noStop) zones.push({ area: z.area, text: `${s.title} · 정차 금지: ${z.name}`, color: '#b3261e' });
     L.polygon(s.area, { color: '#1f5fbf', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
-    for (const z of s.noStop) L.polygon(z.area, { color: '#b3261e', weight: 1.5, fillOpacity: 0.15, bubblingMouseEvents: true }).bindTooltip(text(`정차 금지: ${z.name}`), { sticky: true }).addTo(base);
+    for (const z of s.noStop) L.polygon(z.area, { color: '#b3261e', weight: 1.5, fillOpacity: 0.15, bubblingMouseEvents: true }).bindTooltip(text(`${s.title} · 정차 금지: ${z.name}`), { sticky: true }).addTo(base);
     all.push(...s.area);
   }
   for (const s of d.relays) {
+    zones.push({ area: s.area, text: `${s.title} · 연계 배송 구역`, color: '#7a3fa0' });
     L.polygon(s.area, { color: '#7a3fa0', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }).addTo(base);
     all.push(...s.area);
   }
@@ -55,6 +61,7 @@ export async function drawMap(version, missions, onData) {
     map.fitBounds(L.latLngBounds(all).pad(0.1));
     fitted = true;
   }
+  nameZones(zones);
 }
 
 /** 진행 중인 배송과 호출의 출발지와 목적지 */

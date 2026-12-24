@@ -2,17 +2,19 @@
 import { useEffect, useRef } from 'preact/hooks';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { zoneLabels } from './zones.js';
 
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // points: [{ key, loc, label, kind, selected, draggable, title }]
 // focus: { key, loc } key가 바뀌면 그 위치로 다가간다
 // placing: 새 위치를 찍는 중이면 표시 위를 눌러도 지도를 누른 것으로 본다
-// lines: [{ locs, color, dash, weight }]   polygons: [{ locs, color }]
+// lines: [{ locs, color, dash, weight }]   polygons: [{ locs, color, text }] text는 구역 위에 늘 보이는 이름
 export function MapView({ frame, fitKey, points = [], lines = [], polygons = [], focus, placing, onMapClick, onPointClick, onPointDrag, onPointContext, hint, height }) {
   const el = useRef(null);
   const map = useRef(null);
   const layer = useRef(null);
+  const nameZones = useRef(null);
   const cb = useRef({});
   cb.current = { placing, onMapClick, onPointClick, onPointDrag, onPointContext };
   const fitted = useRef(null);
@@ -23,6 +25,7 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
     L.control.scale({ imperial: false }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     m.on('click', (e) => cb.current.onMapClick && cb.current.onMapClick(e.latlng.lat, e.latlng.lng));
+    nameZones.current = zoneLabels(m);
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
@@ -75,6 +78,7 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
       if (all.length >= 2) map.current.fitBounds(L.latLngBounds(all).pad(0.15), { maxZoom: 17 });
       else map.current.setView(all[0] || frame.toLatLon(0, 0), 15);
     }
+    nameZones.current(polygons.filter((p) => p.text).map((p) => ({ area: p.locs.map(ll), text: p.text, color: p.color || '#2563eb' })));
   });
 
   useEffect(() => {

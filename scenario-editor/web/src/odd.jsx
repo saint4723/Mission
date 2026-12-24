@@ -95,6 +95,7 @@ export function OddEditor({ file }) {
   const frame = frameFor(mapId);
   const issues = file.issues;
   const z = sel !== null ? zones[sel] : null;
+  const servicesOf = (id) => state.files.filter((f) => f.doc?.kind === 'ServiceConfig' && f.doc.odd?.zones?.includes(id)).map((f) => f.doc.metadata?.title || f.doc.metadata?.id);
   const users = (id) => {
     const out = [];
     for (const f of state.files) {
@@ -115,7 +116,7 @@ export function OddEditor({ file }) {
     setDrawing(true);
   };
   const points = z ? (z.area || []).map((l, i) => ({ key: String(i), loc: l, label: String(i + 1), kind: 'vertex', draggable: true })) : [];
-  const polygons = zones.map((x, i) => ({ locs: x.area || [], color: i === sel ? ZONE_COLORS[i % ZONE_COLORS.length] : '#94a3b8' }));
+  const polygons = zones.map((x, i) => ({ locs: x.area || [], color: i === sel ? ZONE_COLORS[i % ZONE_COLORS.length] : '#64748b', text: `${x.name} · ${servicesOf(x.id).join(', ') || '쓰는 서비스 없음'}` }));
   const setZ = (fn) => up((d) => fn(d.zones[sel]));
   const sidewalk = z && (z.roadTypes || []).some((r) => r === 'sidewalk' || r === 'crosswalk');
 

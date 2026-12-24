@@ -27,6 +27,8 @@ export function ServiceMap({ file, editable = true, draw }) {
   const issues = file.issues;
   const area = doc.area || [];
   const noStop = doc.drt?.noStopZones || [];
+  const title = doc.metadata?.title || doc.metadata?.id;
+  const areaWord = isDrt ? '호출 구역' : isRelay ? '연계 배송 구역' : '배송 구역';
   const hubs = (isRelay ? doc.relayDelivery?.relayHubs : doc.robotDelivery?.hubs) || [];
   const on = editable ? mode : null;
 
@@ -110,7 +112,7 @@ export function ServiceMap({ file, editable = true, draw }) {
           </span>
         </div>
       )}
-      <MapView frame={frame} fitKey={file.path} points={points} polygons={[...oddPolygons(doc.odd, ctx), { locs: area, color: isDrt ? '#6d28d9' : '#047857' }, ...noStop.map((z) => ({ locs: z.area || [], color: '#dc2626' }))]} onMapClick={onMapClick} onPointClick={onPoint} onPointDrag={onDrag} onPointContext={onContext} hint={hint} />
+      <MapView frame={frame} fitKey={file.path} points={points} polygons={[...oddPolygons(doc.odd, ctx), { locs: area, color: isDrt ? '#6d28d9' : '#047857', text: `${title} · ${areaWord}` }, ...noStop.map((z) => ({ locs: z.area || [], color: '#dc2626', text: `${title} · 정차 금지: ${z.name}` }))]} onMapClick={onMapClick} onPointClick={onPoint} onPointDrag={onDrag} onPointContext={onContext} hint={hint} />
       {issuesAt(issues, 'area').map((i) => (
         <div class="err pad-x">운행 구역: {i.msg}</div>
       ))}
@@ -128,7 +130,7 @@ export function useDraw(doc) {
 
 // 서비스가 요구하는 ODD 구역을 지도에 옅게 그린다
 export function oddPolygons(odd, ctx) {
-  return ((odd && odd.zones) || []).map((z) => ctx.registry.zones.get(z)).filter(Boolean).map((z) => ({ locs: z.area || [], color: '#94a3b8' }));
+  return ((odd && odd.zones) || []).map((z) => ctx.registry.zones.get(z)).filter(Boolean).map((z) => ({ locs: z.area || [], color: '#64748b', text: `ODD 구역: ${z.name}` }));
 }
 
 // 운영 시간 (요일별 여러 줄). PBV 노선 서비스는 첫차·막차 출발 시각
