@@ -1,5 +1,6 @@
 package io.github.saint4723.mobilityops.web;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
@@ -50,6 +51,8 @@ import io.github.saint4723.mobilityops.road.RoadNetwork;
 public class ApiController {
     /** 좌표 원점(세종시청). 서비스 에디터의 기본값과 같다 (scenario-editor/web/src/geo.js) */
     private static final GeoFrame FRAME = ConfigSnapshot.FRAME;
+    /** 이보다 많이 늦어야 지연으로 본다 */
+    private static final long LATE_SEC = 180;
     private static final double CAR_KPH = 50, WALK_KPH = 6; // 지도에 길을 그릴 때만 쓴다
 
     private final PlatformService platform;
@@ -68,7 +71,8 @@ public class ApiController {
         this.events = events;
     }
 
-    public record Vehicle(String id, String name, String type, double[] at, long speedKph, long batteryPct, VehicleState.Mode mode, String missionId, String task) {}
+    /** 한 번도 연결된 적이 없는 차량은 위치, 속도, 배터리, 상태가 null */
+    public record Vehicle(String id, String name, String type, PlatformService.Connection connection, double[] at, Long speedKph, Long batteryPct, VehicleState.Mode mode, String missionId, String task) {}
 
     public record TripView(int no, Instant departure, Instant actualDeparture, Mission.TripState state, String agentId) {}
 
@@ -112,11 +116,11 @@ public class ApiController {
         });
     }
 
-    /** STOPPING: 중지했지만 떠난 회차나 받은 요청이 남음. CLOSED: 운영 시간이 아님 */
-    public enum ServiceState { RUNNING, STOPPING, STOPPED, CLOSED, NO_VEHICLE }
+    /** STOPPING: 중지했지만 떠난 회차나 받은 요청이 남음. CLOSED: 운영 시간이 아님. NO_LINK: 배정된 차량이 모두 연결되지 않음 */
+    public enum ServiceState { RUNNING, STOPPING, STOPPED, CLOSED, NO_VEHICLE, NO_LINK }
 
-    /** agents: 지금 배정된 차량. going: 하고 있는 회차나 요청 수. trips, done: 노선의 오늘 회차 수와 마친 수. next: 다음 출발 */
-    public record ServiceView(String id, String title, String type, ServiceState state, String note, List<String> agents, long going, long trips, long done, Instant next) {}
+    /** agents: 지금 배정된 차량. going: 하고 있는 회차나 요청 수. trips, done: 노선의 오늘 회차 수와 마친 수. next: 다음 출발. lateMin: 가장 늦은 회차나 요청이 늦은 시간(분), 늦지 않으면 0 */
+    public record ServiceView(String id, String title, String type, ServiceState state, String note, List<String> agents, long going, long trips, long done, Instant next, long lateMin) {}
 
     private List<ServiceView> services() {
         ConfigSnapshot c = platform.config();
@@ -131,18 +135,38 @@ public class ApiController {
             Instant stopped = platform.stoppedAt(id), next = trips.stream().filter(t -> t.state == Mission.TripState.PLANNED).map(t -> t.departure).min(Instant::compareTo).orElse(null);
             String closed = ConfigSnapshot.closed(s, at);
             ServiceState state = stopped != null ? going > 0 ? ServiceState.STOPPING : ServiceState.STOPPED : going > 0 ? ServiceState.RUNNING
-                    : closed != null ? ServiceState.CLOSED : agents.isEmpty() ? ServiceState.NO_VEHICLE : ServiceState.RUNNING;
+                    : closed != null ? ServiceState.CLOSED : agents.isEmpty() ? ServiceState.NO_VEHICLE : platform.unlinked(id) ? ServiceState.NO_LINK : ServiceState.RUNNING;
             out.add(new ServiceView(id, String.valueOf(Docs.str(s, "metadata", "title")), Docs.str(s, "serviceType"), state, state == ServiceState.CLOSED ? closed : null, agents, going,
-                    trips.size(), trips.stream().filter(t -> t.state == Mission.TripState.COMPLETED).count(), next));
+                    trips.size(), trips.stream().filter(t -> t.state == Mission.TripState.COMPLETED).count(), next, lateMin(mine, trips)));
         });
         return out;
+    }
+
+    private long lateMin(List<Mission> missions, List<Mission.Trip> trips) {
+        Instant now = platform.now();
+        long sec = 0;
+        for (Mission.Trip t : trips) {
+            if (t.state == Mission.TripState.PLANNED) sec = Math.max(sec, Duration.between(t.departure, now).toSeconds());
+            if (t.state == Mission.TripState.RUNNING) sec = Math.max(sec, Duration.between(t.departure, t.actualDeparture).toSeconds());
+        }
+        for (Mission m : missions) {
+            Mission.Request r = m.request();
+            if (r == null || m.state.isFinal() || r.result != null || m.call != null && m.call.boardedAt != null || m.delivery != null && m.delivery.noShow) continue;
+            Instant arrived = m.call == null ? null : m.call.arrivedAt; // 차량이 와서 승객을 기다리는 중이면 도착한 때로 본다
+            Instant at = arrived != null ? arrived : engine.eta(m);
+            sec = Math.max(sec, Duration.between(r.deadline, at == null ? now : at).toSeconds());
+        }
+        return sec > LATE_SEC ? sec / 60 : 0;
     }
 
     private List<Vehicle> vehicles() {
         List<Vehicle> out = new ArrayList<>();
         fleet.agents().forEach(a -> {
             VehicleState s = fleet.state(a.id());
-            if (s == null) return;
+            if (s == null) {
+                out.add(new Vehicle(a.id(), a.name(), a.type(), platform.connection(a.id()), null, null, null, null, null, null));
+                return;
+            }
             Mission mission = null;
             Mission.Task task = null;
             for (Mission m : platform.missions()) {
@@ -154,7 +178,7 @@ public class ApiController {
                     }
                 }
             }
-            out.add(new Vehicle(a.id(), a.name(), a.type(), latLon(s.x(), s.y()), Math.round(s.speedKph()), Math.round(s.batteryPct()), s.mode(),
+            out.add(new Vehicle(a.id(), a.name(), a.type(), platform.connection(a.id()), latLon(s.x(), s.y()), Math.round(s.speedKph()), Math.round(s.batteryPct()), s.mode(),
                     mission == null ? null : mission.id, task == null ? null : task.title));
         });
         return out;

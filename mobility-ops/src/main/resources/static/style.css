@@ -70,6 +70,7 @@ summary { cursor: pointer; font-weight: 600; }
   body { height: auto; }
   main { grid-template-columns: 1fr; }
   #map { order: -1; height: 55vh; border-width: 0 0 1px; }
+  .ops #map { order: 0; }
 }
 .track { height: auto; background: #fff; }
 .track main { display: block; width: 100%; max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
@@ -128,6 +129,27 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .battery progress { width: 70px; height: 8px; accent-color: var(--green); }
 .battery.WARN progress { accent-color: var(--red); }
 .fleet #events { max-height: none; }
+.ops #top { padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+.ops #alerts { display: grid; gap: 6px; max-height: 26vh; overflow-y: auto; margin-bottom: 4px; }
+.ops #alerts .alert { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin: 0; padding: 6px 12px; }
+.ops #alerts .alert button { margin: 0; }
+.ops #alerts time { font-weight: 600; font-variant-numeric: tabular-nums; }
+#view { padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+#view.calling a:not([aria-current]) { color: var(--red); font-weight: 600; }
+#viewing:not(:empty) { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 16px; background: #6b3fa0; color: #fff; }
+#viewing a { color: #fff; }
+.simulating header { border-bottom-color: #6b3fa0; }
+.simulating #view a[aria-current] { background: #6b3fa0; color: #fff; }
+.calm { color: var(--green); font-weight: 600; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--soft); font-size: 13px; }
+.links.virtual { padding: 5px 12px; border: 1px dashed #b98a2f; border-radius: 6px; background: #fdf8ec; color: var(--amber); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.chip { padding: 3px 10px; border: 1px solid var(--line); border-radius: 14px; font-size: 13px; }
+.link { padding: 0 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 12px; }
+.link.VIRTUAL { border-style: dashed; color: var(--amber); }
+.link.REAL { color: var(--green); }
+.veh.VIRTUAL { border: 2px dashed #ffd666; }
+.veh.DISCONNECTED { background: #fff; color: var(--red); border-color: var(--red); }
 .gap { margin-top: 10px; }
 .alert.note { border-color: #e2c27a; background: #fdf8ec; }
 #services > div:not(.card) { margin-bottom: 10px; }

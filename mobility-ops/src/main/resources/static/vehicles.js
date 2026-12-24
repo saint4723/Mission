@@ -1,12 +1,13 @@
 // 차량과 로봇의 상태만 보는 화면
-import { $, MODE, el, paint, openPage } from './common.js';
+import { $, MODE, LINK, el, t, ymd, paint, openPage } from './common.js';
 import { watch } from './live.js';
 import { map, drawMap, drawCars } from './map.js';
 import { eventList } from './missions.js';
+import { startView, showViewing } from './view.js';
 
 const TYPE = { pbv: 'PBV', robot: '배송로봇' };
-const GROUP = { ALL: '전체', WORKING: '일하는 중', IDLE: '대기', TROUBLE: '고장·정지' };
-const groupOf = (v) => (v.mode === 'FAULT' || v.mode === 'HELD' ? 'TROUBLE' : v.missionId ? 'WORKING' : 'IDLE');
+const GROUP = { ALL: '전체', WORKING: '일하는 중', IDLE: '대기', TROUBLE: '고장·정지·연결 안 됨' };
+const groupOf = (v) => (v.mode === 'FAULT' || v.mode === 'HELD' || v.connection === 'DISCONNECTED' ? 'TROUBLE' : v.missionId ? 'WORKING' : 'IDLE');
 let group = 'ALL', type = 'ALL', picked = null, now = null;
 
 function filters(name, labels, value, count, set) {
@@ -26,27 +27,29 @@ function show() {
   paint('vehicles', [list, list.map(work), picked], () => (list.length ? list.map((v) => card(v, work(v))) : el('p', { class: 'soft', textContent: '이 조건의 차량이 없습니다.' })));
   const mine = picked ? events.filter((e) => e.agentId === picked) : events.filter((e) => e.agentId);
   $('eventTitle').textContent = picked ? `${picked} 기록` : '차량 기록';
-  paint('events', [picked, mine.map((e) => e.seq)], () => (mine.length ? eventList(mine) : el('li', { class: 'soft', textContent: '기록이 없습니다.' })));
+  paint('events', [picked, mine.map((e) => e.seq), t(s.now, ymd)], () => (mine.length ? eventList(mine, s.now) : el('li', { class: 'soft', textContent: '기록이 없습니다.' })));
   drawCars(s.vehicles);
 }
 
 function card(v, work) {
-  const low = v.batteryPct < 30;
+  const low = v.batteryPct < 30, off = v.connection === 'DISCONNECTED';
   const pick = () => {
     picked = picked === v.id ? null : v.id;
-    if (picked) map.setView(v.at, Math.max(map.getZoom(), 15));
+    if (picked && v.at) map.setView(v.at, Math.max(map.getZoom(), 15));
     show();
   };
   return el('button', { type: 'button', class: 'card vehicle', ariaPressed: String(picked === v.id), onclick: pick },
-    el('span', { class: 'row' }, el('b', { textContent: `${v.id} ${v.name || ''}` }), el('span', { class: 'state s-' + v.mode, textContent: MODE[v.mode] + (v.mode === 'MOVING' ? ` ${v.speedKph} km/h` : '') })),
-    el('span', { class: 'row' }, el('span', { class: 'soft', textContent: TYPE[v.type] || v.type }), el('span', { class: low ? 'WARN battery' : 'soft battery' }, el('progress', { max: 100, value: v.batteryPct, ariaLabel: '배터리' }), `${v.batteryPct}%`)),
+    el('span', { class: 'row' }, el('b', { textContent: `${v.id} ${v.name || ''}` }), off ? el('span', { class: 'state s-FAULT', textContent: LINK.DISCONNECTED }) : el('span', { class: 'state s-' + v.mode, textContent: MODE[v.mode] + (v.mode === 'MOVING' ? ` ${v.speedKph} km/h` : '') })),
+    el('span', { class: 'row' }, el('span', { class: 'soft' }, TYPE[v.type] || v.type, ' ', off ? null : el('span', { class: 'link ' + v.connection, textContent: LINK[v.connection] })), v.batteryPct == null ? el('span', { class: 'soft', textContent: '위치와 배터리를 모름' }) : el('span', { class: low ? 'WARN battery' : 'soft battery' }, el('progress', { max: 100, value: v.batteryPct, ariaLabel: '배터리' }), `${v.batteryPct}%`)),
     el('span', { class: work ? '' : 'soft', textContent: work ? `${work}: ${v.task}` : '맡은 일 없음' }));
 }
 
 async function start() {
   await openPage();
+  startView();
   watch((s, events) => {
     now = { s, events };
+    showViewing(s);
     show();
     return drawMap(s.config.version, s.missions).catch(() => {});
   });

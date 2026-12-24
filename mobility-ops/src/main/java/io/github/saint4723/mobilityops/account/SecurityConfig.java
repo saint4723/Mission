@@ -69,7 +69,7 @@ class SecurityConfig {
                         .requestMatchers("/login.html", "/login.js", "/track.html", "/track.js", "/request.html", "/request.js", "/zones.js", "/style.css", "/webjars/**", "/favicon.ico", "/error", "/actuator/health").permitAll()
                         .requestMatchers("/api/track/*", "/api/track/*/cancel", "/api/session", "/api/setup").permitAll()
                         .requestMatchers("/api/request", "/api/request/*").access(props.request().open() ? (who, q) -> new AuthorizationDecision(true) : AuthorityAuthorizationManager.hasAnyRole("OPERATOR", "ADMIN"))
-                        .requestMatchers("/api/accounts", "/api/accounts/**", "/api/clock", "/api/sim/**", "/api/config/**", "/api/trial/config/**", "/api/services/*/restart").hasRole("ADMIN")
+                        .requestMatchers("/api/accounts", "/api/accounts/**", "/api/clock", "/api/sim/**", "/api/config/**", "/api/trial/config/**", "/api/services/*/start", "/api/services/*/restart").hasRole("ADMIN")
                         .requestMatchers("/api/password").authenticated()
                         .requestMatchers(HttpMethod.GET, "/", "/*.html", "/*.js", "/api/**").authenticated()
                         .requestMatchers("/api/**").hasAnyRole("OPERATOR", "ADMIN")

@@ -1,5 +1,5 @@
 // 노선, 구역, 차량을 그리는 지도
-import { FINAL, WORLD, el } from './common.js';
+import { FINAL, WORLD, LINK, el } from './common.js';
 import { zoneLabels } from './zones.js';
 
 export const map = L.map('map', { zoomControl: true }).setView([36.4801, 127.289], 14);
@@ -83,6 +83,7 @@ export function drawRequests(missions) {
 export function drawCars(vehicles) {
   const seen = new Set();
   for (const v of vehicles) {
+    if (!v.at) continue; // 한 번도 연결되지 않아 어디 있는지 모른다
     seen.add(v.id);
     let m = cars.get(v.id);
     if (!m) {
@@ -92,8 +93,9 @@ export function drawCars(vehicles) {
     }
     m.marker.setLatLng(v.at);
     m.marker.setZIndexOffset(v.mode === 'FAULT' ? 1000 : v.missionId ? 500 : 0);
-    m.tag.className = 'veh ' + v.mode;
+    m.tag.className = `veh ${v.mode}` + (WORLD === '/api' ? ' ' + v.connection : '');
     m.tag.textContent = v.id;
+    if (WORLD === '/api') m.tag.title = LINK[v.connection];
   }
   for (const [id, m] of cars) if (!seen.has(id)) (m.marker.remove(), cars.delete(id));
 }

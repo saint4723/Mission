@@ -2,12 +2,22 @@ package io.github.saint4723.mobilityops;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mobility")
-public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security, @DefaultValue Request request, @DefaultValue Editor editor) {
+public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security, @DefaultValue Request request, @DefaultValue Editor editor,
+                                 @DefaultValue("REAL") Clock clock, @DefaultValue("none") List<String> virtualVehicles) {
+    /** 서비스 관제의 시계. VIRTUAL은 시험할 때만 쓴다 */
+    public enum Clock { REAL, VIRTUAL }
+
+    /** 서비스 관제에서 실차 대신 가상 차량으로 움직일 차량인지. virtualVehicles는 all, none, 또는 차량 id들 */
+    public boolean virtual(String agentId) {
+        return virtualVehicles.contains("all") || virtualVehicles.contains(agentId);
+    }
+
     /** url: 이 컴퓨터에서 도는 서비스 에디터의 주소 */
     public record Editor(@DefaultValue("http://localhost:8765") String url) {}
 

@@ -7,11 +7,13 @@
   <link rel="stylesheet" href="/webjars/leaflet/1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="fleet">
+<body class="fleet" data-views>
   <header>
+    <nav id="view" aria-label="볼 운행"></nav>
     <div class="clock"><span id="date"></span> <b id="time"></b></div>
     <span id="net" role="status"></span>
   </header>
+  <div id="viewing" role="status"></div>
   <main>
     <section class="side" aria-label="차량과 로봇">
       <h1>차량·로봇 상태</h1>

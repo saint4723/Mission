@@ -14,9 +14,17 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.saint4723.mobilityops.TimeMode;
+
 /** TrialWorld의 DB 연결과 시계. @Configuration을 붙이면 관제의 운행도 찾아 쓰게 되므로 붙이지 않는다. */
 @EnableScheduling
 class TrialDatabase {
+    /** 관제의 timeMode를 가리도록 이름을 같게 둔다 */
+    @Bean
+    TimeMode timeMode() {
+        return TimeMode.VIRTUAL;
+    }
+
     @Bean
     JdbcTemplate jdbcTemplate(DataSource db) {
         return new JdbcTemplate(trial(db));

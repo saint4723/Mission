@@ -69,6 +69,11 @@ public class SimulatorLink implements VehicleLink {
         v.route = null; // 길망이 바뀌었을 수 있다
     }
 
+    /** 가상 차량인지 */
+    public boolean has(String agentId) {
+        return vehicles.containsKey(agentId);
+    }
+
     public void clear() {
         vehicles.clear();
         noRecipient.clear();

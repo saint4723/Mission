@@ -1,10 +1,10 @@
-# 할당 예시: 2027년 3월 평일. 오전에는 PBV 2대를 노선 서비스에, 낮부터는 2대를 DRT에 돌려 쓴다.
+# 할당 예시: 2026년 12월 24일부터 2027년 3월까지 평일. 오전에는 PBV 2대를 노선 서비스에, 낮부터는 2대를 DRT에 돌려 쓴다.
 apiVersion: mission.platform/v1alpha1
 kind: Assignment
 metadata:
   id: weekday-2027-03
-  title: 2027년 3월 할당
-validFrom: "2027-03-01"
+  title: 2026년 12월~2027년 3월 할당
+validFrom: "2026-12-24"
 validTo: "2027-03-31"
 entries:
   - service: { kind: pbvRoute, ref: pbv-weekday-commute }
