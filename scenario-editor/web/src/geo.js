@@ -36,6 +36,18 @@ export function makeFrame(mapId, origin = DEFAULT_ORIGIN) {
   };
 }
 
+// 두 [위도, 경도] 사이의 직선거리(미터)
+export function metersBetween([lat1, lon1], [lat2, lon2]) {
+  const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lon2 - lon1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// 점들을 감싸는 네모의 가운데
+export function middleOf(points) {
+  const mid = (k) => (Math.min(...points.map((p) => p[k])) + Math.max(...points.map((p) => p[k]))) / 2;
+  return [mid(0), mid(1)];
+}
+
 // 위경도가 함께 적힌 위치 하나로 원점을 거꾸로 구한다
 export function originFromSample(loc) {
   const lat = loc.lat - deg(loc.y / R);

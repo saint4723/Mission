@@ -3,15 +3,16 @@
 // 호출형 DRT: 운행 구역·정차 금지 구역 / 운영 시간 / 호출 조건 / 차량 할당 / 확인
 // 배송로봇: 배송 구역·거점 / 운영 시간 / 배송 조건·인증 / 로봇 할당 / 확인
 // 연계 배송: 배송 구역·중계거점 / 운영 시간 / 환적 방식·배송 조건 / 차량·로봇 할당 / 확인
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { MapView } from './map.jsx';
-import { Field, Text, Num, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
+import { Field, Text, Num, Select, Chips, Time, PickCard, issuesAt, setOrDelete } from './form.jsx';
 import { state, edit, addDoc, frameFor, mapIdOf, context } from './store.js';
 import { ServiceMap, HoursEditor, oddPolygons, DAY_OPTS, useDraw } from './service.jsx';
 import { OddNeedFields, oddText } from './odd.jsx';
 import { pathOf } from './pbv.jsx';
 import { zonesForRoute, zonesForArea } from './oddmatch.js';
 import { MapOrigin } from './common.jsx';
+import { DepotPick, BasePick, addDepot, homesOf, homesText, isUnsavedSite, moveSite, residentsText, siteFileOf } from './sites.jsx';
 import { newRoute, newAssignment } from './newdocs.js';
 import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, SERVICE_NEEDS, METHOD_LABEL, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps, methodFits, methodHubText } from './rules.js';
 import { saveAll } from './save.js';
@@ -120,6 +121,8 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpe
 function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onShowFile, info, badSteps, last, related }) {
   const doc = f.doc;
   const draw = useDraw(doc);
+  const [placing, setPlacing] = useState(false); // 새 차고지를 지도에 찍는 중
+  useEffect(() => setPlacing(false), [step]);
   return (
     <div class="wizard">
       <div class="wiz-head">
@@ -139,12 +142,12 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onSho
         </ol>
       </div>
       <div class="wiz-body two-col">
-        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} /> : <ServiceMap file={f} editable={step === 0} draw={draw} key={`${f.path}:${step === 0}`} />}
+        {doc.serviceType === 'pbv-route' ? <RouteMap svc={f} picking={step === 2} placing={placing} setPlacing={setPlacing} /> : <ServiceMap file={f} editable={step === 0} draw={draw} key={`${f.path}:${step === 0}`} />}
         <div class="col-form wiz-panel">
           <h2 class="step-title">
             {step + 1}. {info.steps[step]}
           </h2>
-          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} draw={draw} />
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onShowFile={onShowFile} draw={draw} placing={placing} setPlacing={setPlacing} />
           <div class="wiz-foot">
             <button disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
@@ -166,10 +169,12 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onSho
   );
 }
 
-// 이 서비스와 함께 바뀌는 파일: 서비스, 노선, 할당
+// 이 서비스와 함께 바뀌는 파일: 서비스, 노선, 할당, 새로 추가한 차고지가 든 차량 등록
 function relatedPaths(f) {
   const doc = f.doc;
   const out = [f.path];
+  const depot = doc.pbvRoute?.depot;
+  if (depot && isUnsavedSite(depot)) out.push(siteFileOf(depot).path);
   for (const x of state.files) {
     if (doc.serviceType === 'pbv-route' && x.doc?.kind === 'Route' && x.doc.metadata?.id === doc.pbvRoute?.route) out.push(x.path);
     if (x.doc?.kind === 'Assignment' && (x.doc.entries || []).some((e) => e.service?.ref === doc.metadata?.id)) out.push(x.path);
@@ -181,8 +186,9 @@ function routeFileOf(id) {
   return state.files.find((x) => x.doc?.kind === 'Route' && x.doc.metadata?.id === id) || null;
 }
 
-// PBV 노선 서비스의 지도: 노선을 보여 준다 (노선 편집은 ‘노선’ 화면에서)
-function RouteMap({ svc }) {
+// PBV 노선 서비스의 지도: 노선과 차고지를 보여 준다 (노선 편집은 ‘노선’ 화면에서)
+// picking이면 모든 차고지를 보이고 눌러서 고르거나 새로 찍는다
+function RouteMap({ svc, picking, placing, setPlacing }) {
   const ctx = context();
   const rf = routeFileOf(svc.doc.pbvRoute?.route);
   const route = rf?.doc;
@@ -191,17 +197,49 @@ function RouteMap({ svc }) {
   const stops = route?.stops || [];
   const lines = route ? [{ locs: pathOf(stops), color: '#1d4ed8' }] : [];
   if (route?.returnStops) lines.push({ locs: pathOf(route.returnStops), color: '#d97706', dash: '6 6' });
-  const depot = ctx.registry.sites.get(svc.doc.pbvRoute?.depot);
-  const points = [...stops.map((s, i) => ({ key: `s:${i}`, loc: s.location, label: String(i + 1), kind: 'stop', title: s.name })), ...(depot ? [{ key: 'depot', loc: depot.location, label: depot.name || depot.id, kind: 'depot' }] : [])];
+  const agentIds = assignedAgents(svc.doc.metadata?.id, svc.doc.serviceType);
+  const chosen = svc.doc.pbvRoute?.depot;
+  // 실제로 쓰는 차고지: 고른 곳, 고르지 않았으면 배정한 차량들의 소속 차고지
+  const used = new Set(chosen ? [chosen] : homesOf(agentIds).map((h) => h.home));
+  const depots = [...ctx.registry.sites.values()].filter((s) => used.has(s.id) || (picking && s.kind === 'depot'));
+  if (stops[0]) for (const s of depots) if (used.has(s.id)) lines.push({ locs: [s.location, stops[0].location], color: '#334155', dash: '2 7', weight: 2 });
+  const pick = (id) => edit((d) => (d.pbvRoute.depot = id), svc.path);
+  const points = [
+    ...stops.map((s, i) => ({ key: `s:${i}`, loc: s.location, label: String(i + 1), kind: 'stop', title: s.name })),
+    ...depots.map((s) => ({
+      key: `d:${s.id}`,
+      loc: s.location,
+      label: s.name || s.id,
+      kind: used.has(s.id) ? 'depot' : 'off',
+      selected: picking && s.id === chosen,
+      draggable: picking && s.id === chosen && isUnsavedSite(s.id),
+      title: `${residentsText(s.id)}${picking ? ' · 눌러서 출발·복귀 차고지로 정하기' : ''}`,
+    })),
+  ];
   return (
     <div class="col-map">
-      <MapView frame={frame} fitKey={`${svc.path}:${route?.metadata?.id}`} points={points} lines={lines} polygons={oddPolygons(svc.doc.odd, ctx)} hint={route ? '' : '노선을 고르면 지도에 보입니다'} />
+      <MapView
+        frame={frame}
+        fitKey={`${svc.path}:${route?.metadata?.id}:${picking}`}
+        points={points}
+        lines={lines}
+        polygons={oddPolygons(svc.doc.odd, ctx)}
+        placing={placing}
+        onMapClick={(lat, lon) => {
+          if (!placing) return;
+          pick(addDepot(frame.location(lat, lon), agentIds));
+          setPlacing(false);
+        }}
+        onPointClick={(k) => picking && k.startsWith('d:') && pick(k.slice(2))}
+        onPointDrag={(k, lat, lon) => moveSite(k.slice(2), frame.location(lat, lon))}
+        hint={placing ? '지도를 눌러 새 차고지 위치 지정' : picking ? '차고지를 누르면 이 서비스의 출발·복귀 차고지가 됩니다' : route ? '' : '노선을 고르면 지도에 보입니다'}
+      />
       <MapOrigin mapId={mapId} />
     </div>
   );
 }
 
-function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw }) {
+function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw, placing, setPlacing }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const issues = f.issues;
@@ -250,7 +288,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onShowFile, draw }) {
     );
   }
   // step 2
-  if (t === 'pbv-route') return <PbvVehicleRules f={f} />;
+  if (t === 'pbv-route') return <PbvVehicleRules f={f} placing={placing} setPlacing={setPlacing} />;
   if (t === 'drt') return <DrtRules f={f} />;
   if (t === 'relay-delivery') return <RelayRules f={f} />;
   return <CargoRules f={f} block="robotDelivery" />;
@@ -430,10 +468,12 @@ function RobotAreaStep({ f }) {
   return (
     <>
       <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 배송 구역을 그립니다. 로봇 거점을 누르면 배송 거점으로 쓰거나 뺍니다.</p>
-      <Field label="배송 거점" hint="차량·로봇 등록의 로봇 거점" issues={issuesAt(f.issues, 'robotDelivery', 'hubs')}>
-        <Chips value={doc.robotDelivery.hubs || []} options={bases.map((s) => [s.id, s.name || s.id])} onChange={(v) => up((d) => (d.robotDelivery.hubs = v))} />
-        {!bases.length && <span class="muted small">로봇 거점이 없습니다. ‘차량·로봇’ 메뉴에서 먼저 추가하세요.</span>}
-      </Field>
+      <h3 class="sub">배송 거점</h3>
+      <BasePick value={doc.robotDelivery.hubs || []} area={doc.area} onChange={(v) => up((d) => (d.robotDelivery.hubs = v))} />
+      {!bases.length && <p class="warn-box">로봇 거점이 없습니다. ‘차량·로봇’ 메뉴에서 먼저 추가하세요.</p>}
+      {issuesAt(f.issues, 'robotDelivery', 'hubs').map((i) => (
+        <div class="err">{i.msg}</div>
+      ))}
     </>
   );
 }
@@ -468,42 +508,26 @@ function RelayAreaStep({ f, onOpenRelay }) {
   );
 }
 
-// 누르면 켜지고 꺼지는 카드 (차량 할당의 차량 카드와 같은 모양)
-function PickCard({ on, warned, onClick, title, children }) {
-  return (
-    <button class={`vehicle${on ? ' on' : ''}${warned ? ' warned' : ''}`} aria-pressed={on} onClick={onClick}>
-      <span class="check" aria-hidden="true">
-        {on ? '✓' : ''}
-      </span>
-      <span class="v-main">
-        <b>{title}</b>
-        {children}
-      </span>
-    </button>
-  );
-}
-
-function PbvVehicleRules({ f }) {
+function PbvVehicleRules({ f, placing, setPlacing }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const set = (k, v) => up((d) => setOrDelete(d.pbvRoute, k, v));
-  const depots = [...context().registry.sites.values()].filter((s) => s.kind === 'depot');
   const rf = routeFileOf(doc.pbvRoute.route);
   return (
-    <div class="grid">
-      <Field label="최소 승객 정원" hint="이보다 정원이 작은 차량은 배정할 때 알려 줍니다">
-        <Num integer min={1} allowEmpty value={doc.pbvRoute.minPassengerCapacity} onChange={(v) => set('minPassengerCapacity', v)} />
-      </Field>
-      <Field label="출발 전 최소 배터리(%)">
-        <Num integer min={0} max={100} allowEmpty value={doc.pbvRoute.minBatteryPct} onChange={(v) => set('minBatteryPct', v)} />
-      </Field>
-      <Field label="출발·복귀 차고지" issues={issuesAt(f.issues, 'pbvRoute', 'depot')}>
-        <Select value={doc.pbvRoute.depot} options={depots.map((s) => [s.id, s.name || s.id])} placeholder="차량의 소속 차고지" onChange={(v) => set('depot', v)} />
-      </Field>
-      <Field label="정류장 기본 정차(초)" hint={rf ? '노선에 저장됩니다 (이 노선을 쓰는 모든 서비스에 적용)' : '노선을 먼저 고르세요'}>
-        <Num integer min={0} allowEmpty value={rf?.doc.defaultDwellSec} onChange={(v) => rf && edit((d) => setOrDelete(d, 'defaultDwellSec', v), rf.path)} />
-      </Field>
-    </div>
+    <>
+      <div class="grid">
+        <Field label="최소 승객 정원" hint="이보다 정원이 작은 차량은 배정할 때 알려 줍니다">
+          <Num integer min={1} allowEmpty value={doc.pbvRoute.minPassengerCapacity} onChange={(v) => set('minPassengerCapacity', v)} />
+        </Field>
+        <Field label="출발 전 최소 배터리(%)">
+          <Num integer min={0} max={100} allowEmpty value={doc.pbvRoute.minBatteryPct} onChange={(v) => set('minBatteryPct', v)} />
+        </Field>
+        <Field label="정류장 기본 정차(초)" hint={rf ? '노선에 저장됩니다 (이 노선을 쓰는 모든 서비스에 적용)' : '노선을 먼저 고르세요'}>
+          <Num integer min={0} allowEmpty value={rf?.doc.defaultDwellSec} onChange={(v) => rf && edit((d) => setOrDelete(d, 'defaultDwellSec', v), rf.path)} />
+        </Field>
+      </div>
+      <DepotPick f={f} route={rf?.doc} agentIds={assignedAgents(doc.metadata?.id, doc.serviceType)} placing={placing} setPlacing={setPlacing} />
+    </>
   );
 }
 
@@ -814,7 +838,7 @@ function ReviewStep({ f, onShowFile }) {
   const rows = [['유형', info.long], ['운영 시간', hoursText(doc.hours) || '없음']];
   if (doc.serviceType === 'pbv-route') {
     const r = ctx.registry.routes.get(doc.pbvRoute.route);
-    rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || '차량의 소속 차고지']);
+    rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || doc.pbvRoute.depot || `차량마다 자기 소속 차고지${st.agents.length ? ` (${homesText(st.agents)})` : ''}`]);
   } else if (doc.serviceType === 'drt') {
     const d = doc.drt;
     rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
