@@ -69,7 +69,7 @@ public class FleetRegistry implements VehicleLink.StateListener {
         for (String id : ids) {
             Agent a = agents.get(id);
             VehicleState s = states.get(id);
-            String why = a == null || s == null ? "등록되지 않음" : reject(a, s, need, busy);
+            String why = a == null ? "등록되지 않음" : s == null ? "연결 안 됨" : reject(a, s, need, busy);
             if (why == null) ok.add(a);
             else no.put(id, why);
         }

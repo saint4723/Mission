@@ -1,5 +1,5 @@
 // 임무, 배송, 호출 카드
-import { STATE, TRIP, RESULT, RESULT_STATE, TEMPERATURE, METHOD, FINAL, WORLD, el, t, me } from './common.js';
+import { STATE, TRIP, RESULT, RESULT_STATE, TEMPERATURE, METHOD, FINAL, WORLD, el, t, stamp, me } from './common.js';
 import { post } from './live.js';
 
 function missionActions(m, what) {
@@ -119,4 +119,4 @@ function missionCard(m) {
 }
 
 /** 기록을 새것부터 */
-export const eventList = (events) => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: t(e.at) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') })));
+export const eventList = (events, now) => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: stamp(e.at, now) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') })));

@@ -4,12 +4,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -48,6 +51,13 @@ public class PlatformService {
     private static final Logger log = LoggerFactory.getLogger(PlatformService.class);
     private static final long TICK_MS = 200;
     public static final double MAX_SPEED = 600;
+    /** 실제 시각보다 이만큼 넘게 뒤처지면(컴퓨터 절전 등) 지나간 시간을 따라잡지 않고 건너뛴다 */
+    private static final Duration SKIP = Duration.ofMinutes(1);
+    /** 실차가 이만큼 소식이 없으면 연결이 끊긴 것으로 본다 */
+    private static final Duration SILENT = Duration.ofSeconds(30);
+
+    /** 차량이 무엇으로 움직이는지 */
+    public enum Connection { REAL, VIRTUAL, DISCONNECTED }
 
     private final ConfigLoader loader;
     private final MissionEngine engine;
@@ -62,6 +72,7 @@ public class PlatformService {
     private final PlatformStore store;
     private final TransactionTemplate tx;
     private final PlatformProperties props;
+    private final TimeMode time;
 
     private ConfigSnapshot config;
     private List<String> configErrors = List.of();
@@ -72,11 +83,12 @@ public class PlatformService {
     private int run;
     private LocalDate planned;
     private Map<String, Instant> stops = new HashMap<>(); // 중지한 서비스 → 중지한 때
+    private Set<String> started = new TreeSet<>(); // 실제 시각 관제에서 시작한 서비스. 여기 없으면 멈춰 있다
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
     public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
-                           EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props) {
+                           EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props, TimeMode time) {
         this.loader = loader;
         this.engine = engine;
         this.planner = planner;
@@ -90,10 +102,15 @@ public class PlatformService {
         this.store = store;
         this.tx = tx;
         this.props = props;
+        this.time = time;
     }
 
     @PostConstruct
     synchronized void open() {
+        if (time.real()) {
+            openReal();
+            return;
+        }
         var clock = store.clock();
         run = clock.map(PlatformStore.Clock::run).orElse(1);
         now = clock.map(PlatformStore.Clock::now).orElseGet(() -> kst(props.sim().start()));
@@ -104,15 +121,49 @@ public class PlatformService {
         engine.clock(now);
         stops = store.stops(run);
         List<VehicleState> last = store.vehicles();
-        List<Mission> missions = store.missions(run);
+        List<Mission> missions = store.missions(run, Instant.EPOCH);
         apply(loader.load(), last);
-        // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
-        engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null)).toList());
-        engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.noRecipient(m.id));
-        engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.noPassenger(m.id));
+        restore(missions);
         planDay();
         save(true);
         log.info("플랫폼 시계 {} (배속 {}), 설정 폴더 {}", now.atZone(RouteMissionPlanner.KST).toLocalDateTime(), speed, loader.root());
+    }
+
+    /** 실제 시각으로 켠다. 하던 임무는 잇되 서비스는 모두 멈춰 두고, 사람이 상황을 보고 시작하게 한다. */
+    private void openReal() {
+        var clock = store.clock();
+        boolean resumed = clock.isPresent() && clock.get().real();
+        // 가상 시각으로 돌리던 임무와 차량 위치는 이어 가지 않는다. 기록은 DB에 남는다
+        run = clock.map(c -> resumed ? c.run() : c.run() + 1).orElse(1);
+        now = time.source().instant().truncatedTo(ChronoUnit.SECONDS);
+        speed = 1;
+        paused = false;
+        stops = new HashMap<>();
+        started = new TreeSet<>();
+        events.open(run);
+        events.clock(now);
+        engine.clock(now);
+        if (!resumed) tx.executeWithoutResult(s -> store.clearVehicles());
+        List<Mission> missions = store.missions(run, now.minus(1, ChronoUnit.DAYS));
+        apply(loader.load(), store.vehicles());
+        restore(missions);
+        engine.expire();
+        missions.stream().map(m -> m.serviceId).distinct().forEach(engine::release);
+        planDay();
+        List<String> before = config == null || !resumed ? List.of() : clock.get().started().stream().filter(config.services()::containsKey).map(this::title).sorted().toList();
+        if (!before.isEmpty()) {
+            events.add("servicesStopped", EventLog.Level.ALERT, null, null, null, "서버가 다시 켜져 운행하던 서비스 " + before.size() + "개를 멈춰 둠: " + String.join(", ", before) + ". 확인하고 시작해 주세요");
+        }
+        save(true);
+        log.info("서비스 관제를 실제 시각으로 켬, 설정 폴더 {}", loader.root());
+    }
+
+    /** 진행 중이던 임무를 되살린다. */
+    private void restore(List<Mission> missions) {
+        // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
+        engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null && fleet.state(t.agentId) != null)).toList());
+        engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.noRecipient(m.id));
+        engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.noPassenger(m.id));
     }
 
     @PreDestroy
@@ -124,12 +175,38 @@ public class PlatformService {
     void loop() {
         if (!props.sim().loop()) return;
         synchronized (this) {
+            if (time.real()) {
+                follow();
+                return;
+            }
             if (paused) return;
             owed += speed * TICK_MS / 1000;
             int sec = (int) owed;
             owed -= sec;
             advance(sec);
         }
+    }
+
+    /** 실제 시각까지 시계를 보낸다. */
+    synchronized void follow() {
+        Instant real = time.source().instant().truncatedTo(ChronoUnit.SECONDS);
+        Duration behind = Duration.between(now, real);
+        if (behind.abs().compareTo(SKIP) > 0) skip(real, behind);
+        else if (behind.isPositive()) advance((int) behind.toSeconds());
+    }
+
+    /** 컴퓨터가 절전했거나 시각이 고쳐짐: 그 사이에 떠났어야 할 회차를 몰아서 보내지 않고, 지금부터 남은 회차를 새로 계획한다. */
+    private void skip(Instant real, Duration behind) {
+        now = real;
+        events.clock(now);
+        engine.clock(now);
+        sim.advance(0, now, fleet);
+        events.add("clockSkipped", EventLog.Level.ALERT, null, null, null, behind.isPositive()
+                ? "서버가 " + behind.toMinutes() + "분 동안 멈춰 있었음. 그 사이의 회차는 운행하지 않았으므로 확인 필요" : "컴퓨터의 시각이 " + behind.negated().toMinutes() + "분 뒤로 바뀜. 시각 설정 확인 필요");
+        engine.expire();
+        started.forEach(engine::release);
+        planDay();
+        save(true);
     }
 
     /** 시계를 sec초 보낸다. 1초 단위로 차례로 처리한다. */
@@ -147,6 +224,7 @@ public class PlatformService {
     private void planDay() {
         if (config == null) return;
         planned = today();
+        if (time.real()) engine.forget(now.minus(1, ChronoUnit.DAYS), planned.atStartOfDay(RouteMissionPlanner.KST).toInstant());
         for (Mission m : planner.plan(config, planned, now, run)) {
             if (stops.containsKey(m.serviceId) || engine.has(m.id) || covered(m)) continue;
             engine.add(m);
@@ -181,11 +259,15 @@ public class PlatformService {
         fleet.agents().stream().filter(a -> !r.snapshot().agents().containsKey(a.id()) && engine.busy(a.id())).forEach(agents::add);
         fleet.replaceAll(agents);
         sim.retain(agents.stream().map(Agent::id).collect(Collectors.toSet()));
-        for (Agent a : agents) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
+        for (Agent a : agents) if (!time.real() || props.virtual(a.id())) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
         sim.advance(0, now, fleet);
         travel.use(r.snapshot().roads());
         config = r.snapshot();
         appliedFiles = r.files();
+        if (time.real()) { // 시작을 누르기 전에는 어떤 서비스도 운행하지 않는다. 새로 생긴 서비스도 같다
+            started.retainAll(config.services().keySet());
+            config.services().keySet().stream().filter(id -> !started.contains(id)).forEach(id -> stops.putIfAbsent(id, now));
+        }
         engine.configure(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
                 "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
@@ -209,6 +291,7 @@ public class PlatformService {
         if (stops.containsKey(id)) return;
         int left = engine.release(id);
         stops.put(id, now);
+        started.remove(id);
         store.stop(run, id, now);
         events.add("serviceStopped", EventLog.Level.WARN, null, null, null, title + " 중지" + (left == 0 ? "" : ". 떠나지 않은 " + left + "개 회차를 운행하지 않음"));
         save(true);
@@ -217,6 +300,7 @@ public class PlatformService {
     public synchronized void startService(String id) {
         String title = title(id);
         if (stops.remove(id) == null) return;
+        if (time.real()) started.add(id);
         store.start(run, id);
         events.add("serviceStarted", EventLog.Level.INFO, null, null, null, title + " 시작");
         planDay();
@@ -230,6 +314,7 @@ public class PlatformService {
         if (r.snapshot() == null) throw new IllegalArgumentException("저장된 설정에 오류가 " + r.errors().size() + "건 있어 다시 시작하지 않았습니다. 고친 뒤 다시 해 주세요");
         engine.release(id);
         if (stops.remove(id) != null) store.start(run, id);
+        if (time.real()) started.add(id);
         apply(r, List.of());
         engine.withdrawPlanned();
         events.add("serviceRestarted", EventLog.Level.INFO, null, null, null, (config.services().containsKey(id) ? title(id) : id) + " 다시 시작");
@@ -245,6 +330,7 @@ public class PlatformService {
 
     private void accepting(String serviceId) {
         if (stops.containsKey(serviceId)) throw new IllegalArgumentException("지금은 운행을 멈춰 요청을 받지 않습니다");
+        if (unlinked(serviceId)) throw new IllegalArgumentException("지금은 연결된 차량이 없어 요청을 받지 않습니다");
     }
 
     /** 중지한 때. 중지하지 않았으면 null */
@@ -252,9 +338,28 @@ public class PlatformService {
         return stops.get(serviceId);
     }
 
+    /** 지금 배정된 차량은 있는데 연결된 것이 하나도 없는지 */
+    public boolean unlinked(String serviceId) {
+        if (!time.real() || config == null) return false;
+        List<String> ids = config.assignedAgents(serviceId, today(), now.atZone(RouteMissionPlanner.KST).toLocalTime());
+        return !ids.isEmpty() && ids.stream().allMatch(id -> connection(id) == Connection.DISCONNECTED);
+    }
+
+    /** 이 차량이 실차로 움직이는지, 가상으로 움직이는지, 소식이 없는지 */
+    public Connection connection(String agentId) {
+        if (sim.has(agentId)) return Connection.VIRTUAL;
+        VehicleState s = fleet.state(agentId);
+        return s == null || s.at().isBefore(now.minus(SILENT)) ? Connection.DISCONNECTED : Connection.REAL;
+    }
+
     // ---------- 시뮬레이션 조작 ----------
 
+    private void virtualOnly() {
+        if (time.real()) throw new IllegalArgumentException("서비스 관제는 실제 시각과 실제 요청으로만 움직입니다. 시뮬레이션 화면에서 해 주세요");
+    }
+
     public synchronized void clock(Double newSpeed, Boolean pause) {
+        virtualOnly();
         if (newSpeed != null) speed = Math.clamp(newSpeed, 1, MAX_SPEED);
         if (pause != null) paused = pause;
         save(true);
@@ -262,6 +367,7 @@ public class PlatformService {
 
     /** 서버를 껐다 켠 것처럼 DB에서 되살린다 (시험용). */
     synchronized void restartForTest() {
+        engine.clear();
         sim.clear();
         fleet.clearStates();
         open();
@@ -269,6 +375,7 @@ public class PlatformService {
 
     /** 새 시뮬레이션을 시작한다. 이전 실행의 임무와 이벤트는 DB에 남는다. */
     public synchronized void reset(LocalDateTime start) {
+        virtualOnly();
         save(true);
         run++;
         paused = false;
@@ -293,6 +400,7 @@ public class PlatformService {
     }
 
     public synchronized void fault(String agentId, boolean on) {
+        virtualOnly();
         sim.fault(agentId, on);
         sim.advance(0, now, fleet);
         events.add(on ? "simFault" : "simRepair", EventLog.Level.INFO, null, null, agentId, agentId + (on ? " 고장 발생 (시뮬레이션)" : " 수리 완료 (시뮬레이션)"));
@@ -315,6 +423,7 @@ public class PlatformService {
     }
 
     public synchronized String randomOrder(String serviceId) {
+        virtualOnly();
         return order(deliveries.random(config, serviceId));
     }
 
@@ -344,6 +453,7 @@ public class PlatformService {
     }
 
     public synchronized String randomRelay(String serviceId) {
+        virtualOnly();
         return relay(relays.random(config, serviceId));
     }
 
@@ -369,6 +479,7 @@ public class PlatformService {
     }
 
     public synchronized String randomCall(String serviceId) {
+        virtualOnly();
         return call(calls.random(config, serviceId));
     }
 
@@ -448,7 +559,7 @@ public class PlatformService {
             engine.dirty().forEach(store::save);
             events.flush();
             store.saveVehicles(fleet.states());
-            store.save(new PlatformStore.Clock(run, now, speed, paused));
+            store.save(new PlatformStore.Clock(run, now, speed, paused, time.real(), started));
         });
         engine.dirty().clear();
         events.flushed();

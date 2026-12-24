@@ -17,10 +17,11 @@ let reload;
 
 const picked = () => $('service').value;
 
-/** 이 서비스가 처음 운행하는 날, 문 열기 30분 전. 배정이 없으면 null */
+/** 이 서비스가 다음에 운행하는 날, 문 열기 30분 전. 배정이 없으면 null */
 function firstRun(x) {
   for (const a of x.assigned) {
-    const day = new Date(a.from + 'T00:00Z'), end = new Date(a.to + 'T00:00Z');
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10); // 지금 배정 기간 안이면 오늘부터 찾는다
+    const day = new Date((a.from < today && today <= a.to ? today : a.from) + 'T00:00Z'), end = new Date(a.to + 'T00:00Z');
     for (let i = 0; i < 14 && day <= end; i++, day.setUTCDate(day.getUTCDate() + 1)) {
       const open = x.hours.filter((h) => h.days?.includes(DAY[day.getUTCDay()])).map((h) => h.from).sort()[0];
       if (!open) continue;

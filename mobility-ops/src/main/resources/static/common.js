@@ -10,11 +10,16 @@ export const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉�
 export const METHOD = { pin: '비밀번호', qr: 'QR코드' };
 export const FINAL = ['COMPLETED', 'FAILED', 'CANCELLED'];
 export const MODE = { IDLE: '대기', MOVING: '이동 중', AT_STOP: '정차', HELD: '안전 정지', FAULT: '고장' };
+/** 관제의 차량이 무엇으로 움직이는지 */
+export const LINK = { REAL: '실차', VIRTUAL: '가상', DISCONNECTED: '연결 안 됨' };
 const kst = (opt) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', ...opt });
 export const hm = kst({ hour: '2-digit', minute: '2-digit' });
 export const hms = kst({ hour: '2-digit', minute: '2-digit', second: '2-digit' });
 export const ymd = kst({ year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
 export const t = (iso, f = hm) => (iso ? f.format(new Date(iso)) : '');
+const day = kst({ month: 'numeric', day: 'numeric' });
+/** 시각. now와 다른 날이면 날짜도 붙인다 */
+export const stamp = (iso, now) => (now && t(iso, day) !== t(now, day) ? t(iso, day) + ' ' : '') + t(iso);
 
 export function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -24,8 +29,9 @@ export function el(tag, props = {}, ...kids) {
 }
 
 const token = () => decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
-/** 이 화면이 보는 운행. 시뮬레이션 화면은 따로 도는 시험 운행(/api/trial)을 본다 */
-export const WORLD = document.documentElement.dataset.world ?? '/api';
+/** 이 화면이 보는 운행. 시뮬레이션 화면과, 주소에 view=simulation을 붙인 관제 화면은 따로 도는 시험 운행(/api/trial)을 본다 */
+const viewing = document.body.dataset.views !== undefined && new URLSearchParams(location.search).get('view') === 'simulation';
+export const WORLD = document.documentElement.dataset.world ?? (viewing ? '/api/trial' : '/api');
 export const send = (path, body = {}, base = '/api') => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token() }, body: JSON.stringify(body) });
 export const SERVICE = { 'pbv-route': 'PBV 노선', drt: '호출형', 'robot-delivery': '배송로봇', 'relay-delivery': '연계 배송' };
 

@@ -15,7 +15,7 @@
   <main>
     <section class="side" aria-label="시뮬레이션 조작">
       <h1>시뮬레이션</h1>
-      <p class="soft">서비스 관제와 따로 도는 시험 운행입니다. 여기서 하는 일은 관제의 운행을 바꾸지 않습니다.</p>
+      <p class="soft">실제 운영과 따로 도는 시험 운행입니다. 여기서 하는 일은 실제 운영을 바꾸지 않습니다.</p>
       <div class="card operate">
         <form id="reset" class="request">
           <label>볼 서비스 <select id="service"></select></label>
@@ -23,6 +23,7 @@
           <button id="run" class="primary" type="submit">저장된 설정으로 돌리기</button>
         </form>
         <div class="row gap"><button id="pause" type="button"></button><label>배속 <select id="speed"></select></label></div>
+        <div class="actions"><a href="/ops.html?view=simulation">이 시뮬레이션을 관제 화면에서 보기</a></div>
       </div>
       <div id="services"></div>
       <div id="scenarioError" class="ALERT" role="alert"></div>

@@ -31,6 +31,7 @@ abstract class PlatformTest {
         if (repo == null) repo = Files.createTempDirectory("mission-repo"); // 설정이 다른 시험도 한 폴더를 쓴다. 바꾸면 먼저 띄운 플랫폼이 옛 폴더를 본다
         r.add("mobility.repo", repo::toString);
         r.add("mobility.sim.loop", () -> "false");
+        r.add("mobility.clock", () -> "virtual"); // 실제 시각 관제는 RealTimeTest가 시험한다
         String db = System.getProperty("test.db");
         if (db != null) {
             r.add("mobility.db.mode", () -> "external");

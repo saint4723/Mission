@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -18,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 임무, 차량 상태, 시계를 저장하고 서버를 켤 때 되살린다. */
 @Component
 public class PlatformStore {
-    public record Clock(int run, Instant now, double speed, boolean paused) {}
+    /** real: 실제 시각으로 관제한 것인지. started: 그때 시작해 둔 서비스 */
+    public record Clock(int run, Instant now, double speed, boolean paused, boolean real, Set<String> started) {}
 
     private final JdbcTemplate db;
     private final JsonMapper json;
@@ -29,19 +31,22 @@ public class PlatformStore {
     }
 
     public Optional<Clock> clock() {
-        return db.query("select run, now_at, speed, paused from platform_clock",
-                (r, i) -> new Clock(r.getInt(1), r.getTimestamp(2).toInstant(), r.getDouble(3), r.getBoolean(4))).stream().findFirst();
+        return db.query("select run, now_at, speed, paused, real_time, started from platform_clock",
+                (r, i) -> new Clock(r.getInt(1), r.getTimestamp(2).toInstant(), r.getDouble(3), r.getBoolean(4), r.getBoolean(5), Set.of((String[]) r.getArray(6).getArray()))).stream().findFirst();
     }
 
     public void save(Clock c) {
         db.update("""
-                insert into platform_clock (id, run, now_at, speed, paused) values (1, ?, ?, ?, ?)
-                on conflict (id) do update set run = excluded.run, now_at = excluded.now_at, speed = excluded.speed, paused = excluded.paused""",
-                c.run(), Timestamp.from(c.now()), c.speed(), c.paused());
+                insert into platform_clock (id, run, now_at, speed, paused, real_time, started) values (1, ?, ?, ?, ?, ?, ?)
+                on conflict (id) do update set run = excluded.run, now_at = excluded.now_at, speed = excluded.speed, paused = excluded.paused,
+                    real_time = excluded.real_time, started = excluded.started""",
+                c.run(), Timestamp.from(c.now()), c.speed(), c.paused(), c.real(), c.started().toArray(String[]::new));
     }
 
-    public List<Mission> missions(int run) {
-        return db.query("select data from mission where run = ? order by start_at, id", (r, i) -> json.readValue(r.getString(1), Mission.class), run);
+    /** 끝나지 않은 임무와, since부터 시작한 임무 */
+    public List<Mission> missions(int run, Instant since) {
+        return db.query("select data from mission where run = ? and (start_at >= ? or state not in ('COMPLETED', 'FAILED', 'CANCELLED')) order by start_at, id",
+                (r, i) -> json.readValue(r.getString(1), Mission.class), run, Timestamp.from(since));
     }
 
     /** 이번 실행에서 받은 배송 요청(delivery)이나 호출(call) 수 */

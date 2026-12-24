@@ -154,4 +154,13 @@ class ServiceControlTest extends PlatformTest {
         platform.startService(drt);
         platform.randomCall(drt);
     }
+
+    @Test
+    void aServiceIsLateWhileATripIsOverdue() {
+        until("06:05");
+        assertEquals(0, view(COMMUTE).lateMin());
+        for (String a : fleet.agents().stream().map(x -> x.id()).toList()) platform.fault(a, true);
+        until("06:36");
+        assertEquals(6, view(COMMUTE).lateMin());
+    }
 }

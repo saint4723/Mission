@@ -207,7 +207,7 @@ public class MissionEngine {
         Mission m = active(id);
         if (m.call != null && (m.call.onboard || m.call.stranded)) throw new IllegalArgumentException("승객이 타고 있어 취소할 수 없습니다. 멈춰야 하면 보류를 누르세요");
         if (m.relay != null && m.relay.ridingIn != null) throw new IllegalArgumentException("로봇이 PBV에 타고 있어 취소할 수 없습니다. 내린 뒤에 취소하거나, 멈춰야 하면 보류를 누르세요");
-        cancel(m, false);
+        cancel(m, "operatorCancel", WARN, "운영자가 임무를 취소함");
     }
 
     /** 고객이 스스로 취소할 수 있는지. 화물을 맡겼거나 승객이 탄 뒤에는 뒤처리가 필요해 운영자만 취소한다. */
@@ -220,10 +220,23 @@ public class MissionEngine {
     public void cancelByCustomer(String id) {
         Mission m = active(id);
         if (!customerCanCancel(m)) throw new IllegalArgumentException(m.call != null ? "차량에 탄 뒤에는 취소할 수 없습니다" : "화물을 맡긴 뒤에는 취소할 수 없습니다");
-        cancel(m, true);
+        cancel(m, "customerCancel", INFO, "고객이 요청을 취소함");
     }
 
-    private void cancel(Mission m, boolean customer) {
+    /** 시계가 멈춘 사이 약속한 때가 지난 요청은 이제 와서 보내지 않는다. 이미 태웠거나 화물을 받은 것은 끝까지 한다. */
+    public void expire() {
+        for (Mission m : List.copyOf(missions.values())) {
+            if (!customerCanCancel(m) || !now.isAfter(m.call != null ? m.call.latestPickup : m.delivery.deadline)) continue;
+            cancel(m, "requestExpired", ALERT, m.title + ": 서버가 멈춘 사이 약속한 시각이 지나 취소함. 고객 안내 필요");
+        }
+    }
+
+    /** 끝난 임무 가운데 before 전에 시작한 요청과 routesBefore 전에 시작한 노선 임무를 내려놓는다. DB에는 남는다. */
+    public void forget(Instant before, Instant routesBefore) {
+        missions.values().removeIf(m -> m.state.isFinal() && !dirty.contains(m) && m.startAt.isBefore(m.request() == null ? routesBefore : before));
+    }
+
+    private void cancel(Mission m, String type, EventLog.Level level, String why) {
         m.cancelling = true;
         Set<String> agents = agentsOf(m);
         m.held = false;
@@ -236,7 +249,7 @@ public class MissionEngine {
         if (m.request() != null && m.request().result == null) fail(m);
         boolean stuck = m.delivery != null && m.delivery.loaded;
         if (m.request() != null) tell(m, null, "요청이 취소됨");
-        event(customer ? "customerCancel" : "operatorCancel", stuck ? ALERT : customer ? INFO : WARN, m, null, null, (customer ? "고객이 요청을 취소함" : "운영자가 임무를 취소함") + (stuck ? ". 화물이 " + (m.relay != null ? m.relay.holder + "에" : "로봇에") + " 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
+        event(type, stuck ? ALERT : level, m, null, null, why + (stuck ? ". 화물이 " + (m.relay != null ? m.relay.holder + "에" : "로봇에") + " 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
         if (parcelAt(m) != null) event("parcelLeft", ALERT, m, null, null, m.title + " 화물이 " + parcelAt(m) + "에 남아 있어 운영자가 찾아야 함");
         state(m, State.CANCELLED);
         for (String a : agents) {
@@ -1092,7 +1105,7 @@ public class MissionEngine {
                 fit = new ArrayList<>();
                 for (String id : ids) {
                     Agent a = fleet.agent(id);
-                    String gap = a == null || fleet.state(id) == null ? "등록되지 않음" : FleetRegistry.unfit(a, need);
+                    String gap = a == null ? "등록되지 않음" : fleet.state(id) == null ? "연결 안 됨" : FleetRegistry.unfit(a, need);
                     if (gap == null) fit.add(a);
                     else no.put(id, gap);
                 }
@@ -1487,7 +1500,7 @@ public class MissionEngine {
                         : m.call != null && m.call.stranded ? m.title + " 승객이 차량 안에 있으므로 바로 조치해야 함" : "운영자 확인 필요"));
                 case "resume" -> link.command(r.agentId, VehicleLink.Command.RESUME);
                 case "cancel" -> {
-                    cancel(m, false);
+                    cancel(m, "operatorCancel", WARN, "운영자가 임무를 취소함");
                     return;
                 }
                 case "reassign" -> {
