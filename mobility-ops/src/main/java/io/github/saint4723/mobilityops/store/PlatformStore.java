@@ -3,7 +3,9 @@ package io.github.saint4723.mobilityops.store;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -52,6 +54,23 @@ public class PlatformStore {
                 insert into mission (id, run, service_id, state, start_at, data) values (?, ?, ?, ?, ?, ?::jsonb)
                 on conflict (id) do update set state = excluded.state, data = excluded.data, updated_at = now()""",
                 m.id, m.run, m.serviceId, m.state.name(), Timestamp.from(m.startAt), json.writeValueAsString(m));
+    }
+
+    /** 중지한 서비스와 중지한 때 */
+    public Map<String, Instant> stops(int run) {
+        Map<String, Instant> out = new HashMap<>();
+        db.query("select service_id, stopped_at from service_stop where run = ?", r -> {
+            out.put(r.getString(1), r.getTimestamp(2).toInstant());
+        }, run);
+        return out;
+    }
+
+    public void stop(int run, String serviceId, Instant at) {
+        db.update("insert into service_stop (run, service_id, stopped_at) values (?, ?, ?) on conflict do nothing", run, serviceId, Timestamp.from(at));
+    }
+
+    public void start(int run, String serviceId) {
+        db.update("delete from service_stop where run = ? and service_id = ?", run, serviceId);
     }
 
     public List<VehicleState> vehicles() {

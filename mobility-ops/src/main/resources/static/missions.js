@@ -1,0 +1,122 @@
+// 임무, 배송, 호출 카드
+import { STATE, TRIP, RESULT, RESULT_STATE, TEMPERATURE, METHOD, FINAL, WORLD, el, t, me } from './common.js';
+import { post } from './live.js';
+
+function missionActions(m, what) {
+  const track = m.track && WORLD === '/api' ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
+  if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
+  const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
+  return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
+    me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), track);
+}
+
+function deliveryCard(m) {
+  const d = m.delivery;
+  const now = m.tasks.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED') || m.tasks.find((x) => x.state === 'WAITING');
+  const agent = m.tasks[0].agentId;
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && agent ? `, 도착 예상 ${t(d.eta)}` : '';
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: m.title }),
+      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : '로봇 기다림' })),
+    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
+    el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    missionActions(m, '배송'));
+}
+
+/** 화물이 지금 어디 있는지 */
+function parcelWhere(m) {
+  const r = m.relay;
+  if (m.delivery.result) return '';
+  if (r.ridingIn) return `화물: ${r.holder}에 실려 ${r.ridingIn}에 타고 있음`;
+  if (r.holder) return `화물: ${r.holder}에 실려 있음`;
+  return r.at ? `화물: ${r.at}에 있음` : '화물: 아직 픽업지에 있음';
+}
+
+function relayCard(m) {
+  const d = m.delivery;
+  const final = FINAL.includes(m.state);
+  const working = m.relay.agents.map((a) => {
+    const mine = m.tasks.filter((x) => x.agentId === a);
+    const now = mine.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED');
+    const next = mine.find((x) => x.state === 'WAITING');
+    return `${a}: ${now ? now.title : next ? `다음 일 기다림 (${next.title})` : '맡은 일을 마침'}`;
+  });
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && m.relay.agents.length ? `, 도착 예상 ${t(d.eta)}` : '';
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: m.title }),
+      final && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] })
+        : el('span', { class: 'state s-' + m.state, textContent: m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state] })),
+    el('div', { textContent: `${m.relay.methodName}: ${m.relay.hubs.join(', ')}` }),
+    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
+    el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    final ? null : el('div', { textContent: parcelWhere(m) }),
+    ...(final ? [] : working.map((x) => el('div', { class: 'soft', textContent: x }))),
+    m.relay.ridingIn && !final ? el('div', { class: 'soft', textContent: '로봇이 PBV에서 내린 뒤에 취소할 수 있습니다.' }) : null,
+    missionActions(m, '배송'));
+}
+
+function callCard(m) {
+  const c = m.call;
+  const now = m.tasks.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED') || m.tasks.find((x) => x.state === 'WAITING');
+  const agent = m.tasks[0].agentId;
+  const final = FINAL.includes(m.state);
+  const moved = [c.pickupMovedM ? `탑승지를 ${c.pickupMovedM}m` : '', c.dropoffMovedM ? `하차지를 ${c.dropoffMovedM}m` : ''].filter(Boolean).join(', ');
+  const late = !c.boardedAt && c.eta && new Date(c.eta) - new Date(c.deadline) > 60000;
+  const when = c.boardedAt ? `${t(c.boardedAt)} 탑승` + (c.result === 'DELIVERED' ? `, ${t(c.finishedAt)} 하차` : c.eta ? `, 하차 예상 ${t(c.eta)}` : '')
+    : `${c.reserved ? '예약 ' : '탑승 예정 '}${t(c.deadline)}` + (c.eta ? `, 도착 예상 ${t(c.eta)}` : '');
+  const state = !final ? (agent ? STATE[m.state] : c.reserved && m.state === 'PLANNED' ? '예약됨' : m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state])
+    : c.result === 'NO_SHOW' ? '미탑승' : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: `${m.title} (${c.passengers}명)` }), el('span', { class: 'state s-' + m.state, textContent: state })),
+    el('div', { class: late ? 'WARN' : 'soft', textContent: when }),
+    c.stranded && !final ? el('div', { class: 'WARN', textContent: '승객이 고장 난 차량에서 기다리는 중' }) : null,
+    moved && !final ? el('div', { class: 'soft', textContent: `정차 금지 구역이라 ${moved} 옮김` }) : null,
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    final || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    missionActions(m, '호출'));
+}
+
+const requestCard = (m) => (m.call ? callCard(m) : m.relay ? relayCard(m) : deliveryCard(m));
+
+/** 진행 중인 임무를 먼저, 끝난 배송과 호출은 최근 10건만 보여 준다 */
+export function missionList(all) {
+  const request = (m) => m.delivery || m.call;
+  const routes = all.filter((m) => !request(m));
+  const live = all.filter((m) => request(m) && !FINAL.includes(m.state));
+  const done = all.filter((m) => request(m) && FINAL.includes(m.state)).reverse();
+  const count = (r, kind) => done.filter((m) => m[kind] && (!r || m[kind].result === r)).length;
+  const summary = [
+    count(null, 'call') ? `호출 ${count(null, 'call')}건 중 ${count('DELIVERED', 'call')}건 운행` + (count('NO_SHOW', 'call') ? `, ${count('NO_SHOW', 'call')}건 미탑승` : '') : '',
+    count(null, 'delivery') ? `배송 ${count(null, 'delivery')}건 중 ${count('DELIVERED', 'delivery')}건 전달, ${count('RETURNED', 'delivery')}건 반송` : '',
+  ].filter(Boolean).join(' / ');
+  return [
+    ...live.map(requestCard),
+    ...routes.map(missionCard),
+    ...(done.length ? [el('h2', { textContent: '끝난 요청' }), el('div', { class: 'soft', textContent: summary })] : []),
+    ...done.slice(0, 10).map(requestCard),
+  ];
+}
+
+function missionCard(m) {
+  const done = m.trips.filter((x) => x.state === 'COMPLETED').length;
+  const rows = m.trips.map((x) => {
+    const late = x.actualDeparture ? Math.floor((new Date(x.actualDeparture) - new Date(x.departure)) / 60000) : 0;
+    return el('tr', {}, el('td', { textContent: x.no }), el('td', { textContent: t(x.departure) }),
+      el('td', { textContent: x.actualDeparture ? t(x.actualDeparture) + (late > 0 ? ` (+${late}분)` : '') : '', className: late > 3 ? 'WARN' : '' }),
+      el('td', { textContent: x.agentId || '' }), el('td', { textContent: TRIP[x.state], className: 'state s-' + x.state }));
+  });
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', { textContent: m.title }), el('span', { class: 'state s-' + m.state, textContent: STATE[m.state] })),
+    el('div', { class: 'soft', textContent: `${t(m.startAt)} 첫차, ${m.trips.length}회 중 ${done}회 완료` }),
+    m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    missionActions(m, '임무'),
+    el('table', {}, el('thead', {}, el('tr', {}, ...['회차', '예정', '출발', '차량', '상태'].map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows)));
+}
+
+/** 기록을 새것부터 */
+export const eventList = (events) => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: t(e.at) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') })));

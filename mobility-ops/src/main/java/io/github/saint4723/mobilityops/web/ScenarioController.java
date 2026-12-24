@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.github.saint4723.mission.core.Docs;
@@ -29,7 +31,9 @@ import io.github.saint4723.mobilityops.editor.EditorLink;
  * 서비스 에디터에서 만든 시나리오(서비스와 그 노선, 배정) 목록. 지금 운행하는 설정이 아니라 폴더에 저장된 파일을 그때그때 읽으므로,
  * 에디터에서 저장한 것이 운행에 반영하기 전에도 오류와 함께 보인다.
  */
+@Primary // 시뮬레이션 화면의 것(trial 모듈)과 가린다
 @RestController
+@RequestMapping("/api")
 public class ScenarioController {
     private final PlatformService platform;
     private final ConfigLoader loader;
@@ -51,7 +55,7 @@ public class ScenarioController {
     /** running: 지금 쓰고 있는 설정이 있는지. changed: 운행에 반영하지 않은 파일. problems, notices: 한 시나리오의 것이 아닌 오류와 안내 */
     public record Scenarios(String folder, boolean running, boolean valid, Set<String> changed, List<Scenario> scenarios, List<Problem> problems, List<Problem> notices, EditorLink.Status editor) {}
 
-    @GetMapping("/api/scenarios")
+    @GetMapping("/scenarios")
     public Scenarios scenarios() {
         ConfigLoader.Result saved = loader.load();
         Map<String, String> applied = platform.read(platform::appliedFiles);
@@ -97,7 +101,7 @@ public class ScenarioController {
     }
 
     /** 서비스 에디터를 켠다 */
-    @PostMapping(path = "/api/config/editor", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "/config/editor", consumes = MediaType.APPLICATION_JSON_VALUE)
     public EditorLink.Status startEditor(@RequestBody Map<String, Object> ignored) {
         return editor.start();
     }

@@ -272,14 +272,72 @@ public class MissionEngine {
     public void withdrawPlanned() {
         for (Mission m : List.copyOf(missions.values())) {
             if (m.state != State.PLANNED || m.request() != null) continue; // 요청은 이미 받은 것이므로 거두지 않는다
-            for (Task t : m.tasks) finish(t, TaskState.FAILED);
-            m.trips.forEach(t -> t.state = TripState.CANCELLED);
-            m.withdrawn = true;
-            event("missionWithdrawn", INFO, m, null, null, "새 설정으로 다시 계획하기 위해 거둬들임");
-            m.state = State.CANCELLED;
-            dirty.add(m);
-            missions.remove(m.id);
+            withdraw(m, "새 설정으로 다시 계획하기 위해 거둬들임");
         }
+    }
+
+    private void withdraw(Mission m, String why) {
+        for (Task t : m.tasks) if (!t.state.isFinal()) finish(t, TaskState.FAILED);
+        m.trips.forEach(t -> t.state = TripState.CANCELLED);
+        m.withdrawn = true;
+        event("missionWithdrawn", INFO, m, null, null, why);
+        m.state = State.CANCELLED;
+        dirty.add(m);
+        missions.remove(m.id);
+    }
+
+    /**
+     * 서비스를 중지할 때: 아직 떠나지 않은 회차를 내려놓는다. 이미 떠난 회차는 종점까지 가고 차량은 거점으로 돌아간다.
+     * 이미 받은 호출과 배송은 약속한 것이므로 끝까지 한다. 내려놓은 회차 수를 돌려준다.
+     */
+    public int release(String serviceId) {
+        int left = 0;
+        for (Mission m : List.copyOf(missions.values())) {
+            if (!m.serviceId.equals(serviceId) || m.state.isFinal() || m.request() != null) continue;
+            left += (int) m.trips.stream().filter(x -> x.state == TripState.PLANNED).count();
+            if (m.trips.stream().allMatch(x -> x.state == TripState.PLANNED || x.state == TripState.CANCELLED)) {
+                Set<String> agents = agentsOf(m);
+                withdraw(m, "서비스를 중지해 거둬들임");
+                for (String a : agents) {
+                    link.command(a, VehicleLink.Command.CANCEL_ORDER);
+                    if (!fleet.state(a).faulted()) sendHome(a);
+                }
+                continue;
+            }
+            m.released = true;
+            for (Task t : m.tasks) {
+                if (t.state.isFinal()) continue;
+                if (t.state == TaskState.WAITING) { // 떠나지 않은 차량 자리, 또는 거점으로 돌아가는 일. 돌아가는 일은 derive가 새 임무를 받을 수 있는 채로 시킨다
+                    finish(t, TaskState.COMPLETED);
+                    continue;
+                }
+                List<Step> steps = new ArrayList<>(t.steps.subList(0, t.progress));
+                boolean open = false; // 다음 회차를 기다리며 문을 열어 두었는지
+                for (int i = 0; i < t.steps.size(); i++) {
+                    Step s = t.steps.get(i);
+                    boolean dropped = s.trip() != null && m.trip(s.trip()).state == TripState.PLANNED;
+                    if (i < t.progress) {
+                        if (s.type() == Step.Type.OPEN_DOOR) open = dropped;
+                        if (s.type() == Step.Type.CLOSE_DOOR) open = false;
+                    } else if (!dropped) steps.add(s);
+                    else if (open && s.type() == Step.Type.CLOSE_DOOR) {
+                        steps.add(s.withMark(null));
+                        open = false;
+                    }
+                }
+                if (steps.size() == t.steps.size()) continue;
+                t.steps = steps;
+                newOrder(t);
+            }
+            for (Trip x : m.trips) {
+                if (x.state != TripState.PLANNED) continue;
+                x.state = TripState.CANCELLED;
+                x.released = true;
+            }
+            dirty.add(m);
+            derive(m);
+        }
+        return left;
     }
 
     /** 임무 없이 거점으로 보낸다. 가는 길에 새 임무를 받으면 그 임무를 먼저 한다. */
@@ -1696,6 +1754,7 @@ public class MissionEngine {
             boolean any = m.request() != null ? m.request().result != Result.FAILED : m.trips.stream().anyMatch(t -> t.state == TripState.COMPLETED);
             state(m, any ? State.COMPLETED : State.FAILED);
             if (m.call != null) leave(m);
+            if (m.released) m.tasks.stream().map(t -> t.agentId).filter(a -> a != null && !fleet.state(a).faulted()).distinct().forEach(this::sendHome);
         } else if (m.held) {
             state(m, State.SUSPENDED);
         } else if (m.rules.stream().anyMatch(r -> r.reassignUntil != null)) {

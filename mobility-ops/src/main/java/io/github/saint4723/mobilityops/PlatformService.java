@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
@@ -69,6 +71,7 @@ public class PlatformService {
     private boolean paused;
     private int run;
     private LocalDate planned;
+    private Map<String, Instant> stops = new HashMap<>(); // 중지한 서비스 → 중지한 때
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
@@ -99,6 +102,7 @@ public class PlatformService {
         events.open(run);
         events.clock(now);
         engine.clock(now);
+        stops = store.stops(run);
         List<VehicleState> last = store.vehicles();
         List<Mission> missions = store.missions(run);
         apply(loader.load(), last);
@@ -144,7 +148,7 @@ public class PlatformService {
         if (config == null) return;
         planned = today();
         for (Mission m : planner.plan(config, planned, now, run)) {
-            if (engine.has(m.id) || covered(m)) continue;
+            if (stops.containsKey(m.serviceId) || engine.has(m.id) || covered(m)) continue;
             engine.add(m);
         }
     }
@@ -152,7 +156,7 @@ public class PlatformService {
     /** 같은 서비스의 같은 회차를 이미 맡은 임무가 있으면 새로 만들지 않는다 (설정을 다시 읽었을 때). */
     private boolean covered(Mission m) {
         return engine.missions().stream().filter(o -> o.serviceId.equals(m.serviceId))
-                .anyMatch(o -> o.trips.stream().anyMatch(t -> m.trips.stream().anyMatch(n -> n.departure.equals(t.departure))));
+                .anyMatch(o -> o.trips.stream().filter(t -> !t.released).anyMatch(t -> m.trips.stream().anyMatch(n -> n.departure.equals(t.departure))));
     }
 
     private LocalDate today() {
@@ -197,6 +201,57 @@ public class PlatformService {
         save(true);
     }
 
+    // ---------- 서비스 시작과 중지 ----------
+
+    /** 새 요청을 받지 않고 아직 떠나지 않은 회차를 내려놓는다. 이미 떠난 회차와 받은 요청은 끝까지 한다. */
+    public synchronized void stopService(String id) {
+        String title = title(id);
+        if (stops.containsKey(id)) return;
+        int left = engine.release(id);
+        stops.put(id, now);
+        store.stop(run, id, now);
+        events.add("serviceStopped", EventLog.Level.WARN, null, null, null, title + " 중지" + (left == 0 ? "" : ". 떠나지 않은 " + left + "개 회차를 운행하지 않음"));
+        save(true);
+    }
+
+    public synchronized void startService(String id) {
+        String title = title(id);
+        if (stops.remove(id) == null) return;
+        store.start(run, id);
+        events.add("serviceStarted", EventLog.Level.INFO, null, null, null, title + " 시작");
+        planDay();
+        save(true);
+    }
+
+    /** 저장된 설정을 다시 읽고, 이 서비스에서 아직 떠나지 않은 회차를 새로 계획한다. 설정에 오류가 있으면 아무것도 바꾸지 않는다. */
+    public synchronized void restartService(String id) {
+        title(id);
+        ConfigLoader.Result r = loader.load();
+        if (r.snapshot() == null) throw new IllegalArgumentException("저장된 설정에 오류가 " + r.errors().size() + "건 있어 다시 시작하지 않았습니다. 고친 뒤 다시 해 주세요");
+        engine.release(id);
+        if (stops.remove(id) != null) store.start(run, id);
+        apply(r, List.of());
+        engine.withdrawPlanned();
+        events.add("serviceRestarted", EventLog.Level.INFO, null, null, null, (config.services().containsKey(id) ? title(id) : id) + " 다시 시작");
+        planDay();
+        save(true);
+    }
+
+    private String title(String id) {
+        Map<String, Object> s = config == null || id == null ? null : config.services().get(id);
+        if (s == null) throw new IllegalArgumentException("운행하는 설정에 없는 서비스입니다: " + id);
+        return String.valueOf(Docs.str(s, "metadata", "title"));
+    }
+
+    private void accepting(String serviceId) {
+        if (stops.containsKey(serviceId)) throw new IllegalArgumentException("지금은 운행을 멈춰 요청을 받지 않습니다");
+    }
+
+    /** 중지한 때. 중지하지 않았으면 null */
+    public Instant stoppedAt(String serviceId) {
+        return stops.get(serviceId);
+    }
+
     // ---------- 시뮬레이션 조작 ----------
 
     public synchronized void clock(Double newSpeed, Boolean pause) {
@@ -217,6 +272,7 @@ public class PlatformService {
         save(true);
         run++;
         paused = false;
+        stops = new HashMap<>();
         now = kst(start);
         owed = 0;
         engine.clear();
@@ -249,6 +305,7 @@ public class PlatformService {
 
     /** 배송 요청을 받아 임무로 만든다. 받을 수 없으면 이유를 담은 예외를 던진다. */
     public synchronized String order(DeliveryPlanner.Request q) {
+        accepting(q.serviceId());
         save(true); // 번호를 DB에서 세므로 먼저 저장한다
         Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
         if (m.delivery.simNoRecipient) sim.noRecipient(m.id);
@@ -265,6 +322,7 @@ public class PlatformService {
 
     /** 연계 배송 요청을 받는다. 할 수 있는 환적 방식과 중계거점 가운데 가장 빨리 전달할 것을 고른다. */
     public synchronized String relay(RelayPlanner.Request q) {
+        accepting(q.serviceId());
         save(true);
         RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, engine.lockerUse());
         Mission best = null;
@@ -293,6 +351,7 @@ public class PlatformService {
 
     /** 호출을 받아 임무로 만든다. 바로 부른 호출은 최대 대기 안에 갈 수 있는 차량이 있을 때만 받는다. */
     public synchronized String call(CallPlanner.Request q) {
+        accepting(q.serviceId());
         save(true);
         Mission m = calls.plan(config, q, now, run, store.requests(run, "call") + 1);
         if (m.call.reservedAt == null) {

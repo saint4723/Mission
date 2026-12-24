@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>서비스 관제</title>
+  <link rel="stylesheet" href="/webjars/leaflet/1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="clock"><span id="date"></span> <b id="time"></b> <button id="virtual" class="admin" type="button" title="가상 시각과 배속을 맞춥니다"></button></div>
+    <span id="net" role="status"></span>
+  </header>
+  <main>
+    <section class="side" aria-label="서비스">
+      <h1>서비스 관제</h1>
+      <div id="alerts" aria-live="polite"></div>
+      <h2>서비스</h2>
+      <div id="services"><p class="soft">서비스를 불러오는 중입니다.</p></div>
+      <div id="scenarioError" class="ALERT" role="alert"></div>
+    </section>
+    <div id="map" aria-label="지도"></div>
+    <section class="side" aria-label="임무와 기록">
+      <div id="requests"></div>
+      <h2 id="missionTitle">임무</h2>
+      <div id="missions"></div>
+      <h2>기록</h2>
+      <ol id="events"></ol>
+      <p id="webhook" class="soft"></p>
+    </section>
+  </main>
+  <dialog id="clockBox">
+    <h2>가상 시각</h2>
+    <p class="soft">실제 차량을 연결하기 전까지 서비스 관제도 가상 차량과 가상 시각으로 움직입니다.</p>
+    <div class="row"><button id="pause" type="button"></button><label>배속 <select id="speed"></select></label></div>
+    <form id="reset" class="request">
+      <label>시작 시각 <input id="start" type="datetime-local" value="2027-03-02T06:00" required></label>
+      <div id="clockError" class="ALERT" role="alert"></div>
+      <div class="actions"><button type="submit">이 시각부터 다시 시작</button><button id="clockClose" type="button">닫기</button></div>
+    </form>
+  </dialog>
+  <script src="/webjars/leaflet/1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="ops.js"></script>
+</body>
+</html>

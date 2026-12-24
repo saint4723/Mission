@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>차량·로봇 상태</title>
+  <link rel="stylesheet" href="/webjars/leaflet/1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="fleet">
+  <header>
+    <div class="clock"><span id="date"></span> <b id="time"></b></div>
+    <span id="net" role="status"></span>
+  </header>
+  <main>
+    <section class="side" aria-label="차량과 로봇">
+      <h1>차량·로봇 상태</h1>
+      <div id="filters"></div>
+      <div id="vehicles"></div>
+    </section>
+    <div id="map" aria-label="지도"></div>
+    <section class="side" aria-label="기록">
+      <h2 id="eventTitle">차량 기록</h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script src="/webjars/leaflet/1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="vehicles.js"></script>
+</body>
+</html>

@@ -53,7 +53,7 @@ class LoginTest extends PlatformTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/snapshot", "/api/scenarios", "/api/map", "/api/accounts", "/app.js", "/", "/index.html"})
+    @ValueSource(strings = {"/api/snapshot", "/api/scenarios", "/api/map", "/api/accounts", "/ops.js", "/", "/index.html", "/ops.html", "/vehicles.html", "/simulation.html"})
     void nothingIsShownWithoutLogin(String path) {
         var r = new Browser("127.0.0.1").get(path);
         assertEquals(path.startsWith("/api/") ? 401 : 302, r.statusCode());

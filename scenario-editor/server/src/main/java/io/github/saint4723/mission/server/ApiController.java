@@ -49,6 +49,7 @@ public class ApiController {
         c.put("repoName", String.valueOf(holder.root().getFileName()));
         c.put("defaultRepo", holder.defaultRoot().toString());
         c.put("isRepo", holder.isRepo());
+        if (props.platformUrl() != null && !props.platformUrl().isBlank()) c.put("platformUrl", props.platformUrl().replaceAll("/+$", ""));
         c.put("canBrowse", FolderChooser.available());
         c.put("canSave", true);
         c.put("canGenerate", true);
