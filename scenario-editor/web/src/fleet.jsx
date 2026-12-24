@@ -4,13 +4,11 @@ import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, Chips, issuesAt, setOrDelete } from './form.jsx';
 import { edit, frameFor, mapIdOf, state, context } from './store.js';
 import { MapOrigin } from './common.jsx';
-import { newAgent, CAPABILITIES } from './newdocs.js';
+import { newAgent, newSite, CAPABILITIES } from './newdocs.js';
+import { HomePick, SITE_LABEL } from './sites.jsx';
 import { OddCapFields, oddText } from './odd.jsx';
 
-const SITE_KINDS = [
-  ['depot', '차고지'],
-  ['robotBase', '로봇 거점'],
-];
+const SITE_KINDS = Object.entries(SITE_LABEL);
 const TYPE_LABEL = { pbv: 'PBV', robot: '배송로봇' };
 
 export function FleetEditor({ file }) {
@@ -19,6 +17,7 @@ export function FleetEditor({ file }) {
   const [adding, setAdding] = useState(null); // 지도에 찍을 거점 종류
   const [selSite, setSelSite] = useState(null);
   const [open, setOpen] = useState(null); // 펼친 차량 번호
+  const [homing, setHoming] = useState(null); // 지도에서 소속 거점을 고르는 차량 번호
   const mapId = mapIdOf(doc);
   const frame = frameFor(mapId);
   const issues = file.issues;
@@ -28,24 +27,30 @@ export function FleetEditor({ file }) {
 
   const addSite = (lat, lon) => {
     if (!adding) return;
-    const prefix = adding === 'depot' ? 'depot' : 'base';
-    const ids = new Set(registry.sites.keys());
-    let n = 1;
-    while (ids.has(`${prefix}-${String(n).padStart(2, '0')}`)) n++;
     setSelSite(sites.length);
-    up((d) => (d.sites ||= []).push({ id: `${prefix}-${String(n).padStart(2, '0')}`, name: adding === 'depot' ? `차고지 ${n}` : `로봇 거점 ${n}`, kind: adding, location: frame.location(lat, lon) }));
+    up((d) => (d.sites ||= []).push(newSite(adding, new Set(registry.sites.keys()), frame.location(lat, lon))));
     setAdding(null);
   };
+  const setHome = (i, v) => up((d) => setOrDelete(d.agents[i], 'home', v));
+  const toggleCard = (i) => (setOpen(open === i ? null : i), setHoming(null));
   const points = sites.map((s, i) => ({
     key: String(i),
     loc: s.location,
     label: s.name || s.id,
     kind: s.kind === 'depot' ? 'depot' : 'hub',
-    draggable: true,
-    selected: selSite === i,
+    draggable: homing === null,
+    selected: homing === null ? selSite === i : agents[homing]?.home === s.id,
     title: `${s.id} · 소속 ${agents.filter((a) => a.home === s.id).length}대`,
   }));
-  const siteOpts = [...registry.sites.values()].map((s) => [s.id, `${s.id} · ${s.name}`]); // 다른 파일의 거점에도 둘 수 있다
+  // 다른 파일의 거점에도 둘 수 있으므로 소속을 고를 때는 함께 보인다
+  if (homing !== null) {
+    for (const s of registry.sites.values()) if (!sites.some((x) => x.id === s.id)) points.push({ key: `other:${s.id}`, loc: s.location, label: s.name || s.id, kind: s.kind === 'depot' ? 'depot' : 'hub', selected: agents[homing]?.home === s.id, title: `${s.id} · 다른 차량 등록 파일의 거점` });
+  }
+  const onPoint = (k) => {
+    if (homing === null) return setSelSite(Number(k));
+    setHome(homing, k.startsWith('other:') ? k.slice(6) : sites[Number(k)].id);
+    setHoming(null);
+  };
   const used = new Set(state.files.filter((f) => f.doc?.kind === 'Assignment').flatMap((f) => f.doc.entries || []).flatMap((e) => e.agents || []));
 
   return (
@@ -54,10 +59,10 @@ export function FleetEditor({ file }) {
         <div class="toolbar">
           <span>거점 추가:</span>
           <div class="seg">
-            <button class={adding === 'depot' ? 'on' : ''} onClick={() => setAdding(adding === 'depot' ? null : 'depot')}>
+            <button class={adding === 'depot' ? 'on' : ''} onClick={() => (setHoming(null), setAdding(adding === 'depot' ? null : 'depot'))}>
               차고지
             </button>
-            <button class={adding === 'robotBase' ? 'on' : ''} onClick={() => setAdding(adding === 'robotBase' ? null : 'robotBase')}>
+            <button class={adding === 'robotBase' ? 'on' : ''} onClick={() => (setHoming(null), setAdding(adding === 'robotBase' ? null : 'robotBase'))}>
               로봇 거점
             </button>
           </div>
@@ -67,13 +72,13 @@ export function FleetEditor({ file }) {
         </div>
         <MapView
           frame={frame}
-          fitKey={file.path}
+          fitKey={`${file.path}:${homing !== null}`}
           points={points}
           onMapClick={addSite}
-          onPointClick={(k) => setSelSite(Number(k))}
+          onPointClick={onPoint}
           onPointDrag={(k, lat, lon) => up((d) => (d.sites[Number(k)].location = frame.location(lat, lon)))}
-          onPointContext={(k) => up((d) => d.sites.splice(Number(k), 1))}
-          hint={adding ? '지도를 눌러 거점 위치 지정' : '거점은 끌어서 옮기고 우클릭으로 삭제합니다'}
+          onPointContext={(k) => homing === null && up((d) => d.sites.splice(Number(k), 1))}
+          hint={homing !== null ? `${agents[homing]?.id}의 소속 거점을 지도에서 누르세요` : adding ? '지도를 눌러 거점 위치 지정' : '거점은 끌어서 옮기고 우클릭으로 삭제합니다'}
         />
         <MapOrigin mapId={mapId} />
       </div>
@@ -135,10 +140,10 @@ export function FleetEditor({ file }) {
           <h3>
             차량·로봇
             <span class="h-btns">
-              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('pbv', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'depot')?.id))))}>
+              <button class="small" onClick={() => (setHoming(null), setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('pbv', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'depot')?.id))))}>
                 + PBV
               </button>
-              <button class="small" onClick={() => (setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('robot', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'robotBase')?.id))))}>
+              <button class="small" onClick={() => (setHoming(null), setOpen(agents.length), up((d) => (d.agents ||= []).push(newAgent('robot', new Set(registry.agents.keys()), sites.find((s) => s.kind === 'robotBase')?.id))))}>
                 + 배송로봇
               </button>
             </span>
@@ -153,25 +158,25 @@ export function FleetEditor({ file }) {
               const bad = issuesAt(issues, 'agents', i);
               return (
                 <div class={`card${bad.length ? ' bad' : ''}`}>
-                  <div class="card-head" onClick={() => setOpen(open === i ? null : i)}>
+                  <div class="card-head" onClick={() => toggleCard(i)}>
                     <span class={`badge ${a.type}`}>{TYPE_LABEL[a.type] || a.type}</span>
                     <b class="mono">{a.id}</b>
                     <span>{a.name}</span>
                     <span class="muted">
                       {a.type === 'pbv' ? `정원 ${a.passengerCapacity ?? '?'}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}` : ''}
-                      {a.home ? ` · ${a.home}` : ''}
+                      {a.home ? ` · ${registry.sites.get(a.home)?.name || a.home}` : ' · 소속 거점 없음'}
                       {used.has(a.id) ? ' · 할당됨' : ''}
                       {` · ${oddText(a.odd)}`}
                     </span>
                     <span class="grow" />
-                    <button class="icon danger" title="삭제" onClick={(e) => (e.stopPropagation(), up((d) => d.agents.splice(i, 1)), setOpen(null))}>
+                    <button class="icon danger" title="삭제" onClick={(e) => (e.stopPropagation(), up((d) => d.agents.splice(i, 1)), setOpen(null), setHoming(null))}>
                       ✕
                     </button>
                   </div>
                   {bad.map((x) => (
                     <div class="err">{x.msg}</div>
                   ))}
-                  {open === i && <AgentForm a={a} i={i} up={up} siteOpts={siteOpts} />}
+                  {open === i && <AgentForm a={a} i={i} up={up} homing={homing === i} setHoming={(on) => (setAdding(null), setHoming(on ? i : null))} setHome={(v) => setHome(i, v)} />}
                 </div>
               );
             })}
@@ -182,7 +187,7 @@ export function FleetEditor({ file }) {
   );
 }
 
-function AgentForm({ a, i, up, siteOpts }) {
+function AgentForm({ a, i, up, homing, setHoming, setHome }) {
   const set = (fn) => up((d) => fn(d.agents[i]));
   return (
     <div class="grid card-body">
@@ -213,9 +218,7 @@ function AgentForm({ a, i, up, siteOpts }) {
           }
         />
       </Field>
-      <Field label="소속 거점">
-        <Select value={a.home} options={siteOpts} placeholder="없음" onChange={(v) => set((x) => setOrDelete(x, 'home', v))} />
-      </Field>
+      <HomePick agent={a} onChange={setHome} picking={homing} setPicking={setHoming} />
       <Field label="능력" wide hint="할당할 때 서비스에 필요한 능력이 있는지 확인합니다">
         <Chips value={a.capabilities} options={CAPABILITIES[a.type] || []} onChange={(v) => set((x) => (x.capabilities = v))} />
       </Field>

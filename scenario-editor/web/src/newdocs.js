@@ -59,6 +59,14 @@ export function newFleet(taken) {
   return { apiVersion: API, kind: 'Fleet', metadata: { id: unique('fleet-new', taken), title: '새 차량 등록' }, sites: [], agents: [] };
 }
 
+// 차고지(depot)·로봇 거점(robotBase). taken: 모든 차량 파일의 거점 id
+export function newSite(kind, taken, location) {
+  const [prefix, word] = kind === 'depot' ? ['depot', '차고지'] : ['base', '로봇 거점'];
+  let n = 1;
+  while (taken.has(`${prefix}-${pad(n)}`)) n++;
+  return { id: `${prefix}-${pad(n)}`, name: `${word} ${n}`, kind, location };
+}
+
 const SERVICE_BASE = {
   'pbv-route': { id: 'pbv-new', title: '새 PBV 노선 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },
   drt: { id: 'drt-new', title: '새 호출형 서비스', odd: { zones: ['road-zone'], timeOfDay: ['day'], weather: ['clear'] } },

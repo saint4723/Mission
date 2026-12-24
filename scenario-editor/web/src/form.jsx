@@ -110,3 +110,21 @@ export function setOrDelete(obj, key, v) {
   if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) delete obj[key];
   else obj[key] = v;
 }
+
+// 누르면 켜지고 꺼지는 카드 (차량 할당의 차량 카드와 같은 모양). radio면 하나만 고르는 목록의 둥근 표시
+export function PickCard({ on, warned, onClick, title, tag, radio, children }) {
+  return (
+    <button type="button" class={`vehicle${on ? ' on' : ''}${warned ? ' warned' : ''}${radio ? ' radio' : ''}`} aria-pressed={on} onClick={onClick}>
+      <span class="check" aria-hidden="true">
+        {on ? '✓' : ''}
+      </span>
+      <span class="v-main">
+        <b>
+          {title}
+          {tag && <span class="v-tag">{tag}</span>}
+        </b>
+        {children}
+      </span>
+    </button>
+  );
+}
