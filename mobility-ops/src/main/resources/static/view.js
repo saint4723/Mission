@@ -4,15 +4,20 @@ import { $, WORLD, el, paint } from './common.js';
 export const SIMULATION = WORLD !== '/api';
 let alerts = 0; // 시뮬레이션을 보는 동안에도 실제 운영의 경고는 알린다
 
-function draw() {
+/** 고르는 단추를 그린다. 주소가 바뀌면 다시 부른다 */
+export function drawView() {
   const choice = (name, href, on) => {
     const a = el('a', { href, textContent: name });
     if (on) a.setAttribute('aria-current', 'true');
     return a;
   };
-  paint('view', alerts, () => [
-    choice('실제 운영' + (alerts ? ` (경고 ${alerts}건)` : ''), location.pathname, !SIMULATION),
-    choice('시뮬레이션', location.pathname + '?view=simulation', SIMULATION)]);
+  const query = new URLSearchParams(location.search); // 보던 종류는 그대로 두고 바꾼다
+  query.delete('view');
+  const real = query.toString();
+  query.set('view', 'simulation');
+  paint('view', [alerts, real], () => [
+    choice('실제 운영' + (alerts ? ` (경고 ${alerts}건)` : ''), location.pathname + (real ? '?' + real : ''), !SIMULATION),
+    choice('시뮬레이션', location.pathname + '?' + query, SIMULATION)]);
   $('view').classList.toggle('calling', alerts > 0);
 }
 
@@ -20,12 +25,12 @@ async function watchReal() {
   const r = await fetch('/api/snapshot?after=' + Number.MAX_SAFE_INTEGER).catch(() => null);
   if (!r?.ok) return;
   alerts = (await r.json()).alerts.length;
-  draw();
+  drawView();
 }
 
 export function startView() {
   document.body.classList.toggle('simulating', SIMULATION);
-  draw();
+  drawView();
   if (!SIMULATION) return;
   watchReal();
   setInterval(watchReal, 5000);

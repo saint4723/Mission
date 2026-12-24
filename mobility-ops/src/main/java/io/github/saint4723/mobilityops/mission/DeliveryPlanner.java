@@ -54,6 +54,7 @@ public class DeliveryPlanner {
 
         Mission.Delivery d = new Mission.Delivery();
         d.no = no;
+        d.requestedAt = now;
         if (q.pickup() != null) {
             d.pickupX = q.pickup().x();
             d.pickupY = q.pickup().y();

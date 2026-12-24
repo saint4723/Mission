@@ -14,21 +14,22 @@
     <span id="net" role="status"></span>
   </header>
   <div id="viewing" role="status"></div>
+  <nav id="kinds" aria-label="볼 서비스 종류"></nav>
   <section id="top" aria-label="조치할 일">
     <div id="alerts" aria-live="polite"></div>
     <div id="links"></div>
   </section>
   <main>
     <section class="side" aria-label="서비스">
-      <h1>서비스 관제</h1>
+      <h1 id="title">서비스 관제</h1>
       <div id="summary"></div>
       <div id="services"><p class="soft">서비스를 불러오는 중입니다.</p></div>
       <div id="scenarioError" class="ALERT" role="alert"></div>
+      <div id="vehicles"></div>
     </section>
     <div id="map" aria-label="지도"></div>
     <section class="side" aria-label="임무와 기록">
-      <div id="requests"></div>
-      <h2 id="missionTitle">임무</h2>
+      <h2 id="missionTitle">들어온 요청</h2>
       <div id="missions"></div>
       <h2>기록</h2>
       <ol id="events"></ol>

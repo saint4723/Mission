@@ -5,6 +5,7 @@ import { watch, post } from './live.js';
 import { wireClock, showClock } from './clock.js';
 import { drawMap, drawCars, drawRequests } from './map.js';
 import { missionList, eventList } from './missions.js';
+import { setPlaces, placesVersion } from './places.js';
 import { requestForms, fillRequests } from './requests.js';
 import { editButton, editorLine, folderOf, watchScenarios } from './editor.js';
 
@@ -105,9 +106,9 @@ function show() {
   }) : el('p', { class: 'soft', textContent: '지금까지 문제가 없습니다.' })));
   const service = live.services.find((r) => r.id === picked());
   $('missionTitle').textContent = service ? `임무: ${service.title}` : '임무';
-  paint('missions', missions, () => (missions.length ? missionList(missions) : el('p', { class: 'soft', textContent: '이 날짜에 운행할 임무가 없습니다. 호출과 배송은 왼쪽에서 요청을 넣고, 노선은 배정표의 기간과 요일을 확인하세요.' })));
+  paint('missions', [missions, placesVersion], () => (missions.length ? missionList(missions, live.services) : el('p', { class: 'soft', textContent: '이 날짜에 운행할 임무가 없습니다. 호출과 배송은 왼쪽에서 요청을 넣고, 노선은 배정표의 기간과 요일을 확인하세요.' })));
   drawRequests(missions);
-  drawMap(live.config.version, missions, fillRequests).catch(() => {});
+  drawMap(live.config.version, missions, (d) => (fillRequests(d), setPlaces(d))).catch(() => {});
 }
 
 const vehicle = (v) => el('div', { class: 'row line' },
@@ -116,7 +117,7 @@ const vehicle = (v) => el('div', { class: 'row line' },
 
 async function start() {
   await openPage();
-  requestForms($('requests'), true);
+  requestForms($('requests'));
   wireClock(run);
   $('service').onchange = () => pick(picked());
   reload = watchScenarios((s, w) => {

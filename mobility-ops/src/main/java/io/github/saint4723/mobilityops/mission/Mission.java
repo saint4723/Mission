@@ -49,6 +49,7 @@ public class Mission {
     /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
     public abstract static class Request {
         public int no;
+        public Instant requestedAt; // 요청을 받은 때. 이 값을 적기 전에 받은 요청은 null
         public String pickupName;
         public double pickupX, pickupY, destX, destY;
         public Instant deadline; // 배송은 전달 기한, 호출은 탑승 예정 시각
