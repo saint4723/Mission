@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -15,6 +17,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import io.github.saint4723.mobilityops.fleet.Agent;
+import io.github.saint4723.mobilityops.link.Step;
 import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
@@ -95,6 +99,20 @@ class RoadDayTest extends PlatformTest {
         assertTrue(engine.missions().stream().filter(m -> m.call != null).anyMatch(m -> m.call.result == Result.DELIVERED), log());
         assertTrue(engine.missions().stream().filter(m -> m.call != null && m.call.result == Result.DELIVERED && !m.call.riskNotified)
                 .allMatch(m -> m.call.boardedAt.getEpochSecond() - m.call.deadline.getEpochSecond() < 240), log());
+    }
+
+    /** 서비스 에디터가 필요한 차량 수를 셀 때와 한 회차의 시간이 같은지. 값은 scenario-editor/web/test/crew.test.mjs와 맞춘다 */
+    @Test
+    void aTripTakesAsLongAsTheEditorSays() {
+        platform.reset(TUESDAY.withHour(6));
+        Mission m = engine.missions().stream().filter(x -> "pbv-weekday-commute".equals(x.serviceId)).findFirst().orElseThrow();
+        List<Step> trip = m.tasks.stream().flatMap(t -> t.steps.stream()).filter(s -> s.trip() != null && s.trip() == 0 && s.type() != Step.Type.WAIT_UNTIL).toList();
+        Agent a = platform.config().agents().get("PBV-01");
+        for (var want : Map.of(30.0, 2448L, 40.0, 2029L, 50.0, 1763L).entrySet()) {
+            Agent v = new Agent(a.id(), a.type(), a.name(), a.capabilities(), a.passengerCapacity(), a.home(), a.homeX(), a.homeY(),
+                    new Agent.Odd(a.odd().zones(), a.odd().timeOfDay(), a.odd().weather(), want.getKey()), a.cargo());
+            assertEquals(want.getValue(), travel.finish(Instant.EPOCH, trip.getFirst().x(), trip.getFirst().y(), trip, 0, trip.size(), v).getEpochSecond(), want.getKey() + "km/h");
+        }
     }
 
     @Test

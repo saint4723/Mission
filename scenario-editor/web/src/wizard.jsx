@@ -16,6 +16,7 @@ import { DepotPick, BasePick, addDepot, homesOf, homesText, isUnsavedSite, moveS
 import { newRoute, newAssignment } from './newdocs.js';
 import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, SERVICE_NEEDS, METHOD_LABEL, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps, methodFits, methodHubText } from './rules.js';
 import { saveAll } from './save.js';
+import { CrewNote, crewOf, shortBy } from './crewui.jsx';
 
 export const TYPE_INFO = {
   'pbv-route': { label: 'PBV 노선', long: 'PBV 노선 서비스', cls: 'pbv', agentWord: '차량', desc: '저장한 노선을 시간표대로 반복 운행합니다. 플랫폼이 날마다 운행 임무를 만듭니다.', steps: ['노선', '운행 시간·배차 간격', '정원·차고지', '차량 할당', '확인'] },
@@ -88,14 +89,15 @@ export function serviceStatus(f) {
   // 종류마다 한 대는 있어야 한다 (연계는 PBV와 로봇 둘 다)
   const lack = Object.keys(SERVICE_NEEDS[KIND_OF_SERVICE_TYPE[doc.serviceType]]).filter((t) => !agents.some((id) => ctx.registry.agents.get(id)?.type === t));
   const lackWord = !agents.length || lack.length > 1 ? info.agentWord : TYPE_WORD[lack[0]];
+  const short = agents.length ? shortBy(crewOf(doc)) : 0; // 배차 간격에 모자라는 차량 수
   const checks = [
     { label: labels[0], ok: first && !bad.has(0) },
     { label: labels[1], ok: (doc.hours || []).length > 0 && !bad.has(1) },
     { label: labels[2], ok: !bad.has(2) },
-    { label: info.agentWord, ok: agents.length > 0 && !lack.length && !bad.has(3) },
+    { label: info.agentWord, ok: agents.length > 0 && !lack.length && !short && !bad.has(3) },
   ];
   const n = f.issues.length + assignIssues.length;
-  const badge = n ? { text: `확인 필요 ${n}건`, cls: 'bad' } : !agents.length || lack.length ? { text: `${lackWord} 미할당`, cls: 'warn' } : checks.every((c) => c.ok) ? { text: '설정 완료', cls: 'ok' } : { text: '설정 중', cls: 'warn' };
+  const badge = n ? { text: `확인 필요 ${n}건`, cls: 'bad' } : !agents.length || lack.length ? { text: `${lackWord} 미할당`, cls: 'warn' } : short ? { text: `차량 ${short}대 모자람`, cls: 'warn' } : checks.every((c) => c.ok) ? { text: '설정 완료', cls: 'ok' } : { text: '설정 중', cls: 'warn' };
   return { checks, badge, agents };
 }
 
@@ -113,12 +115,13 @@ export function ServiceWizard({ path, step, setStep, onClose, onOpenRoute, onOpe
   const info = TYPE_INFO[doc.serviceType];
   const badSteps = new Set(f.issues.map((i) => stepOf(i.path)));
   if (assignmentIssues(doc).length) badSteps.add(3);
+  const short = shortBy(crewOf(doc)) > 0;
   const last = info.steps.length - 1;
   const related = relatedPaths(f);
-  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} info={info} badSteps={badSteps} last={last} related={related} key={f.path} />;
+  return <WizardBody f={f} step={step} setStep={setStep} onClose={onClose} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} info={info} badSteps={badSteps} short={short} last={last} related={related} key={f.path} />;
 }
 
-function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, info, badSteps, last, related }) {
+function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, info, badSteps, short, last, related }) {
   const doc = f.doc;
   const draw = useDraw(doc);
   const [placing, setPlacing] = useState(false); // 새 차고지를 지도에 찍는 중
@@ -136,6 +139,7 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpe
                 <span class="num">{i + 1}</span>
                 {s}
                 {badSteps.has(i) && <span class="dot bad" title="확인할 오류가 있음" />}
+                {i === 3 && short && !badSteps.has(i) && <span class="dot warn" title="배차 간격에 비해 차량이 모자람" />}
               </button>
             </li>
           ))}
@@ -147,7 +151,7 @@ function WizardBody({ f, step, setStep, onClose, onOpenRoute, onOpenRelay, onOpe
           <h2 class="step-title">
             {step + 1}. {info.steps[step]}
           </h2>
-          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} draw={draw} placing={placing} setPlacing={setPlacing} />
+          <StepBody f={f} step={step} onOpenRoute={onOpenRoute} onOpenRelay={onOpenRelay} onOpenSite={onOpenSite} onShowFile={onShowFile} setStep={setStep} draw={draw} placing={placing} setPlacing={setPlacing} />
           <div class="wiz-foot">
             <button disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
@@ -240,7 +244,7 @@ function RouteMap({ svc, picking, placing, setPlacing, onOpenSite }) {
   );
 }
 
-function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, draw, placing, setPlacing }) {
+function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, setStep, draw, placing, setPlacing }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const issues = f.issues;
@@ -269,6 +273,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, d
             </Field>
           </div>
         )}
+        {t === 'pbv-route' && <CrewNote doc={doc} dayText={dayText} onAssign={() => setStep(3)} />}
       </>
     );
   }
@@ -680,6 +685,7 @@ function VehicleStep({ f }) {
       <p class="muted small">
         기간·요일·시간대별로 이 서비스에 쓸 {info.agentWord}을 고릅니다. 그 안에서 어느 {info.agentWord}을 보낼지는 플랫폼이 실시간으로 정합니다.
       </p>
+      {doc.serviceType === 'pbv-route' && <CrewNote doc={doc} dayText={dayText} />}
       <Field label="할당 파일 (기간)">
         <Select value={target.path} options={files.map((x) => [x.path, `${x.doc.metadata?.title || x.doc.metadata?.id} · ${x.doc.validFrom}~${x.doc.validTo}`])} onChange={setPick} />
       </Field>
@@ -852,6 +858,8 @@ function ReviewStep({ f, onShowFile }) {
   }
   rows.push(['ODD', odd ? `${odd.zones.map((z) => ctx.registry.zones.get(z)?.name || z).join(', ')}${odd.timeOfDay ? ` · ${odd.timeOfDay.map((x) => TIME_LABEL[x]).join('·')}` : ''}${odd.weather ? ` · ${odd.weather.map((x) => WEATHER_LABEL[x]).join('·')}` : ''}` : '없음']);
   rows.push([info.agentWord, st.agents.join(', ') || '미할당']);
+  const crew = crewOf(doc);
+  if (crew) rows.push(['필요한 차량', `${crew.need}대${st.agents.length && crew.gaps.length ? ` · 배정이 ${shortBy(crew)}대 모자람` : ''}`]);
   const all = [...f.issues, ...assignmentIssues(doc)];
   return (
     <div>

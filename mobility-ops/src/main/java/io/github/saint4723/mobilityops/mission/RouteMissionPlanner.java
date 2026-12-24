@@ -7,6 +7,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,7 +63,7 @@ public class RouteMissionPlanner {
         return out;
     }
 
-    /** 한 회차를 도는 시간에 비해 차량이 모자라면 그 내용을, 아니면 null을 돌려준다. */
+    /** 한 회차를 도는 시간에 비해 차량이 모자라면 그 내용을, 아니면 null을 돌려준다. 서비스 에디터(scenario-editor/web/src/crew.js)도 같은 계산을 한다. */
     private String shortage(Mission m, Agent a, double headway) {
         List<Step> trip = m.tasks.stream().flatMap(t -> t.steps.stream()).filter(s -> s.trip() != null && s.trip() == 0 && s.type() != Step.Type.WAIT_UNTIL).toList();
         if (trip.isEmpty()) return null;
@@ -102,7 +103,8 @@ public class RouteMissionPlanner {
         m.allowedAgents = new ArrayList<>(agents);
         m.serviceOdd = ConfigSnapshot.odd(Docs.map(svc, "odd"));
         TemplateExpander.expand(m, tpl, params, route, Docs.num(Docs.get(cfg.zones().get(Docs.str(route, "odd")), "maxSpeedKph")));
-        m.warning = shortage(m, cfg.agents().get(agents.getFirst()), headway);
+        // 차량마다 속도가 다르면 가장 느린 차량이 도는 시간으로 본다
+        m.warning = shortage(m, agents.stream().map(cfg.agents()::get).min(Comparator.comparingDouble(Agent::maxSpeedKph)).orElseThrow(), headway);
         out.add(m);
     }
 }
