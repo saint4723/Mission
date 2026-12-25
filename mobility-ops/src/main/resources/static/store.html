@@ -13,6 +13,14 @@
     <p id="status" aria-live="polite">불러오는 중</p>
     <div id="error" class="ALERT" role="alert"></div>
     <div id="orders"></div>
+    <form id="adForm" class="request" hidden>
+      <h2>노선 승객에게 상품 소개</h2>
+      <p class="soft">정류장과 차 안의 화면, 좌석을 예약한 승객의 화면에 보입니다. 승객은 돌아오는 편에서 내릴 때에 맞춰 정류장 옆 보관함으로 주문합니다.</p>
+      <label for="ad">소개 (60자까지)</label>
+      <input id="ad" type="text" maxlength="60">
+      <div class="actions"><button type="submit">올리기</button><button id="adOff" type="button">내리기</button></div>
+      <p id="adNow" class="soft" role="status"></p>
+    </form>
     <p id="net" role="status"></p>
   </main>
   <script src="store.js"></script>

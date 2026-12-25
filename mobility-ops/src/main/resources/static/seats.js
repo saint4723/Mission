@@ -214,6 +214,7 @@ function rideRow(token, v, r, error) {
     el('div', { className: 'row' }, el('b', { textContent: t(r.boardAt, full) }), el('span', { className: 'state s-' + tone, textContent: word + (r.why && r.state !== 'NO_SHOW' && r.state !== 'CANCELLED' ? ` (${r.why})` : '') })),
     el('div', { textContent: `${r.from}에서 ${r.to}까지, ${t(r.alightAt)} 도착` }),
     r.eta ? el('div', { className: 'soft', textContent: `${r.state === 'BOARDED' ? r.to : r.from} 도착 예상 ${t(r.eta)}${r.vehicle ? `, 차량 ${r.vehicle}` : ''}` }) : null,
+    ...r.orders.map((o, i) => el('div', {}, el('a', { href: '/track.html#' + o, textContent: `내릴 때에 맞춘 주문${r.orders.length > 1 ? ` ${i + 1}` : ''} 보기` }))),
     r.change ? el('div', { className: 'WARN', textContent: `시각표 변경: ${r.change}. ${t(r.changeBy, full)}까지 골라 주세요. 고르지 않으면 취소됩니다.` }) : null,
     r.cancellable ? el('div', { className: 'actions' },
       r.change && r.canKeep ? button('바뀐 시각으로 타기', () => change(token, 'change', { ride: r.no, trip: null }, error)) : null,
@@ -222,6 +223,48 @@ function rideRow(token, v, r, error) {
       here && !select ? el('span', { className: 'soft', textContent: '같은 날 옮길 수 있는 운행편이 없습니다.' }) : null,
       here ? button('그만두기', () => { moving = null; drawMine(); }) : null,
       button(r.state === 'WAITING' ? '대기 취소' : '취소', () => confirm(`${t(r.boardAt, full)} ${r.state === 'WAITING' ? '대기를' : '예약을'} 취소할까요?`) && change(token, 'cancel', { ride: r.no }, error))) : null);
+}
+
+/** 가게의 소개와, 돌아오는 편에서 내릴 때에 맞춰 보관함에서 받는 주문 */
+function linked(token, v, error) {
+  const box = el('ul', { className: 'rides', ariaLabel: '가게 소개' });
+  box.append(...v.ads.map((a) => {
+    const place = el('div'), open = el('button', { type: 'button', textContent: '내릴 때에 맞춰 받기' });
+    open.onclick = async () => {
+      open.disabled = true;
+      error.textContent = '';
+      try {
+        const r = await fetch(`/api/seats/${encodeURIComponent(token)}/offers`);
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `불러오지 못했습니다 (${r.status})`);
+        const p = (await r.json()).find((x) => x.service === a.service && x.store === a.store);
+        if (!p || p.offer.why) place.replaceChildren(el('p', { className: 'soft', textContent: p ? p.offer.why : '지금은 맞춰 받을 운행편이 없습니다.' }));
+        else {
+          const items = el('textarea', { rows: 2, maxLength: 300, value: a.text, ariaLabel: '주문 내용' });
+          const go = el('button', { type: 'button', textContent: '주문하기' });
+          go.onclick = async () => {
+            go.disabled = true;
+            error.textContent = '';
+            try {
+              const got = await send(`/${encodeURIComponent(token)}/order`, { service: a.service, store: a.store, items: items.value });
+              try {
+                localStorage.setItem('requests', JSON.stringify([got.token, ...(JSON.parse(localStorage.getItem('requests')) ?? [])].slice(0, 20)));
+              } catch { /* 저장하지 못해도 예약에서 다시 찾을 수 있다 */ }
+              location.href = '/track.html#' + got.token;
+            } catch (x) {
+              error.textContent = reason(x);
+              go.disabled = false;
+            }
+          };
+          place.replaceChildren(el('p', { textContent: `${p.stop} 옆 ${p.offer.lockerName}에서 ${t(p.offer.at)}에 받으세요.` }), items, el('div', { className: 'actions' }, go), el('p', { className: 'soft', textContent: '요금은 아직 계산하지 않습니다. 칸은 주문할 때 잡습니다.' }));
+        }
+      } catch (x) {
+        error.textContent = reason(x);
+      }
+      open.disabled = false;
+    };
+    return el('li', {}, el('div', { className: 'row' }, el('span', {}, el('b', { textContent: a.name }), ' ' + a.text), el('span', { className: 'soft', textContent: '광고' })), el('div', { className: 'actions' }, open), place);
+  }));
+  return box;
 }
 
 function card(token, v) {
@@ -234,6 +277,7 @@ function card(token, v) {
   return el('div', { className: 'card' }, el('div', { className: 'row' }, el('b', { textContent: v.title }), el('span', { className: 'soft', textContent: `${v.no}번` })),
     v.code ? el('div', { className: 'row' }, el('span', { textContent: '승차 번호' }), el('span', { className: 'code', textContent: v.code })) : null,
     list(near),
+    v.ads.length ? linked(token, v, error) : null,
     rest.length ? el('details', {}, el('summary', { textContent: `뒤의 ${rest.length}회 보기` }), list(rest)) : null,
     left.length > 1 ? el('div', { className: 'actions' }, el('button', { type: 'button', textContent: `남은 ${left.length}회 모두 취소`, onclick: () => confirm(`남은 ${left.length}회를 모두 취소할까요?`) && change(token, 'cancel', { ride: null }, error) })) : null,
     error,

@@ -184,7 +184,7 @@ async function load() {
     $('title').textContent = '요청을 찾을 수 없습니다';
     $('status').textContent = '주소가 잘렸거나 지난 요청입니다. 받은 주소를 다시 확인해 주세요.';
     $('when').textContent = '';
-    $('map').hidden = $('cancel').hidden = $('share').hidden = true;
+    $('map').hidden = $('cancel').hidden = $('share').hidden = $('guard').hidden = true;
     drawCodes([]);
     drawChoices([]);
     drawChanges([], false);
@@ -204,6 +204,8 @@ async function load() {
   drawChanges(t.changes, t.call);
   drawOrders(t);
   $('share').hidden = !t.recipient;
+  $('guard').hidden = !t.guardian;
+  if (t.guardian) $('guardian').href = '/guardian.html#' + t.guardian;
   if (t.recipient) $('recipient').href = '/track.html#' + t.recipient;
   $('messages').replaceChildren(...t.messages.toReversed().map((m) => {
     const li = document.createElement('li'), at = document.createElement('time');
@@ -280,6 +282,9 @@ $('apart').onclick = buy(false);
 $('cancel').onclick = async () => {
   if (!confirm($('cancel').dataset.riding ? '여기까지만 갈까요? 가까운 안전한 곳에 내려 드리고 운행을 끝냅니다.' : '이 요청을 취소할까요? 되돌릴 수 없습니다. 이미 실은 화물은 되가져갑니다.')) return;
   await send('cancel', {}, $('cancel'));
+};
+$('unshare').onclick = async () => {
+  if (confirm('보호자에게 그만 보여 줄까요? 이 운행에서는 다시 켤 수 없습니다.')) await send('unshare', {}, $('unshare'));
 };
 timer = setInterval(load, 3000);
 addEventListener('hashchange', () => location.reload());

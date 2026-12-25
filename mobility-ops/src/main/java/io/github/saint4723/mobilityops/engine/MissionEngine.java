@@ -220,7 +220,9 @@ public class MissionEngine {
         if (m.warning != null) event("planWarning", WARN, m, null, null, m.title + ": " + m.warning);
         state(m, State.PLANNED);
         if (m.call != null && m.call.onHold) tell(m, null, m.title + " 접수. 지금 보낼 차량이 없어 기다립니다. 차량이 나는 대로 알리고, " + hm(m.call.latestPickup) + "까지 보내지 못하면 끝냅니다");
-        else if (order != null) tell(m, null, m.title + " 접수. " + order.name + "이(가) 주문을 받으면 알려 드립니다");
+        if (m.call != null) share(m, "차량을 부름. " + (m.call.onHold ? "지금 보낼 차량이 없어 기다리는 중" : (m.call.reservedAt == null ? "" : "예약, ") + "탑승 예정 " + hm(m.call.deadline)));
+        if (m.call != null && m.call.onHold) return;
+        if (order != null) tell(m, null, m.title + " 접수. " + order.name + "이(가) 주문을 받으면 알려 드립니다");
         else if (LockerDesk.awaitingDeposit(m)) askDeposit(m, " 접수. ");
         else if (m.request() != null) tell(m, null, m.title + " 접수" + (m.call == null ? ", " + hm(m.delivery.deadline) + "까지 전달" : (m.call.reservedAt == null ? "" : ". 예약") + ", 탑승 예정 " + hm(m.call.deadline)));
     }
@@ -237,6 +239,23 @@ public class MissionEngine {
             return;
         }
         event("notice", INFO, m, t, t == null ? null : t.agentId, (m.call != null ? "승객" : "고객") + " 알림: " + text);
+    }
+
+    /** 승객이 정한 보호자에게 알린다. 정하지 않았으면 아무 일도 하지 않는다. 보호자에게는 접수, 탑승, 하차와 운행이 달라진 것만 알린다. */
+    private void share(Mission m, String text) {
+        if (m.call == null || m.call.guardianToken == null) return;
+        m.call.guardianNotices.add(new Mission.Notice(now, text));
+        dirty.add(m);
+        event("guardianNotice", INFO, m, null, null, "보호자 알림: " + text);
+    }
+
+    /** 승객이 보호자에게 그만 보여 준다. */
+    public void stopSharing(String missionId) {
+        Mission m = missions.get(missionId);
+        if (m == null || m.call == null || m.call.guardianToken == null) throw new IllegalArgumentException("보호자에게 보여 주고 있지 않습니다");
+        m.call.guardianToken = null;
+        dirty.add(m);
+        event("guardianStopped", INFO, m, null, null, m.title + ": 승객이 보호자에게 그만 보여 주기로 함");
     }
 
     /** 서버를 다시 켰을 때: 진행 중이던 주문을 하던 단계부터 다시 보낸다. */
@@ -457,6 +476,7 @@ public class MissionEngine {
         if (m.delivery != null) m.delivery.orders().stream().filter(o -> !o.loaded && o.state.compareTo(OrderState.ACCEPTED) <= 0).forEach(o -> o.state = OrderState.CANCELLED);
         if (order != null && order.state == OrderState.REJECTED) tell(m, null, order.name + "이(가) 주문을 받지 못해 끝냅니다. 까닭: " + order.reason);
         else if (m.request() != null) tell(m, null, "요청이 취소됨");
+        share(m, "요청이 취소됨");
         event(type, stuck ? ALERT : level, m, null, null, why + (stuck ? ". 화물이 " + (m.relay != null ? m.relay.holder + "에" : "로봇에") + " 실린 채 거점으로 돌아가므로 거점에서 내려야 함" : ""));
         if (parcelAt(m) != null) event("parcelLeft", ALERT, m, null, null, m.title + " 화물이 " + parcelAt(m) + "에 남아 있어 운영자가 찾아야 함");
         state(m, State.CANCELLED);
@@ -520,6 +540,7 @@ public class MissionEngine {
             event("contactChanged", INFO, m, null, null, m.title + ": " + who + (what.equals("pickup") ? m.call != null ? "탑승지를" : "보내는 곳을" : m.call != null ? "하차지를" : "받는 곳을") + " 바꿈");
         }
         Instant at = eta(m);
+        if (m.call != null) share(m, (what.equals("via") ? "경유지를 더함" : what.equals("pickup") ? "탈 곳을 바꿈" : "내릴 곳을 바꿈") + (at == null ? "" : (m.call.onboard ? ". 도착 예상 " : ". 차량 도착 예상 ") + hm(at)));
         tell(m, null, (what.equals("via") ? "경유지를 더함" : what.equals("pickup") ? m.call != null ? "탈 곳을 바꿈" : "보내는 곳을 바꿈. 로봇에 실을 때 쓸 비밀번호도 새로 만듦" : m.call != null ? "내릴 곳을 바꿈" : "받는 곳을 바꿈. 받을 때 쓸 코드도 새로 만듦") + (at == null ? "" : (m.call != null && !m.call.onboard ? ". 차량 도착 예상 " : ". 도착 예상 ") + hm(at)));
     }
 
@@ -660,6 +681,7 @@ public class MissionEngine {
         move(m, "destination", at);
         m.call.endEarly = true;
         event(by.equals("operator") ? "operatorCancel" : "customerCancel", by.equals("operator") ? WARN : INFO, m, ride, ride.agentId, m.title + ": " + (by.equals("operator") ? "운영자" : "승객") + "의 뜻으로 가까운 곳에 내려 줌");
+        share(m, "승객이 중간에 내리기로 함. 가까운 안전한 곳에 내려 줍니다" + (callEta(m) == null ? "" : ". " + hm(callEta(m)) + "쯤 도착"));
         tell(m, ride, "취소를 받음. 가까운 안전한 곳에 내려 드립니다" + (callEta(m) == null ? "" : ". " + hm(callEta(m)) + "쯤 도착"));
     }
 
@@ -738,6 +760,7 @@ public class MissionEngine {
         o.state = OrderState.ACCEPTED;
         o.lateNotified = false;
         o.readyAt = now.plus(Duration.ofMinutes(o.cookMin));
+        if (o.wantedAt != null && o.wantedAt.isAfter(o.readyAt)) o.readyAt = o.wantedAt;
         dirty.add(m);
         Delivery d = m.delivery;
         if (o != d.order) {
@@ -956,7 +979,10 @@ public class MissionEngine {
             case "stay", "leave" -> {
                 if (m == null || m.call != null && !m.call.onboard && !m.call.stranded || m.delivery != null) throw new IllegalArgumentException("차 안에 안내할 승객이 없습니다");
                 String what = action.equals("stay") ? "차 안에서 기다려 주세요" : "안전한 곳으로 내려 주세요";
-                if (m.call != null) tell(m, null, "안전 안내: " + what);
+                if (m.call != null) {
+                    share(m, "승객에게 안전 안내: " + what);
+                    tell(m, null, "안전 안내: " + what);
+                }
                 else {
                     event("notice", INFO, m, null, i.agentId, "승객 알림: 안전 안내: " + what);
                     RunStatus s = currentRun(i.agentId);
@@ -1127,6 +1153,7 @@ public class MissionEngine {
             case REASSIGN -> "다른 차량으로 갈아타기로 함";
             case ALIGHT -> "여기서 내리기로 함";
         });
+        if (choice == Mission.Choice.CONTINUE) share(m, "차량이 고장 나 고칠 때까지 차 안에서 기다립니다");
         if (choice == Mission.Choice.CONTINUE) tell(m, null, "고치면 그대로 갑니다. 기다리는 동안 다시 고를 수 있습니다");
         if (choice == Mission.Choice.ALIGHT) alightHere(m);
     }
@@ -1155,6 +1182,8 @@ public class MissionEngine {
         for (Task t : m.tasks) if (!t.state.isFinal()) finish(t, TaskState.FAILED);
         link.command(agent, VehicleLink.Command.CANCEL_ORDER);
         event("alightedEarly", WARN, m, null, agent, m.title + ": 최대 권한으로 " + agent + "의 문을 열어 승객이 고장 난 곳에서 내림. 가까운 승차점 안내 필요");
+        share(m, "차량이 고장 나 그 자리에서 내립니다");
+        share(m, "하차 완료");
         tell(m, null, "문을 엽니다. 살펴 내려 주세요. 끝내지 못한 운행의 요금은 따로 알려 드립니다");
     }
 
@@ -1524,6 +1553,7 @@ public class MissionEngine {
         m.tasks = new ArrayList<>(m.tasks.stream().filter(o -> o == t || o.state != TaskState.WAITING).toList()); // 남은 일은 없어진다
         for (Task o : m.tasks) if (!o.state.isFinal()) finish(o, TaskState.COMPLETED);
         event(m.call != null ? "passengerNoShow" : "senderNoShow", WARN, m, t, t.agentId, m.title + ": " + (m.call != null ? "승객이 " : "보내는 분이 ") + c.waitMin + "분 동안 나타나지 않아 " + (m.call != null ? "미탑승으로" : "싣지 않고") + " 끝냄");
+        share(m, c.waitMin + "분 동안 기다렸지만 타지 않아 차량이 떠남");
         tell(m, t, c.waitMin + "분 동안 기다렸지만 " + (m.call != null ? "타지 않아 " : "화물을 받지 못해 ") + t.agentId + "가 떠남. 필요하면 다시 " + (m.call != null ? "불러" : "요청해") + " 주세요");
         agents.add(t.agentId);
         for (String a : agents) {
@@ -1657,6 +1687,10 @@ public class MissionEngine {
             c.onboard = true;
             if (c.boardedAt == null) c.boardedAt = now;
             event("passengersBoarded", INFO, m, t, t.agentId, m.title + ": 승객 " + c.passengers + "명이 " + t.agentId + "에 " + (c.stranded ? "옮겨 탐" : "탑승"));
+            Task ride = m.goes(TemplateExpander.ALIGHTING);
+            VehicleState v = fleet.state(t.agentId);
+            Instant at = ride == null || ride == t ? callEta(m) : travel.finish(now, v.x(), v.y(), ride.steps, ride.progress, ride.steps.size(), fleet.agent(t.agentId));
+            share(m, t.agentId + (c.stranded ? "로 갈아탐" : "에 탐") + (at == null ? "" : ". 도착 예상 " + hm(at)));
             c.stranded = false;
             if (c.strandedIn != null) {
                 VehicleState old = fleet.state(c.strandedIn);
@@ -1669,11 +1703,13 @@ public class MissionEngine {
             c.result = c.endEarly ? Result.ALIGHTED : Result.DELIVERED;
             c.finishedAt = now;
             event("passengersAlighted", INFO, m, t, t.agentId, m.title + ": 승객 하차");
+            share(m, "하차 완료");
             tell(m, t, "하차 완료. 이용해 주셔서 고맙습니다");
         }
     }
 
     private void fail(Mission m) {
+        if (m.state != State.CANCELLED && !m.cancelling) share(m, "차량을 보내지 못해 끝남");
         if (m.state != State.CANCELLED && !m.cancelling) tell(m, null, m.call != null ? "차량을 보내지 못함" : "배송하지 못함. 화물은 운영자가 확인하고 있음");
         m.request().result = Result.FAILED;
         m.request().finishedAt = now;
@@ -2072,6 +2108,7 @@ public class MissionEngine {
             if (c.onHold) {
                 c.onHold = false;
                 CallPlanner.promise(m, arrive);
+                share(m, "차량을 찾음. 탑승 예정 " + hm(c.deadline));
             }
             start(m, t);
         } else if (now.isAfter(c.latestPickup)) {
@@ -3338,6 +3375,7 @@ public class MissionEngine {
             event("reassigned", INFO, m, first, pick.get().id(), pick.get().id() + "가 " + r.agentId + "를 대신해 " + m.title + "을 맡음");
             begin(m, first);
             if (from != null) tell(m, first, "로봇이 고장 나 " + pick.get().id() + "가 화물을 넘겨받으러 감");
+            if (m.call != null) share(m, "차량이 고장 나 " + pick.get().id() + "가 대신 감, 도착 예상 " + hm(callEta(m)));
             if (m.call != null) tell(m, first, pick.get().id() + "가 대신 감, 도착 예상 " + hm(callEta(m)));
             r.previousFailed = false;
         } else if (!now.isBefore(r.reassignUntil)) {

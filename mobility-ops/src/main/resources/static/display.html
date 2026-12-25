@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>승객 정보 표시</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="display">
+  <header><h1 id="title">불러오는 중</h1><time id="clock"></time></header>
+  <table><thead><tr><th id="what"></th><th>시각표</th><th>예상</th></tr></thead><tbody id="rows"></tbody></table>
+  <p id="none" hidden></p>
+  <aside id="ad" hidden><b id="adName"></b> <span id="adText"></span><small>광고. 좌석 예약 화면에서 내릴 때에 맞춰 주문할 수 있습니다</small></aside>
+  <p id="net" role="status"></p>
+  <script src="display.js"></script>
+</body>
+</html>

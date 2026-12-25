@@ -39,6 +39,7 @@ public class Reservation {
         public String change; // 무엇이 바뀌었는지
         public boolean canKeep; // 바뀐 대로 그냥 탈 수 있는지
         public boolean soon, hurry, arrived, unmanned, nearing; // 알림을 이미 보냈는지
+        public List<String> orders = new ArrayList<>(); // 내릴 때에 맞춰 낸 주문의 고객 화면 열쇠
         public int lateTold; // 마지막으로 알린 지연(분)
     }
 

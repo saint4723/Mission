@@ -145,6 +145,9 @@ $('timing').onchange = () => {
   }
   drawOpen();
 };
+// 보호자를 정해 둔 것은 이 브라우저에 남겨 다음에 부를 때도 쓴다
+$('guardianOn').checked = localStorage.getItem('guardian') === '1';
+$('guardianOn').onchange = () => localStorage.setItem('guardian', $('guardianOn').checked ? '1' : '');
 const pick = (k) => () => { kind = k; history.replaceState(null, '', '#' + k); if (info) show(); };
 $('tabCall').onclick = pick('call');
 $('tabDelivery').onclick = pick('delivery');
@@ -161,7 +164,7 @@ async function ask(hold) {
   const at = (key) => spot[key] && { lat: spot[key][0], lon: spot[key][1] };
   const shop = kind === 'order' && spot.from ? info.orders.shops[placeAt('from', spot.from)] : null;
   const body = kind === 'order' ? { service: shop?.service, store: shop?.id, items: $('items').value, destination: at('to'), toLocker: lockerOf('to'), handoverMethod: $('orderMethod').value } : kind === 'call'
-    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold }
+    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold, guardian: $('guardianOn').checked }
     : { pickup: at('from'), destination: at('to'), fromLocker: lockerOf('from'), toLocker: lockerOf('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
   $('error').textContent = '';
   $('hold').hidden = true;

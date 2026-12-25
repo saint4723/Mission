@@ -153,8 +153,13 @@ public class Mission {
     public enum Choice { CONTINUE, REASSIGN, ALIGHT }
 
     /** 호출형 운행. 한 팀만 태운다 */
+    /** 사람에게 알린 것 */
+    public record Notice(Instant at, String text) {}
+
     public static class Call extends Request {
         public int passengers;
+        public String guardianToken; // 보호자 화면의 열쇠. 부를 때 보호자를 정하지 않았거나 그만 보여 주기로 했으면 null
+        public List<Notice> guardianNotices = new ArrayList<>(); // 보호자에게 알린 것
         public Instant reservedAt; // 바로 부른 호출이면 null
         public String plannedAgent; // 탑승 시각을 약속할 때 가기로 정한 차량. 예약이면 null
         public boolean onHold; // 보낼 차량이 없어 고객이 기다리기로 함
@@ -252,6 +257,7 @@ public class Mission {
         public OrderState state = OrderState.REQUESTED;
         public Instant askedAt;
         public int cookMin; // 조리 시간(분). 받아들일 때 가맹점이 정한다
+        public Instant wantedAt; // 연계 주문이면 조리를 끝내면 좋은 때. 노선 승객이 내릴 때에 맞춘다
         public Instant readyAt; // 조리가 끝날 때
         public Instant callAt; // 이때부터 로봇을 찾는다. 조리가 끝날 때 닿게 한다
         public String reason; // 받지 않은 까닭

@@ -35,7 +35,8 @@ public class StoreController {
     /** code: 로봇에 넣을 비밀번호, 아직 쓸 일이 없으면 null. returning: 돌아온 물품을 받을 때. canDeclare: 문이 열려 있어 다 옮겼다고 알릴 수 있는지 */
     public record OrderView(String missionId, int no, String title, String items, OrderState state, Instant askedAt, int cookMin, Instant readyAt, String robot, String note, String code, boolean returning, boolean canDeclare) {}
 
-    public record StoreView(String name, Instant now, List<OrderView> orders) {}
+    /** ad: 노선 승객에게 보이고 있는 상품 소개, 없으면 null */
+    public record StoreView(String name, String ad, Instant now, List<OrderView> orders) {}
 
     private PlatformService.Shop shop(String token) {
         return platform.shops().stream().filter(s -> s.token().equals(token)).findFirst().orElse(null);
@@ -56,7 +57,7 @@ public class StoreController {
         });
         List<OrderView> shown = new ArrayList<>(all.stream().filter(o -> o.note() == null).sorted(Comparator.comparing(OrderView::askedAt)).toList());
         shown.addAll(all.stream().filter(o -> o.note() != null).sorted(Comparator.comparing(OrderView::askedAt).reversed()).limit(SHOW_DONE).toList());
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new StoreView(s.name(), platform.now(), shown));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new StoreView(s.name(), s.ad(), platform.now(), shown));
     }
 
     /** note가 있으면 가게가 더 할 일이 없는 주문이다 */
@@ -69,6 +70,21 @@ public class StoreController {
                 : open || o.state == OrderState.REQUESTED ? null : o.loaded ? m.cancelled && no == 0 ? "취소되어 돌려받음" : "로봇에 실음" : m.state.isFinal() ? "끝남" : null;
         String robot = m.tasks.getFirst().agentId;
         return new OrderView(m.id, no, m.title, o.items, o.state, o.askedAt, o.cookMin, o.readyAt, robot, note, open ? c.code : null, returning, open && c.phase == Mission.Contact.Phase.OPEN);
+    }
+
+    public record Ad(String text) {}
+
+    /** 노선 승객에게 보일 상품 소개를 올리거나, 비워서 내린다 */
+    @PostMapping(path = "/api/store/{token}/ad", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> ad(@PathVariable String token, @RequestBody Ad q) {
+        PlatformService.Shop s = shop(token);
+        if (s == null) return ResponseEntity.notFound().build();
+        try {
+            platform.advertise(s, q.text());
+            return ResponseEntity.ok(Map.of());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
     }
 
     /** cookMin: 받아들일 때의 조리 시간(분), reason: 받지 않는 까닭 */
