@@ -39,6 +39,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
@@ -297,6 +298,7 @@ public class PlatformService {
         fleet.replaceAll(agents);
         sim.retain(agents.stream().map(Agent::id).collect(Collectors.toSet()));
         for (Agent a : agents) if (!time.real() || props.virtual(a.id())) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
+        sim.placeLockers(r.snapshot().lockers().keySet().stream().filter(id -> !time.real() || props.virtual(id)).collect(Collectors.toSet()));
         sim.advance(0, now, fleet);
         travel.use(r.snapshot().roads());
         config = r.snapshot();
@@ -508,7 +510,7 @@ public class PlatformService {
     public synchronized String order(DeliveryPlanner.Request q) {
         accepting(q.serviceId());
         save(true); // 번호를 DB에서 세므로 먼저 저장한다
-        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
+        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1, engine.lockers());
         if (m.delivery.simNoRecipient) sim.person(m.id, SimulatorLink.Person.ABSENT);
         engine.add(m);
         save(true);
@@ -647,14 +649,14 @@ public class PlatformService {
     public synchronized String order(DeliveryPlanner.Order q) {
         accepting(q.serviceId());
         save(true);
-        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
+        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1, engine.lockers());
         engine.add(m);
         save(true);
         return m.id;
     }
 
     private DeliveryPlanner.Order beside(Mission m, String storeId, String items, boolean simAccepts) {
-        return new DeliveryPlanner.Order(m.serviceId, storeId, items, new DeliveryPlanner.Point(m.delivery.destX, m.delivery.destY), m.delivery.handoverMethod, simAccepts);
+        return new DeliveryPlanner.Order(m.serviceId, storeId, items, new DeliveryPlanner.Point(m.delivery.destX, m.delivery.destY), m.delivery.handoverMethod, simAccepts, m.delivery.to == null ? null : m.delivery.to.locker);
     }
 
     private Mission delivery(String id) {
@@ -693,7 +695,7 @@ public class PlatformService {
         Mission m = delivery(id);
         Mission.StoreOrder o = m.delivery.orders().get(no);
         save(true);
-        Mission extra = deliveries.plan(config, beside(m, o.store, o.items, false), now, run, store.requests(run, "delivery") + 1);
+        Mission extra = deliveries.plan(config, beside(m, o.store, o.items, false), now, run, store.requests(run, "delivery") + 1, engine.lockers());
         engine.add(extra);
         engine.acceptOrder(extra.id, 0, o.cookMin);
         o.movedTo = extra.delivery.token;
@@ -722,7 +724,7 @@ public class PlatformService {
     public synchronized String relay(RelayPlanner.Request q) {
         accepting(q.serviceId());
         save(true);
-        RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, engine.lockerUse());
+        RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, engine.lockers());
         Mission best = null;
         Instant soonest = null;
         for (Mission m : options.missions()) {
@@ -818,11 +820,27 @@ public class PlatformService {
     /**
      * 요청의 접점을 바꾼다.
      *
-     * @param what destination, pickup(호출만), via(호출만, 경유지를 더함)
+     * @param what   destination, pickup, via(호출만, 경유지를 더함)
+     * @param locker 배송의 접점을 무인보관함으로 바꾸면 그 id
      */
-    public synchronized void change(String id, String what, DeliveryPlanner.Point to, boolean operator) {
-        engine.change(id, what, to, operator);
+    public synchronized void change(String id, String what, DeliveryPlanner.Point to, String locker, boolean operator) {
+        engine.change(id, what, to, locker, operator);
         save(true);
+    }
+
+    public void change(String id, String what, DeliveryPlanner.Point to, boolean operator) {
+        change(id, what, to, null, operator);
+    }
+
+    /** 현장을 확인한 운영자가 보관함에서 풀리지 않은 인계를 끝낸다. */
+    public synchronized void settleLocker(String id) {
+        engine.settleLocker(id);
+        save(true);
+    }
+
+    /** 이 크기와 온도의 물품을 넣을 빈 칸이 있는 보관함. (x, y)에서 가까운 순서 */
+    public synchronized List<Lockers.Offer> lockerOffers(String serviceId, String size, String temperature, double x, double y) {
+        return config == null ? List.of() : Lockers.offers(config, serviceId, size, temperature, x, y, engine.lockers(), now);
     }
 
     /** 고객이 경유지에서 문을 열라고 한다. */

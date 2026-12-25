@@ -43,6 +43,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -86,9 +87,9 @@ public class ApiController {
 
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
-    /** requestedAt: 요청을 받은 때. 노선 임무이면 null */
+    /** requestedAt: 요청을 받은 때. 노선 임무이면 null. lockerStuck: 사람이 보관함에서 하는 인계가 풀리지 않아 운영자가 확인해야 하는지 */
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt, Instant requestedAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts, List<String> changes) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts, List<String> changes, boolean lockerStuck) {}
 
     /** 사람과 만나 화물을 넘기거나 태우는 곳. code: 현장요원이나 거점 직원이 쓸 코드. 고객의 코드는 보이지 않는다 */
     public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, Instant waitUntil, String code) {}
@@ -102,7 +103,10 @@ public class ApiController {
 
     /** eta: 전달을 마칠 것으로 보이는 시각 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
-                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders) {}
+                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders, List<CellView> cells) {}
+
+    /** 이 배송이 잡아 둔 무인보관함 칸. use: 보내는 칸, 받는 칸, 되돌려 놓은 칸. keepUntil: 이때까지 꺼내야 함 */
+    public record CellView(String use, String place, boolean full, Instant keepUntil) {}
 
     /** 가맹점에 낸 주문. no로 가리킨다 */
     public record OrderView(int no, String store, String items, Mission.StoreOrder.OrderState state, int cookMin, Instant readyAt, String reason, boolean loaded) {}
@@ -241,7 +245,8 @@ public class ApiController {
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().filter(t -> !t.released || t.name == null).map(t -> view(m, t)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
-                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList(), Stream.of("destination", "pickup", "via").filter(w -> (m.call != null || w.equals("destination")) && MissionEngine.canChange(m, w)).toList());
+                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList(), Stream.of("destination", "pickup", "via").filter(w -> MissionEngine.canChange(m, w)).toList(),
+                !m.state.isFinal() && Lockers.DESK.stream().map(m.contacts::get).anyMatch(c -> c != null && c.escalated && c.phase != Mission.Contact.Phase.DONE));
     }
 
     private TripView view(Mission m, Mission.Trip t) {
@@ -264,7 +269,8 @@ public class ApiController {
     private DeliveryView view(Mission m, Mission.Delivery d) {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
-                d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt, orders(d));
+                d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt, orders(d), m.state.isFinal() ? List.of()
+                : d.cells().stream().map(c -> new CellView(c == d.from ? "보내는 칸" : c == d.to ? "받는 칸" : "되돌려 놓은 칸", c.place(), c.full, c.full ? c.keepUntil : null)).toList());
     }
 
     private static List<OrderView> orders(Mission.Delivery d) {
@@ -351,7 +357,8 @@ public class ApiController {
             deliveries.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
                     "hubs", ConfigSnapshot.strings(b.get("hubs")).stream().map(h -> Map.of("id", h, "name", c.sites().get(h).get("name"))).toList(),
                     "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods"),
-                    "stores", Docs.maps(b, "stores").stream().map(x -> Map.of("id", x.get("id"), "name", x.get("name"), "at", latLon(Docs.map(x, "location")))).toList()));
+                    "stores", Docs.maps(b, "stores").stream().map(x -> Map.of("id", x.get("id"), "name", x.get("name"), "at", latLon(Docs.map(x, "location")))).toList(),
+                    "lockers", Lockers.of(c, id).stream().map(l -> Map.of("id", l.get("id"), "name", l.get("name"), "at", latLon(Docs.map(l, "location")))).toList()));
         });
         List<Object> calls = new ArrayList<>(); // 호출을 받을 서비스
         c.services().forEach((id, s) -> {
@@ -413,22 +420,22 @@ public class ApiController {
 
     public record LatLon(double lat, double lon) {}
 
-    /** pickup을 주면 그곳에서, 아니면 거점 hub에서 싣는다. noRecipient는 수령인이 없는 상황을 시험할 때만 true */
+    /** pickup을 주면 그곳에서, fromLocker를 주면 그 무인보관함에서, 아니면 거점 hub에서 싣는다. toLocker를 주면 destination 대신 그 보관함에 넣는다. noRecipient는 수령인이 없는 상황을 시험할 때만 true */
     public record DeliveryRequest(String serviceId, String hub, LatLon pickup, LatLon destination, Double weightKg, String size, String temperature,
-                                  String handoverMethod, Integer deadlineMin, Boolean noRecipient) {}
+                                  String handoverMethod, Integer deadlineMin, Boolean noRecipient, String fromLocker, String toLocker) {}
 
     @PostMapping(path = "/deliveries", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> deliver(@RequestBody DeliveryRequest r) {
         return Map.of("missionId", platform.order(new DeliveryPlanner.Request(r.serviceId(), r.hub(), point(r.pickup()), point(r.destination()), r.weightKg(), r.size(),
-                r.temperature(), r.handoverMethod(), r.deadlineMin(), Boolean.TRUE.equals(r.noRecipient()))));
+                r.temperature(), r.handoverMethod(), r.deadlineMin(), Boolean.TRUE.equals(r.noRecipient()), r.fromLocker(), r.toLocker())));
     }
 
     /** accepts: 가맹점이 저절로 받아들이는 것을 시험할 때만 true */
-    public record StoreRequest(String serviceId, String store, String items, LatLon destination, String handoverMethod, Boolean accepts) {}
+    public record StoreRequest(String serviceId, String store, String items, LatLon destination, String handoverMethod, Boolean accepts, String toLocker) {}
 
     @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> order(@RequestBody StoreRequest r) {
-        return Map.of("missionId", platform.order(new DeliveryPlanner.Order(r.serviceId(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), Boolean.TRUE.equals(r.accepts()))));
+        return Map.of("missionId", platform.order(new DeliveryPlanner.Order(r.serviceId(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), Boolean.TRUE.equals(r.accepts()), r.toLocker())));
     }
 
     /** cookMin: 조리 시간(분), reason: 받지 않는 까닭 */
@@ -464,13 +471,13 @@ public class ApiController {
         return Map.of("missionId", platform.randomRelay(r.serviceId()));
     }
 
-    /** what: destination, pickup, via */
-    public record ChangeRequest(String what, LatLon at) {}
+    /** what: destination, pickup, via. locker: 자리 대신 고른 무인보관함 */
+    public record ChangeRequest(String what, LatLon at, String locker) {}
 
     /** 운영자가 진행 중인 요청의 접점을 바꾼다 */
     @PostMapping(path = "/missions/{id}/change", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void change(@PathVariable String id, @RequestBody ChangeRequest r) {
-        platform.change(id, r.what(), point(r.at()), true);
+        platform.change(id, r.what(), point(r.at()), r.locker(), true);
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00. hold: 보낼 차량이 없으면 날 때까지 기다림 */
@@ -552,6 +559,7 @@ public class ApiController {
             case "resume" -> platform.resume(id);
             case "cancel" -> platform.cancel(id);
             case "extend" -> platform.extendWait(id);
+            case "locker-settle" -> platform.settleLocker(id);
             case "sender-absent" -> platform.person(id, SimulatorLink.Person.SENDER_ABSENT);
             case "forgets" -> platform.person(id, SimulatorLink.Person.FORGETS);
             case "leaves-open" -> platform.person(id, SimulatorLink.Person.LEAVES_OPEN);

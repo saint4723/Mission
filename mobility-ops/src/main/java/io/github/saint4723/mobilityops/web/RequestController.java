@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,6 +32,7 @@ import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
+import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
@@ -60,7 +62,10 @@ public class RequestController {
     /** bookingMin: 몇 분 뒤까지 예약할 수 있는지. 0이면 예약을 받지 않는다 */
     public record Calls(List<Service> services, int maxPassengers, int bookingMin) {}
 
-    public record Deliveries(List<Service> services, double maxWeightKg, Set<String> sizes, Set<String> temperatures, Set<String> handoverMethods) {}
+    /** 물품을 맡기고 찾을 수 있는 무인보관함 */
+    public record Locker(String id, String name, double[] at) {}
+
+    public record Deliveries(List<Service> services, List<Locker> lockers, double maxWeightKg, Set<String> sizes, Set<String> temperatures, Set<String> handoverMethods) {}
 
     /** 주문을 받는 가맹점. closed: 지금 받지 않는 이유 */
     public record Shop(String service, String id, String name, double[] at, String closed) {}
@@ -79,6 +84,7 @@ public class RequestController {
             List<Service> selling = new ArrayList<>();
             List<Shop> shops = new ArrayList<>();
             Set<String> orderMethods = new LinkedHashSet<>();
+            Map<String, Locker> lockers = new LinkedHashMap<>();
             int passengers = 0, booking = 0;
             double weight = 0;
             List<Map<String, Object>> all = c == null ? List.of() : List.copyOf(c.services().values());
@@ -92,6 +98,7 @@ public class RequestController {
                 if (b == null) continue;
                 Service made = service(c, s);
                 deliveries.add(made);
+                Lockers.of(c, Docs.str(s, "metadata", "id")).stream().filter(l -> !Boolean.FALSE.equals(l.get("enabled"))).forEach(l -> lockers.put(Docs.str(l, "id"), new Locker(Docs.str(l, "id"), Docs.str(l, "name"), latLon(Docs.map(l, "location")))));
                 List<PlatformService.Shop> own = platform.shops().stream().filter(x -> x.serviceId().equals(Docs.str(s, "metadata", "id"))).toList();
                 if (!own.isEmpty()) {
                     selling.add(made);
@@ -104,7 +111,7 @@ public class RequestController {
                 methods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
             }
             return new Info(platform.now(), platform.speed(), platform.paused(), c == null ? List.of() : places(c),
-                    new Calls(calls, passengers, booking), new Deliveries(deliveries, weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
+                    new Calls(calls, passengers, booking), new Deliveries(deliveries, List.copyOf(lockers.values()), weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
         });
     }
 
@@ -156,28 +163,45 @@ public class RequestController {
         return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()), Boolean.TRUE.equals(r.hold()))));
     }
 
-    public record OrderRequest(String service, String store, String items, ApiController.LatLon destination, String handoverMethod) {}
+    public record OrderRequest(String service, String store, String items, ApiController.LatLon destination, String toLocker, String handoverMethod) {}
 
     /** 가맹점에 주문한다 */
     @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> order(@RequestBody OrderRequest r, HttpServletRequest from) {
         if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
-        if (r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
-        return token(platform.order(new DeliveryPlanner.Order(r.service(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), false)));
+        if (r.destination() == null && blank(r.toLocker())) throw new IllegalArgumentException("받는 곳을 골라 주세요");
+        return token(platform.order(new DeliveryPlanner.Order(r.service(), r.store(), r.items(), blank(r.toLocker()) ? point(r.destination()) : null, r.handoverMethod(), false, r.toLocker())));
     }
 
-    public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** fromLocker, toLocker: 문 앞 대신 고른 무인보관함 */
+    public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, String fromLocker, String toLocker, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}
 
     /** 로봇 한 대로 갈 수 있는 곳이면 배송로봇 서비스에, 아니면 연계 서비스에 맡긴다. */
     @PostMapping(path = "/deliveries", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> deliver(@RequestBody DeliveryRequest r, HttpServletRequest from) {
         if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
-        if (r.pickup() == null) throw new IllegalArgumentException("보내는 곳을 골라 주세요");
-        if (r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
+        boolean fromLocker = !blank(r.fromLocker()), toLocker = !blank(r.toLocker());
+        if (!fromLocker && r.pickup() == null) throw new IllegalArgumentException("보내는 곳을 골라 주세요");
+        if (!toLocker && r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
+        if (fromLocker || toLocker) return token(atLocker(r));
         Point a = point(r.pickup()), b = point(r.destination());
         return token(first(List.of("robot-delivery", "relay-delivery"), a, b, id -> "robot-delivery".equals(platform.config().services().get(id).get("serviceType"))
                 ? platform.order(new DeliveryPlanner.Request(id, null, a, b, r.weightKg(), r.size(), r.temperature(), r.handoverMethod(), r.deadlineMin(), false))
                 : platform.relay(new RelayPlanner.Request(id, a, b, r.weightKg(), r.size(), r.temperature(), r.handoverMethod(), r.deadlineMin(), null, false))));
+    }
+
+    /** 고른 보관함을 쓰는 배송로봇 서비스에 맡긴다. */
+    private String atLocker(DeliveryRequest r) {
+        List<String> chosen = Stream.of(r.fromLocker(), r.toLocker()).filter(x -> !blank(x)).toList();
+        String id = platform.read(() -> platform.config() == null ? null : platform.config().services().keySet().stream()
+                .filter(s -> Lockers.of(platform.config(), s).stream().map(l -> Docs.str(l, "id")).toList().containsAll(chosen)).findFirst().orElse(null));
+        if (id == null) throw new IllegalArgumentException("고른 보관함을 함께 쓰는 서비스가 없습니다. 다른 보관함을 골라 주세요");
+        return platform.order(new DeliveryPlanner.Request(id, null, blank(r.fromLocker()) ? point(r.pickup()) : null, blank(r.toLocker()) ? point(r.destination()) : null, r.weightKg(), r.size(), r.temperature(),
+                r.handoverMethod(), r.deadlineMin(), false, r.fromLocker(), r.toLocker()));
     }
 
     /** 두 곳을 모두 맡는 서비스에 차례로 부탁해 처음 받아 준 임무의 id를 돌려준다. */

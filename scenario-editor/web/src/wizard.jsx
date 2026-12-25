@@ -67,7 +67,7 @@ function stepOf(path) {
   if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
   if (a === 'drt') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
   if (a === 'relayDelivery') return b === 'relayHubs' ? 0 : 2;
-  if (a === 'robotDelivery') return b === 'hubs' || b === 'stores' ? 0 : b === 'template' ? 4 : 2;
+  if (a === 'robotDelivery') return b === 'hubs' || b === 'stores' || b === 'lockers' ? 0 : b === 'template' ? 4 : 2;
   return 4;
 }
 
@@ -472,6 +472,9 @@ function RobotAreaStep({ f, draw, onOpenSite }) {
   const up = (fn) => edit(fn, f.path);
   const bases = [...context().registry.sites.values()].filter((s) => s.kind === 'robotBase');
   const stores = doc.robotDelivery.stores || [];
+  const lockers = [...context().registry.lockers.values()];
+  const used = doc.robotDelivery.lockers || [];
+  const toggle = (id) => up((d) => setOrDelete(d.robotDelivery, 'lockers', used.includes(id) ? used.filter((l) => l !== id) : [...used, id]));
   return (
     <>
       <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 배송 구역을 그립니다. 로봇 거점을 누르면 배송 거점으로 쓰거나 뺍니다.</p>
@@ -517,6 +520,26 @@ function RobotAreaStep({ f, draw, onOpenSite }) {
       <button class={draw.mode === 'store' ? 'on' : ''} onClick={() => draw.setMode(draw.mode === 'store' ? null : 'store')}>
         {draw.mode === 'store' ? '왼쪽 지도에서 가게 위치를 누르세요 (취소)' : '+ 가맹점 추가'}
       </button>
+      <h3 class="sub">무인보관함</h3>
+      <p class="muted small">보내는 분이 물품을 맡기고 받는 분이 찾아가는 곳입니다. 문 앞 배송만 하면 고르지 마세요. 보관함은 ‘중계거점’ 메뉴에서 추가하고, 배송 구역 안에 있어야 쓸 수 있습니다.</p>
+      <div class="vehicles">
+        {lockers.map((l) => (
+          <PickCard on={used.includes(l.id)} onClick={() => toggle(l.id)} title={`${l.id} · ${l.name || l.id}`} warned={l.enabled === false}>
+            <span class="muted small">{(l.compartments || []).map((c) => `${c.size} ${c.count}칸`).join(' · ')}</span>
+            {l.enabled === false && <span class="v-warn">사용 안 함으로 되어 있어 플랫폼이 쓰지 않습니다</span>}
+          </PickCard>
+        ))}
+      </div>
+      {!lockers.length && <p class="muted small">등록된 무인보관함이 없습니다.</p>}
+      {issuesAt(f.issues, 'robotDelivery', 'lockers').map((i) => (
+        <div class="err">{i.msg}</div>
+      ))}
+      {used.length > 0 && (
+        <label class="field">
+          <span>보관 시간(시간). 지나면 현장요원이 회수합니다</span>
+          <Num integer min={1} max={168} value={doc.robotDelivery.lockerKeepHours ?? 24} onChange={(v) => up((d) => (d.robotDelivery.lockerKeepHours = v))} />
+        </label>
+      )}
     </>
   );
 }
@@ -891,7 +914,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   } else {
     const d = doc.robotDelivery;
-    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['무인보관함', (d.lockers || []).map((l) => ctx.registry.lockers.get(l)?.name || l).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   }
   rows.push(['ODD', odd ? `${odd.zones.map((z) => ctx.registry.zones.get(z)?.name || z).join(', ')}${odd.timeOfDay ? ` · ${odd.timeOfDay.map((x) => TIME_LABEL[x]).join('·')}` : ''}${odd.weather ? ` · ${odd.weather.map((x) => WEATHER_LABEL[x]).join('·')}` : ''}` : '없음']);
   rows.push([info.agentWord, st.agents.join(', ') || '미할당']);

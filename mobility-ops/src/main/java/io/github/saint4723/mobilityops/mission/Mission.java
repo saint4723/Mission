@@ -7,6 +7,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.link.Step;
@@ -107,6 +108,7 @@ public class Mission {
         public boolean told; // 지금 상태에서 풀어야 할 문제를 사람에게 알렸음
         public boolean escalated; // 풀리지 않아 운영자에게 알렸음
         public String notice; // 문이 닫히면 보낼 알림
+        public boolean device; // 사람 없이 로봇과 무인보관함이 주고받음. 두 장치가 감지한 것으로 확정한다
 
         public static Contact of(String who, boolean staff, String method) {
             Contact c = new Contact();
@@ -114,6 +116,14 @@ public class Mission {
             c.staff = staff;
             c.method = method;
             c.code = "app".equals(method) ? "" : "qr".equals(method) ? newToken() : "%06d".formatted(RANDOM.nextInt(1_000_000));
+            return c;
+        }
+
+        /** 로봇과 무인보관함의 접점. 코드가 없다 */
+        public static Contact device() {
+            Contact c = of("로봇과 무인보관함", true, "app");
+            c.code = null;
+            c.device = true;
             return c;
         }
 
@@ -162,6 +172,33 @@ public class Mission {
         public boolean simNoPassenger; // 시뮬레이션: 승객이 나타나지 않음
     }
 
+    /** 무인보관함의 칸 하나를 잡은 것 */
+    public static class Cell {
+        public String locker; // 보관함 id
+        public String name;
+        public int no; // 보관함 안의 칸 번호
+        public String size;
+        public double x, y; // 로봇이 서는 곳
+        public boolean robotLed; // 로봇이 칸까지 스스로 여닫음. 아니면 플랫폼이 칸과 적재함에 따로 명령한다
+        public boolean held; // 쓰기로 했거나 물품이 들어 있음
+        public boolean full; // 물품이 들어 있음
+        public Instant at; // 잡은 때
+        public Instant keepUntil; // 이때까지 꺼내야 함
+
+        public String key() {
+            return locker + "#" + no;
+        }
+
+        /** 사람에게 알려 줄 자리 */
+        public String place() {
+            return name + " " + no + "번 칸";
+        }
+
+        public void release() {
+            held = full = false;
+        }
+    }
+
     /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
     public static class Delivery extends Request {
         public double weightKg;
@@ -175,8 +212,21 @@ public class Mission {
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
         public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
         public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
+        public Cell from, to, back; // 보내는 분이 넣는 칸, 받는 분이 꺼내는 칸, 되돌려 놓은 칸. 문 앞이면 null
+        public boolean keepTrying; // 화물을 이미 받았거나 변경을 받아들여, 기한이 지나도 로봇을 계속 찾는다
+        public Instant callAt; // keepTrying이면 로봇을 찾기 시작한 때
         public StoreOrder order; // 가맹점에 낸 주문. 가게 주문이 아니면 null
         public List<StoreOrder> joined = new ArrayList<>(); // 이 배달에 함께 받으려는 다른 가게의 주문
+
+        /** 잡아 둔 보관함 칸 */
+        public List<Cell> cells() {
+            return Stream.of(from, to, back).filter(c -> c != null && c.held).toList();
+        }
+
+        /** 화물이 들어 있는 보관함 칸. 보관함에 없으면 null */
+        public Cell stored() {
+            return cells().stream().filter(c -> c.full).findFirst().orElse(null);
+        }
 
         /** 처음 주문과 함께 받는 주문. 가게 주문이 아니면 비어 있다 */
         public List<StoreOrder> orders() {
@@ -215,6 +265,7 @@ public class Mission {
         public String method; // 환적 방식 (common.schema.json의 transferMethod)
         public List<HubStop> hubs = new ArrayList<>(); // 지나는 순서대로
         public String locker;
+        public Cell cell; // 보관함에서 쓰는 칸
         public String holder; // 화물을 싣고 있는 차량
         public String heldAt; // 차량에 없을 때 화물이 있는 곳의 이름. 아직 싣지 않았으면 null
         public String ridingIn; // 화물을 실은 로봇이 타고 있는 PBV
@@ -252,6 +303,14 @@ public class Mission {
         public String hub; // 이 태스크를 하는 중계거점. 그곳으로 가는 길도 포함한다
         public String bay; // PBV가 이 태스크 동안 자리를 차지하는 중계거점. 그곳으로 가는 길도 포함한다
         public Instant readySince; // 상대를 기다리기 시작한 때
+
+        /** 이 접점으로 가는 이동 단계. 없으면 -1 */
+        public int lastMove(String key) {
+            int end = steps.size();
+            for (int i = 0; i < steps.size(); i++) if (key.equals(steps.get(i).contact())) end = i;
+            for (int i = end - 1; i >= 0; i--) if (steps.get(i).type() == Step.Type.MOVE) return i;
+            return -1;
+        }
     }
 
     /** 예외 규칙을 실행하는 중인 기록. 재할당을 기다리는 동안 서버가 꺼져도 이어 갈 수 있게 저장한다. */
@@ -304,6 +363,19 @@ public class Mission {
 
     public Task task(String taskId) {
         return tasks.stream().filter(t -> t.id.equals(taskId)).findFirst().orElse(null);
+    }
+
+    /** 이 접점의 단계가 든 태스크 */
+    public Task taskOf(String key) {
+        return tasks.stream().filter(t -> t.steps.stream().anyMatch(s -> key.equals(s.contact()))).findFirst().orElseThrow();
+    }
+
+    /** 이 접점으로 가는 이동 단계가 든 태스크 */
+    public Task goes(String key) {
+        Task at = taskOf(key);
+        List<Task> slot = slot(at.slot);
+        for (int i = slot.indexOf(at); i >= 0; i--) if (slot.get(i).lastMove(key) >= 0) return slot.get(i);
+        throw new IllegalStateException(id + ": " + key + "로 가는 단계가 없음");
     }
 
     public Trip trip(int index) {

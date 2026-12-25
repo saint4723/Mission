@@ -6,11 +6,12 @@ import java.time.Instant;
 public interface VehicleLink {
     /**
      * OPEN과 CLOSE는 지금 하는 단계의 접점에서 적재함이나 문을 여닫으라는 것이다. 차량은 이 명령 없이 접점의 문을 여닫지 않는다.
+     * TRANSFER는 무인보관함의 칸과 물품을 주고받는 일을 로봇이 스스로 여닫으며 끝내라는 것이다.
      * DEPART는 정류장에서 문을 닫고 기다리는 차량(WAIT_DEPART)에 떠나라는 것이다. 차량은 이 명령 없이 정류장을 떠나지 않는다.
      * TO_ROUTE와 TO_DEMAND는 운용 형태를 고정노선이나 수요응답형으로 바꾸라는 것이다.
      * STOP은 안전하게 멈추고 진단 정보를 보내라는 것, RESTART는 소프트웨어를 다시 켜라는 것, ALLOW_MANUAL과 END_MANUAL은 현장 조작을 허용하고 거두라는 것이다.
      */
-    enum Command { HOLD, RESUME, CANCEL_ORDER, DEPART, OPEN, CLOSE, STOP, RESTART, ALLOW_MANUAL, END_MANUAL, TO_ROUTE, TO_DEMAND }
+    enum Command { HOLD, RESUME, CANCEL_ORDER, DEPART, OPEN, CLOSE, TRANSFER, STOP, RESTART, ALLOW_MANUAL, END_MANUAL, TO_ROUTE, TO_DEMAND }
 
     void send(Order order);
 

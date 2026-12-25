@@ -43,8 +43,7 @@ public class RelayPlanner {
     /** 만들 수 있는 임무와, 만들지 못한 방식의 이유 */
     public record Options(List<Mission> missions, Set<String> reasons) {}
 
-    /** @param lockerUse 보관함마다 이미 쓰고 있거나 쓰기로 한 칸 수 */
-    public Options plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no, Map<String, Integer> lockerUse) {
+    public Options plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no, Lockers.Ledger cells) {
         Map<String, Object> svc = service(cfg, q.serviceId());
         Map<String, Object> block = Docs.map(svc, "relayDelivery");
         var local = now.atZone(RouteMissionPlanner.KST);
@@ -93,10 +92,10 @@ public class RelayPlanner {
             List<String> hubInputs = Docs.map(tpl, "inputs").keySet().stream().filter(k -> "relayHubRef".equals(Docs.str(tpl, "inputs", k, "type"))).toList();
             int before = out.size();
             for (Map<String, Map<String, Object>> route : routes(tpl, method, hubInputs, hubs, 0, new LinkedHashMap<>())) {
-                Map<String, Object> locker = null;
+                Mission.Cell cell = null;
                 if (Docs.map(tpl, "inputs").values().stream().anyMatch(i -> i instanceof Map<?, ?> m && "lockerRef".equals(m.get("type")))) {
-                    locker = locker(cfg, route.values().iterator().next(), q.size(), lockerUse, now);
-                    if (locker == null) {
+                    cell = cell(cfg, route.values().iterator().next(), q.size(), temperature, cells, now);
+                    if (cell == null) {
                         reasons.add(Docs.str(route.values().iterator().next(), "name") + "에 빈 보관함 칸이 없음");
                         continue;
                     }
@@ -111,7 +110,7 @@ public class RelayPlanner {
                 // 구역은 태스크마다 따로 확인한다. 도로는 PBV가, 보도는 로봇이 다닌다
                 m.serviceOdd = new Agent.Odd(List.of(), odd.timeOfDay(), odd.weather(), odd.maxSpeedKph());
                 m.delivery = delivery(q, temperature, handover, now, no);
-                fill(cfg, m, tpl, method, route, locker, block);
+                fill(cfg, m, tpl, method, route, cell, block);
                 if (!DeliveryPlanner.inZones(cfg, odd, q.pickup().x(), q.pickup().y())) m.warning = "픽업지가 서비스 ODD 구역 밖에 있음";
                 else if (!DeliveryPlanner.inZones(cfg, odd, q.destination().x(), q.destination().y())) m.warning = "수령지가 서비스 ODD 구역 밖에 있음";
                 out.add(m);
@@ -128,7 +127,7 @@ public class RelayPlanner {
      * 같은 환적 방식으로 다른 중계거점을 지나는 임무를 모두 만든다. base는 지금 거점으로 다시 펼친 것으로, 무엇이 달라지는지 견줄 때 쓴다.
      * 설정이 바뀌어 견줄 수 없으면 null
      */
-    public Detours detours(ConfigSnapshot cfg, Mission m, Instant now, Map<String, Integer> lockerUse) {
+    public Detours detours(ConfigSnapshot cfg, Mission m, Instant now, Lockers.Ledger cells) {
         Map<String, Object> svc = cfg.services().get(m.serviceId);
         Map<String, Object> tpl = cfg.relayTemplate(m.relay.method);
         Agent.Odd odd = svc == null ? null : ConfigSnapshot.odd(Docs.map(svc, "odd"));
@@ -136,7 +135,7 @@ public class RelayPlanner {
         Map<String, Object> block = Docs.map(svc, "relayDelivery");
         List<Map<String, Object>> passing = new ArrayList<>();
         for (Mission.HubStop h : m.relay.hubs) passing.add(cfg.relayHubs().get(h.id()));
-        Map<String, Object> own = m.relay.locker == null ? null : cfg.lockers().values().stream().filter(l -> m.relay.locker.equals(l.get("name"))).findFirst().orElse(null);
+        Mission.Cell own = m.relay.cell;
         if (passing.contains(null) || (own == null) != (m.relay.locker == null)) return null;
         List<String> inputs = Docs.map(tpl, "inputs").keySet().stream().filter(k -> "relayHubRef".equals(Docs.str(tpl, "inputs", k, "type"))).toList();
         Map<String, Map<String, Object>> current = new LinkedHashMap<>();
@@ -149,20 +148,20 @@ public class RelayPlanner {
         for (Map<String, Map<String, Object>> route : routes(tpl, m.relay.method, inputs, hubs, 0, new LinkedHashMap<>())) {
             if (route.equals(current)) continue;
             Map<String, Object> first = route.values().iterator().next();
-            Map<String, Object> locker = own == null || first.equals(passing.getFirst()) ? own : locker(cfg, first, m.delivery.size, lockerUse, now);
-            if (own == null || locker != null) out.add(again(cfg, m, tpl, route, locker, block));
+            Mission.Cell cell = own == null || first.equals(passing.getFirst()) ? own : cell(cfg, first, m.delivery.size, m.delivery.temperature, cells, now);
+            if (own == null || cell != null) out.add(again(cfg, m, tpl, route, cell, block));
         }
         return new Detours(base, out);
     }
 
-    private static Mission again(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, Map<String, Map<String, Object>> route, Map<String, Object> locker, Map<String, Object> block) {
+    private static Mission again(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, Map<String, Map<String, Object>> route, Mission.Cell cell, Map<String, Object> block) {
         Mission n = new Mission();
         n.id = m.id;
         n.serviceId = m.serviceId;
         n.allowedAgents = m.allowedAgents;
         n.serviceOdd = m.serviceOdd;
         n.delivery = m.delivery;
-        fill(cfg, n, tpl, m.relay.method, route, locker, block);
+        fill(cfg, n, tpl, m.relay.method, route, cell, block);
         return n;
     }
 
@@ -184,7 +183,7 @@ public class RelayPlanner {
         return d;
     }
 
-    private static void fill(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, String method, Map<String, Map<String, Object>> route, Map<String, Object> locker,
+    private static void fill(ConfigSnapshot cfg, Mission m, Map<String, Object> tpl, String method, Map<String, Map<String, Object>> route, Mission.Cell cell,
                              Map<String, Object> block) {
         Mission.Delivery d = m.delivery;
         m.relay = new Mission.Relay();
@@ -192,11 +191,11 @@ public class RelayPlanner {
         route.values().forEach(h -> m.relay.hubs.add(new Mission.HubStop(Docs.str(h, "id"), Docs.str(h, "name"), Docs.num(Docs.get(h, "location", "x")), Docs.num(Docs.get(h, "location", "y")))));
         Map<String, Object> hub = route.values().iterator().next();
         Map<String, Object> params = new LinkedHashMap<>(route);
-        if (locker != null) {
-            m.relay.locker = Docs.str(locker, "name");
-            Object stop = locker.containsKey("stopPoint") ? locker.get("stopPoint") : locker.get("location");
+        if (cell != null) {
+            m.relay.cell = cell;
+            m.relay.locker = cell.name;
             Docs.map(tpl, "inputs").forEach((k, v) -> {
-                if ("lockerRef".equals(Docs.str(tpl, "inputs", k, "type"))) params.put(k, Map.of("name", m.relay.locker, "location", stop, "id", Docs.str(hub, "id")));
+                if ("lockerRef".equals(Docs.str(tpl, "inputs", k, "type"))) params.put(k, Map.of("name", cell.name, "location", Map.of("x", cell.x, "y", cell.y), "id", Docs.str(hub, "id")));
             });
         }
         params.put("pickup", Map.of("x", d.pickupX, "y", d.pickupY, "name", d.pickupName));
@@ -239,12 +238,9 @@ public class RelayPlanner {
         return out;
     }
 
-    /** 거점의 보관함 가운데 이 크기를 넣을 빈 칸이 있는 것 */
-    private static Map<String, Object> locker(ConfigSnapshot cfg, Map<String, Object> hub, String size, Map<String, Integer> use, Instant now) {
-        return ConfigSnapshot.strings(hub.get("lockers")).stream().map(cfg.lockers()::get).filter(l -> ConfigSnapshot.within(ConfigSnapshot.strings(l.get("operatingHours")), now))
-                .filter(l -> Docs.maps(l, "compartments").stream().filter(c -> SIZES.indexOf(Docs.str(c, "size")) >= SIZES.indexOf(size)).mapToInt(c -> ((Number) c.get("count")).intValue()).sum()
-                        > use.getOrDefault(Docs.str(l, "name"), 0))
-                .findFirst().orElse(null);
+    /** 거점의 보관함에서 잡은, 이 화물을 넣을 빈 칸. 없으면 null */
+    private static Mission.Cell cell(ConfigSnapshot cfg, Map<String, Object> hub, String size, String temperature, Lockers.Ledger cells, Instant now) {
+        return ConfigSnapshot.strings(hub.get("lockers")).stream().map(cfg.lockers()::get).map(l -> Lockers.assign(l, size, temperature, cells, now)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /** 시험용 무작위 요청. 한 거점 가까이에서 싣고 다른 거점 가까이로 보낸다. */

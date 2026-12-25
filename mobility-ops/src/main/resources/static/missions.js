@@ -2,7 +2,7 @@
 import { SERVICE, STATE, TRIP, RESULT, RESULT_STATE, TEMPERATURE, METHOD, FINAL, WORLD, el, t, stamp, me } from './common.js';
 import { post } from './live.js';
 import { near } from './places.js';
-import { showLine, choosePoint } from './map.js';
+import { showLine, choosePoint, lockerAt } from './map.js';
 
 const chosen = new Set(); // 바꾸려고 펼친 운행편
 const steps = new Set(); // 단계를 모두 펼쳐 본 요청. 새로 그려도 펼친 채로 둔다
@@ -45,19 +45,22 @@ function missionActions(m, what) {
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
     me.role !== 'VIEWER' && m.contacts?.some((c) => c.waitUntil) ? el('button', { type: 'button', textContent: '더 기다리기', onclick: () => go('extend') }) : null,
+    me.role !== 'VIEWER' && m.lockerStuck ? el('button', { type: 'button', textContent: '보관함 확인함', title: '현장에서 물품이 옮겨지고 칸이 닫힌 것을 확인했을 때', onclick: () => confirm(`${m.title}: 보관함의 인계가 끝난 것을 확인했나요?`) && go('locker-settle') }) : null,
     ...changeButtons(m),
     me.role === 'VIEWER' || (m.call?.onboard && !m.changes.includes('destination')) || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: m.call?.onboard ? '가까운 곳에 내려 주기' : `${what} 취소`, onclick: () => confirm(m.call?.onboard ? `'${m.title}' 승객을 가까운 안전한 곳에 내려 주고 끝낼까요?` : `'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
 }
 
-const CHANGE = { pickup: '탑승지 바꾸기', via: '경유지 더하기' };
+const CHANGE = { via: '경유지 더하기' };
 /** 진행 중인 요청의 접점을 지도에서 다시 고른다 */
 const changeButtons = (m) => (me.role === 'VIEWER' ? [] : (m.changes ?? []).map((what) => {
-  const text = CHANGE[what] ?? (m.call ? '하차지 바꾸기' : '수령지 바꾸기');
+  const text = CHANGE[what] ?? (what === 'pickup' ? (m.call ? '탑승지 바꾸기' : '픽업지 바꾸기') : m.call ? '하차지 바꾸기' : '수령지 바꾸기');
   return el('button', { type: 'button', textContent: text, title: '누른 뒤 지도에서 새 자리를 고릅니다', onclick: async (e) => {
     e.target.textContent = '지도를 누르세요 (Esc로 취소)';
     const at = await choosePoint();
     e.target.textContent = text;
-    if (at && confirm(`${m.title}: ${text}. 고른 자리로 할까요?`)) await post(`/missions/${encodeURIComponent(m.id)}/change`, { what, at });
+    if (!at) return;
+    const box = m.call || m.relay ? null : lockerAt(m.serviceId, at); // 지도에서 보관함을 누르면 그 보관함으로 바꾼다
+    if (confirm(`${m.title}: ${text}. ${box ? `${box.name}(으)로` : '고른 자리로'} 할까요?`)) await post(`/missions/${encodeURIComponent(m.id)}/change`, box ? { what, locker: box.id } : { what, at });
   } });
 }));
 
@@ -98,6 +101,7 @@ function deliveryCard(m, services) {
     el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    ...d.cells.map((c) => el('div', { class: 'soft', textContent: `${c.use}: ${c.place}, ${c.full ? '물품 있음' : '비워 둠'}${c.keepUntil ? `, ${stamp(c.keepUntil)}까지 보관` : ''}` })),
     orderList(m),
     FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
     contactList(m),

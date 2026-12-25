@@ -34,25 +34,36 @@ public class DeliveryPlanner {
     /**
      * @param hub         픽업할 거점 id. pickup을 주면 쓰지 않는다
      * @param noRecipient 수령인이 나타나지 않는 상황을 시험한다 (시뮬레이션)
+     * @param fromLocker  보내는 분이 물품을 넣을 무인보관함. 주면 픽업지는 쓰지 않는다
+     * @param toLocker    받는 분이 물품을 꺼낼 무인보관함. 주면 수령지는 쓰지 않는다
      */
     public record Request(String serviceId, String hub, Point pickup, Point destination, Double weightKg, String size, String temperature,
-                          String handoverMethod, Integer deadlineMin, boolean noRecipient) {}
+                          String handoverMethod, Integer deadlineMin, boolean noRecipient, String fromLocker, String toLocker) {
+        public Request(String serviceId, String hub, Point pickup, Point destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin, boolean noRecipient) {
+            this(serviceId, hub, pickup, destination, weightKg, size, temperature, handoverMethod, deadlineMin, noRecipient, null, null);
+        }
+    }
 
     /**
      * 가맹점에 내는 주문
      *
      * @param simAccepts 가맹점이 저절로 받아들이는 것을 시험한다 (시뮬레이션)
+     * @param toLocker   받는 분이 물품을 꺼낼 무인보관함
      */
-    public record Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts) {}
+    public record Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts, String toLocker) {
+        public Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts) {
+            this(serviceId, store, items, destination, handoverMethod, simAccepts, null);
+        }
+    }
 
     /** 가맹점 주문 한 건을 배달 임무로 만든다. 가맹점이 받아들일 때까지 로봇을 보내지 않는다. */
-    public Mission plan(ConfigSnapshot cfg, Order q, Instant now, int run, int no) {
+    public Mission plan(ConfigSnapshot cfg, Order q, Instant now, int run, int no, Lockers.Ledger cells) {
         StoreOrder o = storeOrder(cfg, q, now);
         Map<String, Object> block = Docs.map(service(cfg, q.serviceId()), "robotDelivery");
         List<String> sizes = ConfigSnapshot.strings(block.get("sizes"));
         Request r = new Request(q.serviceId(), null, new Point(o.x, o.y), q.destination(), o.weightKg, List.of("S", "M", "L").stream().filter(sizes::contains).findFirst().orElseThrow(),
-                temperatures(block).getFirst(), q.handoverMethod(), ORDER_DEADLINE_MIN, false);
-        return plan(cfg, r, o, now, run, no);
+                temperatures(block).getFirst(), q.handoverMethod(), ORDER_DEADLINE_MIN, false, null, q.toLocker());
+        return plan(cfg, r, o, now, run, no, cells);
     }
 
     /** 가맹점에 낼 주문. 받을 수 없으면 거절한다 */
@@ -76,11 +87,11 @@ public class DeliveryPlanner {
         return o;
     }
 
-    public Mission plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no) {
-        return plan(cfg, q, null, now, run, no);
+    public Mission plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no, Lockers.Ledger cells) {
+        return plan(cfg, q, null, now, run, no, cells);
     }
 
-    private Mission plan(ConfigSnapshot cfg, Request q, StoreOrder order, Instant now, int run, int no) {
+    private Mission plan(ConfigSnapshot cfg, Request q, StoreOrder order, Instant now, int run, int no, Lockers.Ledger cells) {
         Map<String, Object> svc = service(cfg, q.serviceId());
         Map<String, Object> block = Docs.map(svc, "robotDelivery");
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
@@ -101,7 +112,17 @@ public class DeliveryPlanner {
         Mission.Delivery d = new Mission.Delivery();
         d.no = no;
         d.requestedAt = now;
-        if (q.pickup() != null) {
+        Mission.Cell from = blank(q.fromLocker()) ? null : Lockers.pick(cfg, q.serviceId(), q.fromLocker(), q.size(), temperature, cells, now);
+        Mission.Cell to = null;
+        if (!blank(q.toLocker())) {
+            require(!q.toLocker().equals(q.fromLocker()), "보내는 곳과 받는 곳을 다른 보관함으로 골라 주세요");
+            to = Lockers.pick(cfg, q.serviceId(), q.toLocker(), q.size(), temperature, cells, now);
+        }
+        if (from != null) {
+            d.pickupX = from.x;
+            d.pickupY = from.y;
+            d.pickupName = from.name;
+        } else if (q.pickup() != null) {
             d.pickupX = q.pickup().x();
             d.pickupY = q.pickup().y();
             d.pickupName = order == null ? "픽업지" : order.name;
@@ -112,9 +133,9 @@ public class DeliveryPlanner {
             d.pickupY = Docs.num(Docs.get(hub, "location", "y"));
             d.pickupName = Docs.str(hub, "name");
         }
-        require(q.destination() != null, "수령지를 골라 주세요");
-        d.destX = q.destination().x();
-        d.destY = q.destination().y();
+        require(to != null || q.destination() != null, "수령지를 골라 주세요");
+        d.destX = to != null ? to.x : q.destination().x();
+        d.destY = to != null ? to.y : q.destination().y();
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         require(Area.contains(area, d.pickupX, d.pickupY), "픽업지가 서비스 구역 밖입니다");
         require(Area.contains(area, d.destX, d.destY), "수령지가 서비스 구역 밖입니다");
@@ -153,6 +174,8 @@ public class DeliveryPlanner {
         params.put("oddZone", zone);
         m.template = tplName + "@" + Docs.str(tpl, "metadata", "version");
         TemplateExpander.expand(m, tpl, params, null, Docs.num(Docs.get(cfg.zones().get(zone), "maxSpeedKph")));
+        if (from != null) Lockers.pickUpAt(m, from);
+        if (to != null) Lockers.deliverTo(m, to);
 
         Map<String, String> unfit = new LinkedHashMap<>();
         for (String id : m.allowedAgents) {
@@ -163,7 +186,7 @@ public class DeliveryPlanner {
         if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 화물을 나를 수 있는 로봇이 없습니다", ": " + unfit);
         List<String> outside = new ArrayList<>();
         // 거점이 구역 밖인 것은 설정을 읽을 때 한 번 알린다
-        if (q.pickup() != null && !inZones(cfg, m.serviceOdd, d.pickupX, d.pickupY)) outside.add("픽업지");
+        if ((q.pickup() != null || from != null) && !inZones(cfg, m.serviceOdd, d.pickupX, d.pickupY)) outside.add("픽업지");
         if (!inZones(cfg, m.serviceOdd, d.destX, d.destY)) outside.add("수령지");
         if (!outside.isEmpty()) m.warning = String.join("와 ", outside) + "가 서비스 ODD 구역 밖에 있음";
         return m;
@@ -213,6 +236,10 @@ public class DeliveryPlanner {
 
     static <T> T pick(List<T> list) {
         return list.get(ThreadLocalRandom.current().nextInt(list.size()));
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     static String number(double v) {

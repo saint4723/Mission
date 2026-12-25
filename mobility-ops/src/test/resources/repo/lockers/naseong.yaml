@@ -1,0 +1,31 @@
+# 배송로봇 서비스 시험용 무인보관함 (좌표와 이름은 시험용 가상값)
+apiVersion: mission.platform/v1alpha1
+kind: LockerSet
+metadata:
+  id: naseong
+  version: "0.1.0"
+  title: 나성동 시험 무인보관함
+lockers:
+  - id: LK-NORTH
+    name: 북쪽 무인보관함
+    location: { mapId: demo-map, x: 300, y: 404 }
+    stopPoint: { mapId: demo-map, x: 300, y: 400, theta: 1.57 }
+    handoverModes: [solutionLed, robotLed]
+    compartments:
+      - { size: S, count: 2 }
+      - { size: M, count: 1, temperature: chilled }
+  - id: LK-EAST
+    name: 동쪽 무인보관함
+    location: { mapId: demo-map, x: 700, y: 304 }
+    stopPoint: { mapId: demo-map, x: 700, y: 300, theta: 1.57 }
+    handoverModes: [solutionLed]
+    compartments:
+      - { size: S, count: 1 }
+      - { size: M, count: 2 }
+  - id: LK-ROBOT
+    name: 남쪽 무인보관함
+    location: { mapId: demo-map, x: 500, y: 104 }
+    stopPoint: { mapId: demo-map, x: 500, y: 100, theta: 1.57 }
+    handoverModes: [robotLed]
+    compartments:
+      - { size: S, count: 2 }

@@ -38,7 +38,9 @@ map.on('click', (e) => put(kind === 'order' ? 'to' : next, [e.latlng.lat, e.latl
 
 const services = () => ({ call: info.calls, delivery: info.deliveries, order: info.orders })[kind].services;
 /** 고를 수 있는 곳. 주문할 때의 출발지는 가게다 */
-const spots = (key) => (kind === 'order' && key === 'from' ? info.orders.shops : info.places);
+const spots = (key) => (kind === 'order' && key === 'from' ? info.orders.shops : kind === 'call' ? info.places : [...info.deliveries.lockers.map((l) => ({ ...l, locker: l.id })), ...info.places]);
+/** 고른 자리가 무인보관함이면 그 id */
+const lockerOf = (key) => (spot[key] ? spots(key)[placeAt(key, spot[key])]?.locker ?? null : null);
 const placeAt = (key, at) => spots(key).findIndex((p) => p.at[0] === at[0] && p.at[1] === at[1]);
 
 /** key 자리를 정한다. 아직 비어 있는 다른 자리가 있으면 다음에는 그 자리를 고른다. */
@@ -66,7 +68,7 @@ function drawSpots() {
     pins[key].on('dragend', (e) => put(key, [e.target.getLatLng().lat, e.target.getLatLng().lng]));
   }
   if (kind === 'order') next = 'to';
-  $('hint').textContent = `지도를 눌러 ${k[next]}을 ${spot[next] ? '바꾸거나 표시를 끌어 옮기세요' : '정하세요'}.`;
+  $('hint').textContent = `지도를 눌러 ${k[next]}을 ${spot[next] ? '바꾸거나 표시를 끌어 옮기세요' : '정하세요'}.` + (kind !== 'call' && info.deliveries.lockers.length ? ' 문 앞 대신 무인보관함에서 맡기고 찾으려면 목록에서 고르세요.' : '');
 }
 
 function drawAreas() {
@@ -115,7 +117,7 @@ function fillSpots() {
   for (const key of ['from', 'to']) {
     const shop = kind === 'order' && key === 'from';
     if (shop && spot.from && placeAt('from', spot.from) < 0) spot.from = null;
-    $(key).replaceChildren(el('option', { value: '', textContent: shop ? '가게를 고르세요' : '지도를 누르거나 고르세요' }), el('option', { value: 'map', textContent: '지도에서 고른 곳', hidden: true }), ...spots(key).map((p, i) => el('option', { value: i, textContent: p.name })));
+    $(key).replaceChildren(el('option', { value: '', textContent: shop ? '가게를 고르세요' : '지도를 누르거나 고르세요' }), el('option', { value: 'map', textContent: '지도에서 고른 곳', hidden: true }), ...spots(key).map((p, i) => el('option', { value: i, textContent: p.locker ? `무인보관함: ${p.name}` : p.name })));
     $(key).onfocus = () => { next = shop ? 'to' : key; };
     $(key).onchange = () => put(key, $(key).value === '' ? null : spots(key)[$(key).value].at);
   }
@@ -158,9 +160,9 @@ $('hold').onclick = () => $('form').reportValidity() && ask(true);
 async function ask(hold) {
   const at = (key) => spot[key] && { lat: spot[key][0], lon: spot[key][1] };
   const shop = kind === 'order' && spot.from ? info.orders.shops[placeAt('from', spot.from)] : null;
-  const body = kind === 'order' ? { service: shop?.service, store: shop?.id, items: $('items').value, destination: at('to'), handoverMethod: $('orderMethod').value } : kind === 'call'
+  const body = kind === 'order' ? { service: shop?.service, store: shop?.id, items: $('items').value, destination: at('to'), toLocker: lockerOf('to'), handoverMethod: $('orderMethod').value } : kind === 'call'
     ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold }
-    : { pickup: at('from'), destination: at('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
+    : { pickup: at('from'), destination: at('to'), fromLocker: lockerOf('from'), toLocker: lockerOf('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
   $('error').textContent = '';
   $('hold').hidden = true;
   $('go').disabled = true;

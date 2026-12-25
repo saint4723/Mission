@@ -53,11 +53,12 @@ const metersBetween = (a, b) => {
 };
 const zoneList = () => [...context().registry.zones.values()];
 
-// 이 항목을 가리키는 곳. 중계거점은 연계 서비스와 주문, 무인보관함은 중계거점과 주문
+// 이 항목을 가리키는 곳. 중계거점은 연계 서비스와 주문, 무인보관함은 배송로봇 서비스와 중계거점과 주문
 function usersOf(type, id) {
   const out = [];
   for (const { doc } of state.files) {
     if (type === 'hub' && doc?.kind === 'ServiceConfig' && doc.relayDelivery?.relayHubs?.includes(id)) out.push(doc.metadata?.title || doc.metadata?.id);
+    if (type === 'locker' && doc?.kind === 'ServiceConfig' && doc.robotDelivery?.lockers?.includes(id)) out.push(doc.metadata?.title || doc.metadata?.id);
     if (type === 'locker' && doc?.kind === 'RelayHubSet') for (const h of doc.hubs || []) if (h?.lockers?.includes(id)) out.push(h.name || h.id);
     if (doc?.kind === 'MissionSpec' && Object.values(doc.params || {}).includes(id)) out.push(`주문 ${doc.metadata?.id}`);
   }
@@ -72,6 +73,7 @@ function renameItem({ type, file, i, item }, id) {
   for (const f of state.files) {
     const d = f.doc;
     if (type === 'hub' && d?.kind === 'ServiceConfig' && d.relayDelivery?.relayHubs?.includes(old)) edit((x) => (x.relayDelivery.relayHubs = swap(x.relayDelivery.relayHubs)), f.path);
+    if (type === 'locker' && d?.kind === 'ServiceConfig' && d.robotDelivery?.lockers?.includes(old)) edit((x) => (x.robotDelivery.lockers = swap(x.robotDelivery.lockers)), f.path);
     if (type === 'locker' && d?.kind === 'RelayHubSet' && (d.hubs || []).some((h) => h?.lockers?.includes(old))) edit((x) => x.hubs.forEach((h) => h.lockers && (h.lockers = swap(h.lockers))), f.path);
     if (d?.kind === 'MissionSpec' && Object.values(d.params || {}).includes(old)) edit((x) => Object.keys(x.params).forEach((k) => x.params[k] === old && (x.params[k] = id)), f.path);
   }
@@ -237,7 +239,7 @@ export function RelayEditor({ onOpenSite }) {
         ) : (
           <>
             <List type="hub" items={hubs} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="배송로봇과 PBV가 화물을 넘기는 곳입니다. 연계 서비스에서 이 가운데 골라 씁니다." />
-            <List type="locker" items={lockers} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="배송로봇이 화물을 넣어 두는 보관함입니다. 중계거점에 이어야 무인보관함 경유 방식에 쓸 수 있습니다." />
+            <List type="locker" items={lockers} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="배송로봇과 고객이 물품을 넣고 꺼내는 보관함입니다. 고객에게 열려면 배송로봇 서비스의 첫 단계에서 고르고, 연계 배송에 쓰려면 중계거점에 이으세요." />
           </>
         )}
       </div>

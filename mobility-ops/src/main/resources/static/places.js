@@ -6,7 +6,7 @@ export let placesVersion = 0;
 
 /** @param d /api/map이 준 것 */
 export function setPlaces(d) {
-  places = [...d.sites, ...d.hubs, ...d.routes.flatMap((r) => r.stops)];
+  places = [...d.sites, ...d.hubs, ...d.routes.flatMap((r) => r.stops), ...d.deliveries.flatMap((s) => s.lockers)];
   placesVersion++;
 }
 
