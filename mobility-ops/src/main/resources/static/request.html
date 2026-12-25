@@ -29,6 +29,7 @@
       <div id="map" aria-label="지도"></div>
       <div id="callFields" class="fields">
         <label>인원 <input id="passengers" type="number" min="1" value="1" required></label>
+        <label>타고 내릴 때 <select id="assist"><option value="">도움이 필요 없음</option><option value="TIME">시간이 더 필요함</option><option value="WHEELCHAIR">휠체어로 탐</option></select></label>
         <label id="whenRow">언제 <select id="timing"><option value="">지금 바로</option><option value="book">시간 예약</option></select></label>
         <label class="check"><input id="guardianOn" type="checkbox"> 보호자에게 운행 보여 주기</label>
         <label id="bookRow" hidden>탑승 시각 <input id="bookAt" type="datetime-local"></label>

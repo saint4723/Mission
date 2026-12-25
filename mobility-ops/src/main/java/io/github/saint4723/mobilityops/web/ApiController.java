@@ -102,7 +102,7 @@ public class ApiController {
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
-                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt, boolean onHold, boolean endEarly) {}
+                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt, boolean onHold, boolean endEarly, Mission.Assist assist) {}
 
     /** eta: 전달을 마칠 것으로 보이는 시각 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
@@ -354,7 +354,7 @@ public class ApiController {
     private CallView view(Mission m, Mission.Call c) {
         if (c == null) return null;
         return new CallView(latLon(c.pickupX, c.pickupY), latLon(c.destX, c.destY), c.passengers, c.reservedAt != null, c.deadline, m.state.isFinal() ? null : platform.eta(m),
-                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt, c.onHold, c.endEarly);
+                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt, c.onHold, c.endEarly, c.assist);
     }
 
     /** 지도에 그릴 노선, 구역, 거점. 설정이 바뀔 때만 다시 부른다. */
@@ -529,11 +529,11 @@ public class ApiController {
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00. hold: 보낼 차량이 없으면 날 때까지 기다림 */
-    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger, Boolean hold) {}
+    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger, Boolean hold, Mission.Assist assist) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> call(@RequestBody CallRequest r) {
-        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger())), Boolean.TRUE.equals(r.hold())));
+        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger()), r.assist()), Boolean.TRUE.equals(r.hold())));
     }
 
     @PostMapping(path = "/calls/random", consumes = MediaType.APPLICATION_JSON_VALUE)

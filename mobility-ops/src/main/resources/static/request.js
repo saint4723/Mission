@@ -161,6 +161,7 @@ function fillSpots() {
 function fill() {
   $('passengers').max = info.calls.maxPassengers;
   $('whenRow').hidden = !info.calls.bookingMin;
+  $('assist').querySelector('[value=WHEELCHAIR]').hidden = !info.calls.wheelchair;
   $('weight').max = info.deliveries.maxWeightKg;
   options('size', info.deliveries.sizes, SIZE);
   options('temperature', info.deliveries.temperatures, TEMPERATURE);
@@ -202,7 +203,7 @@ async function ask(hold) {
   };
   const shop = kind === 'order' && spot.from ? info.orders.shops[placeAt('from', spot.from)] : null;
   const body = kind === 'order' ? { service: shop?.service, store: shop?.id, items: $('items').value, destination: at('to'), toLocker: lockerOf('to'), handoverMethod: $('orderMethod').value } : kind === 'call'
-    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold, guardian: $('guardianOn').checked }
+    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold, guardian: $('guardianOn').checked, assist: $('assist').value || null }
     : { pickup: at('from'), destination: at('to'), fromLocker: lockerOf('from'), toLocker: lockerOf('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
   $('error').textContent = '';
   $('hold').hidden = true;

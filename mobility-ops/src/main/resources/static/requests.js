@@ -21,6 +21,7 @@ const FORMS = `
     <div class="row"><span>탑승지 <span id="fromText" class="soft"></span></span><button id="pickFrom" type="button"></button></div>
     <div class="row"><span>하차지 <span id="toText" class="soft"></span></span><button id="pickTo" type="button"></button></div>
     <label>탑승 인원 <input id="passengers" type="number" min="1" value="1" required></label>
+    <label>타고 내릴 때 <select id="assist"><option value="">도움이 필요 없음</option><option value="TIME">시간이 더 필요함</option><option value="WHEELCHAIR">휠체어로 탐</option></select></label>
     <label id="bookRow">예약 시각 <input id="bookAt" type="datetime-local" title="비워 두면 바로 부릅니다"></label>
     <div id="bookHint" class="soft">예약 시각을 비워 두면 바로 부릅니다.</div>
     <label class="check"><input id="noPassenger" type="checkbox"> 승객이 나오지 않는 상황 시험</label>
@@ -219,7 +220,7 @@ export function requestForms(box) {
   $('callForm').onsubmit = async (e) => {
     e.preventDefault();
     const ok = await request('/calls', {
-      serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked, hold: $('hold').checked,
+      serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), assist: $('assist').value || null, pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked, hold: $('hold').checked,
     }, 'callError');
     if (!ok) return;
     from.set(null);
