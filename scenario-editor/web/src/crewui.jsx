@@ -2,13 +2,20 @@
 import { state, context, refresh } from './store.js';
 import { crewPlan, roadNetwork, CRUISE } from './crew.js';
 import { todayIso } from './newdocs.js';
-import roadsUrl from '../../../road-network/sejong.json?url';
+
+// 길망은 YAML/road-network/나 road-network/에 있다. 둘 다 있으면 플랫폼 서버처럼 YAML/ 쪽을 쓴다
+const urls = (found) => Object.keys(found).sort().map((k) => found[k]);
+const roadsUrl = [
+  ...urls(import.meta.glob('../../../YAML/road-network/*.json', { query: '?url', import: 'default', eager: true })),
+  ...urls(import.meta.glob('../../../road-network/*.json', { query: '?url', import: 'default', eager: true })),
+][0];
 
 const roads = { status: 'idle', net: null }; // idle | loading | ready | failed(직선으로 어림)
 
 async function loadRoads() {
   roads.status = 'loading';
   try {
+    if (!roadsUrl) throw new Error('길망 파일이 없음');
     const r = await fetch(roadsUrl);
     if (!r.ok) throw new Error(`길망 ${r.status}`);
     roads.net = roadNetwork(await r.json());

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.saint4723.mission.core.GeoFrame;
+import io.github.saint4723.mobilityops.PlatformTest;
 import io.github.saint4723.mobilityops.road.RoadNetwork.Mode;
 import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
 
@@ -22,7 +23,7 @@ class RoadNetworkTest {
 
     @BeforeAll
     static void load() throws Exception {
-        sejong = RoadNetwork.load(Path.of(System.getProperty("mission.repo"), "road-network", "sejong.json"), FRAME);
+        sejong = RoadNetwork.load(PlatformTest.sejongRoads(), FRAME);
     }
 
     /** 선마다 {시작 점, 끝 점, 정방향, 역방향, 보행, x1, y1, x2, y2, ...} */

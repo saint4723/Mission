@@ -4,7 +4,7 @@
 자료: Overture Maps의 transportation (OpenStreetMap 기반, ODbL). 지역만 잘라 받으므로 1분쯤 걸린다.
 
     pip install pyarrow requests
-    python tools/road_network.py --release 2026-12-16.0 --bbox 127.22 36.44 127.35 36.55 --out road-network/sejong.json
+    python tools/road_network.py --release 2026-12-16.0 --bbox 127.22 36.44 127.35 36.55 --out YAML/road-network/sejong.json
 
 릴리스 이름은 https://docs.overturemaps.org/release/ 에서 확인한다. 최근 것만 받을 수 있다.
 """

@@ -38,7 +38,7 @@ class RoadDayTest extends PlatformTest {
     void roads() throws Exception {
         copyRepo();
         Files.createDirectories(repo.resolve("road-network"));
-        Files.copy(Path.of(System.getProperty("mission.repo"), "road-network", "sejong.json"), repo.resolve("road-network/sejong.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(sejongRoads(), repo.resolve("road-network/sejong.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         platform.reset(TUESDAY.withHour(11));
         assertEquals(List.of(), platform.configErrors());
         assertNotNull(platform.config().roads());
@@ -128,6 +128,24 @@ class RoadDayTest extends PlatformTest {
         platform.reset(TUESDAY.withHour(11));
         assertTrue(platform.config().notices().stream().anyMatch(n -> n.contains("직선 거리")));
         assertEquals(Math.hypot(1000, 1000), travel.route(RoadNetwork.Mode.CAR, 50, 0, 0, 1000, 1000).metres(), 1e-6);
+    }
+
+    @Test
+    void theFileMayBeUnderTheYamlFolder() throws Exception {
+        Path root = repo.resolve("road-network/sejong.json"), yaml = repo.resolve("YAML/road-network/sejong.json");
+        Files.createDirectories(yaml.getParent());
+        Files.move(root, yaml);
+        try {
+            platform.reset(TUESDAY.withHour(11));
+            assertNotNull(platform.config().roads());
+            assertTrue(platform.config().notices().stream().noneMatch(n -> n.contains("길망")), platform.config().notices().toString());
+            Files.writeString(root, "{\"edges\": ["); // 둘 다 있으면 YAML/ 쪽만 읽는다
+            platform.reset(TUESDAY.withHour(11));
+            assertEquals(List.of(), platform.configErrors());
+            assertNotNull(platform.config().roads());
+        } finally {
+            Files.deleteIfExists(yaml);
+        }
     }
 
     /** 다른 시험이 같은 임시 저장소를 쓰지 않도록 치운다 */

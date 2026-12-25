@@ -1,7 +1,7 @@
 // 배차 간격에 필요한 차량 수(src/crew.js)를 확인한다. 한 회차의 시간은 플랫폼 서버의 RoadDayTest와 같은 값이어야 한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { parseYaml } from '../src/yamlio.js';
 import { buildRegistry } from '../src/rules.js';
 import { roadNetwork, tripSeconds, crewPlan, departures } from '../src/crew.js';
@@ -9,7 +9,7 @@ import { roadNetwork, tripSeconds, crewPlan, departures } from '../src/crew.js';
 const ROOT = new URL('../../../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
 const load = (p) => parseYaml(read(`mobility-ops/src/test/resources/repo/YAML/${p}`)).doc;
-const net = roadNetwork(JSON.parse(read('road-network/sejong.json')));
+const net = roadNetwork(JSON.parse(read(existsSync(new URL('YAML/road-network/sejong.json', ROOT)) ? 'YAML/road-network/sejong.json' : 'road-network/sejong.json')));
 const route = load('routes/route-demo-01.yaml');
 const zones = load('odd/sejong-odd.yaml');
 const fleet = load('fleet/sejong-fleet.yaml');

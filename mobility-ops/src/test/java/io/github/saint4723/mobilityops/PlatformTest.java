@@ -22,7 +22,7 @@ import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 
 /** 플랫폼을 예시 설정의 사본으로 띄우고 시계를 손으로 보내는 시험의 공통 부분 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
-abstract class PlatformTest {
+public abstract class PlatformTest {
     static final LocalDateTime TUESDAY = LocalDateTime.parse("2027-03-02T06:00");
     static Path repo;
 
@@ -70,6 +70,12 @@ abstract class PlatformTest {
                 Files.write(to, Files.readAllBytes(p));
             }
         }
+    }
+
+    /** 저장소의 세종 길망. 서버처럼 YAML/ 쪽을 먼저 본다 */
+    public static Path sejongRoads() {
+        Path root = Path.of(System.getProperty("mission.repo")), yaml = root.resolve("YAML/road-network/sejong.json");
+        return Files.exists(yaml) ? yaml : root.resolve("road-network/sejong.json");
     }
 
     void until(String hhmm) {
