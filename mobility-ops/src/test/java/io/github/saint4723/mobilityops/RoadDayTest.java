@@ -105,7 +105,7 @@ class RoadDayTest extends PlatformTest {
             Point p = new Point(-500 + r.nextInt(3000), -300 + r.nextInt(2000));
             List<CallPlanner.StopPoint> near;
             try {
-                near = CallPlanner.recommend(platform.config(), id, p);
+                near = platform.stopPoints(id, p);
             } catch (IllegalArgumentException outside) {
                 continue;
             }
@@ -123,14 +123,14 @@ class RoadDayTest extends PlatformTest {
             else if (to == null && metres(from, p) > 700) to = p;
         }
         assertTrue(found > 20, found + "곳");
-        Point chosen = CallPlanner.recommend(platform.config(), id, from).get(1).at();
+        Point chosen = platform.stopPoints(id, from).get(1).at();
         Mission m = find(platform.call(new CallPlanner.Request(id, chosen, to, 1, null)));
         assertEquals(chosen.x(), m.call.pickupX, 0.01); // 승객이 고른 둘째 승차점을 그대로 쓴다
-        Point nearest = CallPlanner.recommend(platform.config(), id, to).getFirst().at();
+        Point nearest = platform.stopPoints(id, to).getFirst().at();
         assertEquals(nearest.x(), m.call.destX, 0.01); // 고르지 않았으면 가장 가까운 승차점
         assertTrue(m.call.dropoffMovedM > 0);
         platform.change(m.id, "destination", from, null, false);
-        assertEquals(CallPlanner.recommend(platform.config(), id, from).getFirst().at().x(), m.call.destX, 0.01);
+        assertEquals(platform.stopPoints(id, from).getFirst().at().x(), m.call.destX, 0.01);
         platform.advance(3600);
         assertEquals(Result.DELIVERED, m.call.result, log());
     }

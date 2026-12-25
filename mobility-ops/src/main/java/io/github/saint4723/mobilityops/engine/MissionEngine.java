@@ -29,6 +29,7 @@ import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.assign.Allocator;
 import io.github.saint4723.mobilityops.assign.MatchingAllocator;
+import io.github.saint4723.mobilityops.assign.Planner;
 import io.github.saint4723.mobilityops.config.Area;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.event.EventLog;
@@ -112,6 +113,7 @@ public class MissionEngine {
 
     private final FleetRegistry fleet;
     private final Allocator allocator;
+    private final CallPlanner calls;
     private final VehicleLink link;
     private final EventLog events;
     private final RelayPlanner relays;
@@ -160,7 +162,8 @@ public class MissionEngine {
     private final Set<String> freed = new LinkedHashSet<>(); // 이번 처리에서 태스크를 마친 차량. 이어서 할 일이 없으면 처리 끝에 거점으로 보낸다
     private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
-    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, Travel travel, PlatformProperties props, LockerLink lockers) {
+    public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, Travel travel, PlatformProperties props, LockerLink lockers, CallPlanner calls, Planner planner) {
+        this.calls = calls;
         this.fleet = fleet;
         this.allocator = allocator;
         this.link = link;
@@ -168,7 +171,7 @@ public class MissionEngine {
         this.relays = relays;
         this.travel = travel;
         this.waiting = props.waiting();
-        this.desk = new LockerDesk(this, lockers, link);
+        this.desk = new LockerDesk(this, lockers, link, planner);
         this.rides = new Rides(this, fleet, link);
         this.loads = new Loads(missions.values(), fleet, travel);
         this.incidents = new Incidents(this, fleet, link, events, travel);
@@ -541,7 +544,7 @@ public class MissionEngine {
         }
         if (to == null) throw new IllegalArgumentException("바꿀 곳을 골라 주세요");
         DeliveryPlanner.Point p = to;
-        if (m.call != null) p = CallPlanner.spot(config, m.serviceId, to);
+        if (m.call != null) p = calls.spot(config, m.serviceId, to);
         else if (!Area.contains(Docs.maps(config.services().get(m.serviceId), "area"), to.x(), to.y())) throw new IllegalArgumentException("서비스 구역 밖입니다");
         else p = DeliveryPlanner.stop(config, m.serviceId, to);
         boolean door = m.delivery != null && (what.equals("pickup") ? m.delivery.from : m.delivery.to) != null; // 보관함에서 문 앞으로

@@ -144,6 +144,7 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .battery { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .battery progress { width: 70px; height: 8px; accent-color: var(--green); }
 .battery.WARN progress { accent-color: var(--red); }
+#events .crossing { font-size: 12px; }
 .fleet #events { max-height: none; }
 .ops #top { padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); }
 .ops #alerts { display: grid; gap: 6px; max-height: 26vh; overflow-y: auto; margin-bottom: 4px; }

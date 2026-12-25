@@ -292,4 +292,6 @@ function missionCard(m, vehicles) {
 }
 
 /** 기록을 새것부터 */
-export const eventList = (events, now) => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: stamp(e.at, now) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') })));
+/** @param crossings 기록의 종류마다 기관 사이를 건너는 메시지. 주면 기록마다 함께 보인다 */
+export const eventList = (events, now, crossings) => [...events].reverse().map((e) => el('li', {}, el('time', { textContent: stamp(e.at, now) }), el('span', { class: e.level, textContent: e.message + (e.actor ? ` (${e.actor})` : '') }),
+  ...(crossings?.[e.type] ?? []).map((c) => el('div', { class: 'crossing' }, el('b', { textContent: `${c.from} → ${c.to}` }), ` ${c.name}`))));

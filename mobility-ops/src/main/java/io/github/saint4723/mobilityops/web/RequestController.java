@@ -172,7 +172,7 @@ public class RequestController {
         String id = c == null ? null : c.services().entrySet().stream().filter(s -> "drt".equals(s.getValue().get("serviceType")) && Area.contains(Docs.maps(s.getValue(), "area"), p.x(), p.y()))
                 .map(Map.Entry::getKey).findFirst().orElse(null);
         if (id == null) throw new IllegalArgumentException("차량을 부를 수 있는 구역 밖입니다");
-        return ResponseEntity.ok(CallPlanner.recommend(c, id, p).stream().map(StopPoint::of).toList());
+        return ResponseEntity.ok(platform.stopPoints(id, p).stream().map(StopPoint::of).toList());
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각). hold: 보낼 차량이 없으면 날 때까지 기다림. guardian: 보호자에게 보여 줄 화면을 만듦 */

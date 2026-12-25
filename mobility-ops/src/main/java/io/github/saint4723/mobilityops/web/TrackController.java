@@ -25,7 +25,6 @@ import org.springframework.web.bind.annotation.RestController;
 import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
-import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
@@ -123,7 +122,7 @@ public class TrackController {
         if (service == null) return ResponseEntity.notFound().build();
         double[] xy = ConfigSnapshot.FRAME.toXY(lat, lon);
         try {
-            return ResponseEntity.ok(CallPlanner.recommend(platform.read(platform::config), service, new DeliveryPlanner.Point(xy[0], xy[1])).stream().map(RequestController.StopPoint::of).toList());
+            return ResponseEntity.ok(platform.stopPoints(service, new DeliveryPlanner.Point(xy[0], xy[1])).stream().map(RequestController.StopPoint::of).toList());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
         }

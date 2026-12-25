@@ -22,7 +22,7 @@ import io.github.saint4723.mobilityops.mission.Mission.State;
 import io.github.saint4723.mobilityops.mission.Mission.TaskState;
 import io.github.saint4723.mobilityops.mission.RelayPlanner.Request;
 
-/** 연계 배송(relay-sejong-demo): 서쪽에서 싣고 PBV로 건너 동쪽 수령지까지. 환적 방식 네 가지와 고장, 지연, 재시작을 확인한다. */
+/** 연계 배송(relay-sejong-demo): 서쪽에서 싣고 PBV로 건너 동쪽 수령지까지. 환적 방식 세 가지와 고장, 지연, 재시작을 확인한다. */
 class RelayTest extends PlatformTest {
     static final Point SHOP = new Point(420, 260), DOOR = new Point(2300, 1500);
 

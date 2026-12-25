@@ -25,6 +25,8 @@ mobility:
     dir: ""
   # 차량 할당 알고리즘. matching = 기다리는 일과 차량을 함께 놓고 이동 시간의 합이 가장 짧게, nearest = 먼저 들어온 일부터 가장 가까운 차량
   allocator: matching
+  # 승차점 추천, 보관함 칸 배정, 환적 방식과 중계거점을 정하는 알고리즘. quickest = 가까운 곳, 들어가는 가장 작은 칸, 가장 빨리 전달하는 방법
+  planner: quickest
   security:
     # true면 다른 컴퓨터에서 암호화하지 않은 http로 들어오는 것도 받는다. 비밀번호가 그대로 보이므로 믿을 수 있는 내부망에서만 쓴다
     allow-http: false
