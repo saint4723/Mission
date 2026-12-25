@@ -32,6 +32,7 @@ dependencies {
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     implementation("org.postgresql:postgresql")
     runtimeOnly("org.webjars.npm:leaflet:1.9.4")
+    runtimeOnly("org.webjars.npm:qrcode-generator:1.5.2") // 고객 화면의 QR코드
 
     // 내장 PostgreSQL: DB를 따로 설치하지 않아도 실행된다
     implementation(platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:18.7.0"))

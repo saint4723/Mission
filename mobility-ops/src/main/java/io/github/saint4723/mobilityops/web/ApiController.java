@@ -14,6 +14,8 @@ import java.util.Set;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +33,7 @@ import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
+import io.github.saint4723.mobilityops.link.SimulatorLink;
 import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
@@ -80,7 +83,10 @@ public class ApiController {
 
     /** requestedAt: 요청을 받은 때. 노선 임무이면 null */
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt, Instant requestedAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts) {}
+
+    /** 사람과 만나 화물을 넘기거나 태우는 곳. code: 현장요원이나 거점 직원이 쓸 코드. 고객의 코드는 보이지 않는다 */
+    public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, String code) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
     public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn) {}
@@ -189,7 +195,14 @@ public class ApiController {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
-                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null ? null : m.request().token);
+                m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
+                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList());
+    }
+
+    /** 보기만 하는 계정에는 문을 열 수 있는 코드도, 코드가 나오는 고객 화면의 열쇠도 주지 않는다 */
+    private static boolean viewer() {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        return who != null && who.getAuthorities().stream().anyMatch(a -> "ROLE_VIEWER".equals(a.getAuthority()));
     }
 
     private DeliveryView view(Mission m, Mission.Delivery d) {
@@ -407,6 +420,8 @@ public class ApiController {
             case "hold" -> platform.hold(id);
             case "resume" -> platform.resume(id);
             case "cancel" -> platform.cancel(id);
+            case "forgets" -> platform.person(id, SimulatorLink.Person.FORGETS);
+            case "leaves-open" -> platform.person(id, SimulatorLink.Person.LEAVES_OPEN);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }
     }

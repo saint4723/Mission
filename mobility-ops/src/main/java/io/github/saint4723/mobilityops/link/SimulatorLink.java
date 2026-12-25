@@ -2,10 +2,9 @@ package io.github.saint4723.mobilityops.link;
 
 import java.time.Instant;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
@@ -21,6 +20,13 @@ public class SimulatorLink implements VehicleLink {
     static final int CARGO_SEC = 60;
     /** 승객이 타는 데 걸리는 시간 */
     static final int BOARDING_SEC = 60;
+    /** 접점에 닿은 뒤 사람이 코드를 넣기까지, 문이 열린 뒤 물품을 옮기고 마쳤다고 알리기까지 걸리는 시간 */
+    static final int CODE_SEC = 15, HANDS_SEC = 25;
+    /** 옮기는 것을 잊은 사람이 알림을 받고 옮기기까지, 덜 닫힌 문을 다시 닫기까지 걸리는 시간 */
+    static final int FORGOT_SEC = 300, AJAR_SEC = 240;
+
+    /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것 */
+    public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN }
 
     private static final class Vehicle {
         Agent agent;
@@ -34,11 +40,23 @@ public class SimulatorLink implements VehicleLink {
         String ridingIn; // 타고 있는 PBV
         Route route; // 지금 단계에서 가는 길
         int leg; // 다음에 닿을 점
+        Meeting meeting; // 지금 단계의 접점. 접점이 없는 단계이면 null
+    }
+
+    /** 접점에서 벌어지는 일. 시각은 모두 그 단계를 시작한 뒤 지난 시간(초)이다 */
+    private static final class Meeting {
+        final String key;
+        boolean authenticated, closing;
+        int wrong;
+        double openAt = -1, closeAt = -1; // 여닫는 것이 끝날 때
+
+        Meeting(String key) {
+            this.key = key;
+        }
     }
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
-    private final Set<String> noRecipient = new HashSet<>();
-    private final Set<String> noPassenger = new HashSet<>();
+    private final Map<String, Person> people = new HashMap<>(); // 임무마다 접점에 나오는 사람
     private final PlatformProperties.Sim cfg;
     private final Travel travel;
 
@@ -76,18 +94,26 @@ public class SimulatorLink implements VehicleLink {
 
     public void clear() {
         vehicles.clear();
-        noRecipient.clear();
-        noPassenger.clear();
+        people.clear();
     }
 
-    /** 이 임무의 수령인은 나타나지 않는다 */
-    /** 이 호출의 승객은 나타나지 않는다 */
-    public void noPassenger(String missionId) {
-        noPassenger.add(missionId);
+    /** 이 임무의 받는 사람이나 승객이 어떻게 행동하는지. 보내는 사람과 직원은 늘 제대로 한다 */
+    public void person(String missionId, Person p) {
+        people.put(missionId, p);
     }
 
-    public void noRecipient(String missionId) {
-        noRecipient.add(missionId);
+    /** 차량에 코드를 넣는다. 맞으면 true */
+    public boolean enter(String agentId, String code) {
+        Vehicle v = vehicles.get(agentId);
+        if (v == null || v.meeting == null) throw new IllegalArgumentException("코드를 받는 중이 아닌 차량: " + agentId);
+        Order.Proof p = v.order.proofs().get(v.meeting.key);
+        if (p != null && p.matches(code)) v.meeting.authenticated = true;
+        else v.meeting.wrong++;
+        return v.meeting.authenticated;
+    }
+
+    static int boardingSec(Step s) {
+        return BOARDING_SEC + (s.contact() == null ? 0 : 2 * DOOR_SEC);
     }
 
     public void retain(Collection<String> ids) {
@@ -103,6 +129,7 @@ public class SimulatorLink implements VehicleLink {
         v.step = o.from();
         v.elapsed = 0;
         v.route = null;
+        v.meeting = null;
         v.outcome = null;
     }
 
@@ -115,7 +142,16 @@ public class SimulatorLink implements VehicleLink {
             case RESUME -> v.held = false;
             case CANCEL_ORDER -> {
                 v.order = null;
+                v.meeting = null;
                 v.held = false;
+            }
+            case OPEN -> {
+                if (v.meeting != null && v.meeting.openAt < 0) v.meeting.openAt = v.elapsed + DOOR_SEC;
+            }
+            case CLOSE -> {
+                if (v.meeting == null || v.meeting.closing) return;
+                v.meeting.closing = true;
+                v.meeting.closeAt = v.elapsed + (person(v) == Person.LEAVES_OPEN ? AJAR_SEC : DOOR_SEC);
             }
         }
     }
@@ -157,16 +193,16 @@ public class SimulatorLink implements VehicleLink {
                 return;
             }
             Step s = v.order.steps().get(v.step);
-            double used = switch (s.type()) {
+            double used = s.contact() != null ? meet(v, s, left, now) : switch (s.type()) {
                 case MOVE -> move(v, s, left);
-                case DWELL -> stay(v, s.seconds(), left);
+                case DWELL, LET_OFF -> stay(v, s.seconds(), left);
                 case OPEN_DOOR, CLOSE_DOOR -> stay(v, DOOR_SEC, left);
                 case LOAD, UNLOAD, DROP -> stay(v, CARGO_SEC, left);
                 case GIVE, RECEIVE, BOARD, ALIGHT -> together(v, s, left);
                 case WAIT_BOARDED -> rider(v) ? 0 : -1;
                 case WAIT_ALIGHTED -> rider(v) ? -1 : 0;
-                case HANDOVER -> handover(v, s, left);
-                case WAIT_PASSENGERS -> passengers(v, s, left, now);
+                case HANDOVER -> stay(v, CARGO_SEC, left);
+                case WAIT_PASSENGERS -> stay(v, BOARDING_SEC, left);
                 case WAIT_UNTIL -> s.until().isAfter(now) ? -1 : 0;
             };
             if (used < 0) return; // 이 단계를 아직 못 끝냄
@@ -174,6 +210,7 @@ public class SimulatorLink implements VehicleLink {
             v.step++;
             v.elapsed = 0;
             v.route = null;
+            v.meeting = null;
         }
     }
 
@@ -192,19 +229,44 @@ public class SimulatorLink implements VehicleLink {
         return vehicles.values().stream().anyMatch(o -> v.agent.id().equals(o.ridingIn));
     }
 
-    private double handover(Vehicle v, Step s, double left) {
-        if (!noRecipient.contains(v.order.orderId().split("/")[0])) return stay(v, CARGO_SEC, left);
-        double used = stay(v, s.seconds(), left);
-        if (used >= 0) v.outcome = VehicleState.Outcome.NO_RECIPIENT;
-        return used;
+    /** 지금 단계의 접점에 나오는 사람 */
+    private Person person(Vehicle v) {
+        return switch (v.order.steps().get(v.step).type()) {
+            case HANDOVER, WAIT_PASSENGERS -> people.getOrDefault(v.order.orderId().split("/")[0], Person.NORMAL);
+            default -> Person.NORMAL;
+        };
     }
 
-    private double passengers(Vehicle v, Step s, double left, Instant now) {
-        if (!noPassenger.contains(v.order.orderId().split("/")[0])) return stay(v, BOARDING_SEC, left);
-        double used = stay(v, s.seconds(), left);
-        if (used < 0 || s.until() != null && now.isBefore(s.until().plusSeconds(s.seconds()))) return -1;
-        v.outcome = VehicleState.Outcome.NO_PASSENGER;
-        return used;
+    /** 사람이 코드를 넣고, 플랫폼의 명령으로 문을 열고, 사람이 옮긴 뒤 알리고, 플랫폼의 명령으로 문을 닫는다. */
+    private double meet(Vehicle v, Step s, double left, Instant now) {
+        if (v.meeting == null) v.meeting = new Meeting(s.contact());
+        Meeting m = v.meeting;
+        v.elapsed += left;
+        if (!m.authenticated && !m.closing) {
+            if (person(v) != Person.ABSENT) {
+                m.authenticated = v.elapsed >= CODE_SEC;
+            } else if (v.elapsed >= s.seconds() && (s.until() == null || !now.isBefore(s.until().plusSeconds(s.seconds())))) {
+                v.outcome = s.type() == Step.Type.HANDOVER ? VehicleState.Outcome.NO_RECIPIENT : VehicleState.Outcome.NO_PASSENGER;
+                return Math.max(0, left - (v.elapsed - s.seconds()));
+            }
+        }
+        if (!m.closing || v.elapsed < m.closeAt) return -1;
+        // 이미 인계가 확정된 접점을 이어서 할 때는 닫기만 한다
+        double end = m.openAt < 0 ? m.closeAt : Math.max(m.closeAt, switch (s.type()) {
+            case WAIT_PASSENGERS -> boardingSec(s);
+            case LET_OFF -> s.seconds();
+            default -> CARGO_SEC;
+        });
+        return v.elapsed < end ? -1 : Math.clamp(left - (v.elapsed - end), 0, left);
+    }
+
+    private VehicleState.Contact contact(Vehicle v) {
+        Meeting m = v.meeting;
+        if (m == null || v.order == null) return null;
+        boolean opened = m.openAt >= 0 && v.elapsed >= m.openAt, passenger = v.order.steps().get(v.step).type() == Step.Type.WAIT_PASSENGERS || v.order.steps().get(v.step).type() == Step.Type.LET_OFF;
+        boolean declared = opened && v.elapsed >= m.openAt + HANDS_SEC;
+        return new VehicleState.Contact(m.key, m.authenticated, m.wrong, opened && !(m.closing && v.elapsed >= m.closeAt), declared ? passenger ? "차량 버튼" : "로봇 버튼" : null,
+                declared && (person(v) != Person.FORGETS || v.elapsed >= m.openAt + FORGOT_SEC), m.closing && v.elapsed >= m.closeAt);
     }
 
     /** 끝냈으면 쓴 시간, 아니면 -1 */
@@ -241,9 +303,9 @@ public class SimulatorLink implements VehicleLink {
         return v.elapsed >= need ? used : -1;
     }
 
-    private static VehicleState state(Vehicle v, Instant now) {
+    private VehicleState state(Vehicle v, Instant now) {
         VehicleState.Mode m = v.faulted ? VehicleState.Mode.FAULT : v.held ? VehicleState.Mode.HELD
                 : v.order == null ? VehicleState.Mode.IDLE : v.speedKph > 0 ? VehicleState.Mode.MOVING : VehicleState.Mode.AT_STOP;
-        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, v.outcome, now, v.ridingIn);
+        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, v.outcome, now, v.ridingIn, contact(v));
     }
 }

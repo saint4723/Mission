@@ -162,8 +162,9 @@ public class PlatformService {
     private void restore(List<Mission> missions) {
         // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
         engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null && fleet.state(t.agentId) != null)).toList());
-        engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.noRecipient(m.id));
-        engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.noPassenger(m.id));
+        engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.person(m.id, SimulatorLink.Person.ABSENT));
+        engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.person(m.id, SimulatorLink.Person.ABSENT));
+        engine.missions().stream().filter(m -> m.simPerson != null).forEach(m -> sim.person(m.id, SimulatorLink.Person.valueOf(m.simPerson)));
     }
 
     @PreDestroy
@@ -409,6 +410,16 @@ public class PlatformService {
         save(true);
     }
 
+    /** 이 요청의 받는 사람이나 승객이 어떻게 행동할지 정한다. */
+    public synchronized void person(String missionId, SimulatorLink.Person p) {
+        virtualOnly();
+        Mission m = engine.missions().stream().filter(x -> x.id.equals(missionId) && x.request() != null).findFirst().orElseThrow(() -> new IllegalArgumentException("없는 요청: " + missionId));
+        m.simPerson = p.name();
+        engine.dirty().add(m);
+        sim.person(missionId, p);
+        save(true);
+    }
+
     // ---------- 배송 요청 ----------
 
     /** 배송 요청을 받아 임무로 만든다. 받을 수 없으면 이유를 담은 예외를 던진다. */
@@ -416,7 +427,7 @@ public class PlatformService {
         accepting(q.serviceId());
         save(true); // 번호를 DB에서 세므로 먼저 저장한다
         Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
-        if (m.delivery.simNoRecipient) sim.noRecipient(m.id);
+        if (m.delivery.simNoRecipient) sim.person(m.id, SimulatorLink.Person.ABSENT);
         engine.add(m);
         save(true);
         return m.id;
@@ -446,7 +457,7 @@ public class PlatformService {
             }
         }
         if (best == null) throw new Rejected("지금 이 요청을 나를 방법이 없습니다", ". " + String.join(" / ", options.reasons()));
-        if (best.delivery.simNoRecipient) sim.noRecipient(best.id);
+        if (best.delivery.simNoRecipient) sim.person(best.id, SimulatorLink.Person.ABSENT);
         engine.add(best);
         save(true);
         return best.id;
@@ -472,7 +483,7 @@ public class PlatformService {
             }
             CallPlanner.promise(m, at);
         }
-        if (m.call.simNoPassenger) sim.noPassenger(m.id);
+        if (m.call.simNoPassenger) sim.person(m.id, SimulatorLink.Person.ABSENT);
         engine.add(m);
         save(true);
         return m.id;
@@ -503,6 +514,12 @@ public class PlatformService {
     /** 고객이 자기 요청을 취소한다. 화물을 맡겼거나 승객이 탄 뒤에는 운영자만 할 수 있다. */
     public synchronized void cancelByCustomer(String id) {
         engine.cancelByCustomer(id);
+        save(true);
+    }
+
+    /** 고객이 화면에서 물품을 옮겼거나 타고 내렸다고 알린다. */
+    public synchronized void declareByCustomer(String id, String contact) {
+        engine.declareByCustomer(id, contact);
         save(true);
     }
 

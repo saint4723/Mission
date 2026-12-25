@@ -97,6 +97,7 @@ class NoticeTest extends PlatformTest {
         Instant eta = track(m).eta();
         while (m.delivery.result == null) platform.advance(5);
         assertTrue(Math.abs(Duration.between(eta, m.delivery.finishedAt).toSeconds()) < 90);
+        platform.advance(20); // 문이 닫힌 뒤에 알린다
         List<String> got = texts(m);
         assertEquals(5, got.size(), got.toString());
         assertEquals("배송 1번 접수, 14:00까지 전달", got.get(0));
