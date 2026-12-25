@@ -31,6 +31,8 @@ mobility:
   request:
     # 고객 요청 화면(/request.html)에서 로그인 없이 요청을 받는다. false면 운영자나 관리자로 로그인해야 요청할 수 있다
     open: true
+    # 끝나지 않은 요청(예약 포함)이 이만큼 있으면 새로 받지 않는다. 늘리면 road/RoadNetwork의 TREES도 함께 늘려야 느려지지 않는다
+    max-open: 500
   alert:
     # 운영자가 확인할 일을 보낼 메신저 웹훅 주소 (Slack, Mattermost 형식). 비우면 보내지 않는다.
     # 주소를 아는 사람은 누구나 글을 쓸 수 있으므로 여기 적지 말고 환경 변수 MOBILITY_ALERT_WEBHOOK으로 준다.

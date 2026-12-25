@@ -29,13 +29,11 @@ import io.github.saint4723.mobilityops.mission.TemplateExpander;
 @RestController
 public class TrackController {
     private final PlatformService platform;
-    private final MissionEngine engine;
     private final FleetRegistry fleet;
     private final EventLog events;
 
-    public TrackController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events) {
+    public TrackController(PlatformService platform, FleetRegistry fleet, EventLog events) {
         this.platform = platform;
-        this.engine = engine;
         this.fleet = fleet;
         this.events = events;
     }
@@ -125,7 +123,7 @@ public class TrackController {
         Mission.Task now = done ? null : m.tasks.stream().filter(t -> t.agentId != null && (t.state == Mission.TaskState.RUNNING || t.state == Mission.TaskState.ASSIGNED)).reduce((a, b) -> b).orElse(null);
         VehicleState v = now == null ? null : fleet.state(now.agentId);
         boolean known = m.tasks.getFirst().agentId != null; // 맡을 차량이 정해지기 전의 예상은 믿을 수 없다
-        return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : engine.eta(m), v == null ? null : v.agentId(),
+        return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : platform.eta(m), v == null ? null : v.agentId(),
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
                 events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
                 recipient || m.delivery == null || done ? null : m.delivery.recipientToken);

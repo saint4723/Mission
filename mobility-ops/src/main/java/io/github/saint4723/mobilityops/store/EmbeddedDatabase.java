@@ -16,12 +16,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
-import javax.sql.DataSource;
-
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.saint4723.mobilityops.PlatformProperties;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
@@ -106,8 +107,12 @@ class EmbeddedDatabase {
         Files.deleteIfExists(pidFile);
     }
 
-    @Bean
-    DataSource dataSource(EmbeddedPostgres pg) {
-        return pg.getPostgresDatabase();
+    /** 연결을 열어 두고 돌려 쓴다. 라이브러리가 주는 것은 부를 때마다 새로 연결해, 화면을 보는 사람이 많으면 그 시간만큼 모두가 기다린다. */
+    @Bean(destroyMethod = "close")
+    HikariDataSource dataSource(EmbeddedPostgres pg) {
+        HikariConfig c = new HikariConfig();
+        c.setPoolName("embedded");
+        c.setDataSource(pg.getPostgresDatabase());
+        return new HikariDataSource(c);
     }
 }
