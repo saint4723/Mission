@@ -1,0 +1,20 @@
+# 실패해야 함: PBV 화물 서비스의 정차 금지 구역 id가 중복됨
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-pbv-cargo
+  title: 실패 시험
+serviceType: pbv-delivery
+hours:
+  - { days: [mon], from: "10:00", to: "18:00" }
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 1000, y: 0 }
+  - { mapId: demo-map, x: 1000, y: 1000 }
+pbvDelivery:
+  maxWeightKg: 20
+  sizes: [S]
+  handoverMethods: [pin]
+  noStopZones:
+    - { id: N1, name: 교차로, area: [{ mapId: demo-map, x: 0, y: 0 }, { mapId: demo-map, x: 50, y: 0 }, { mapId: demo-map, x: 50, y: 50 }] }
+    - { id: N1, name: 정류장, area: [{ mapId: demo-map, x: 500, y: 0 }, { mapId: demo-map, x: 550, y: 0 }, { mapId: demo-map, x: 550, y: 50 }] }

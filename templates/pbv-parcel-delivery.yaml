@@ -1,0 +1,131 @@
+# 임무 템플릿: 수요응답형 PBV 화물 배송 (DRTD)
+# 임무 한 건 = 보내는 사람이 화물을 PBV에 싣고, 받는 사람이 꺼낸다. 마친 뒤 어디로 갈지는 플랫폼이 정한다.
+apiVersion: mission.platform/v1alpha1
+kind: MissionTemplate
+metadata:
+  name: pbv-parcel-delivery
+  version: "0.1.0"
+  title: 수요응답형 PBV 화물 배송
+  serviceType: parcel-delivery
+  description: >
+    화물 PBV 한 대가 보내는 사람에게 가서 화물을 싣고, 도로로 이동해 받는 사람에게 전달한다.
+    구획이 여럿이면 다른 배송과 함께 싣는다. 싣고 꺼내는 것은 사람이 하고, 차량은 구획을 여닫는다.
+
+inputs:
+  pickup:
+    type: location
+    description: 화물을 싣는 곳. 정차할 수 있는 길가
+  destination:
+    type: location
+    description: 화물을 전달하는 곳. 정차할 수 있는 길가
+  parcel:
+    type: parcel
+    description: 무게(kg), 크기 등급(S/M/L), 파손 주의, 온도 조건
+  deadline:
+    type: datetime
+    description: 전달 완료 기한
+  handoverMethod:
+    type: string
+    required: false
+    default: pin
+    enum: [pin, qr]
+    description: 수령인 인증 방식(pin=비밀번호, qr=QR코드). 인증 없이 두고 가는 방식은 허용하지 않는다.
+  handoverWaitMin:
+    type: integer
+    required: false
+    default: 10
+    minimum: 1
+    description: 수령지에서 수령인을 기다리는 최대 시간(분)
+  minBatteryPct:
+    type: integer
+    minimum: 0
+    maximum: 100
+    description: 출발 전 필요한 최소 배터리 잔량(%)
+  oddZone:
+    type: zoneRef
+    description: 운행할 도로 ODD 구역 id
+
+sla:
+  onTimeToleranceSec: 0          # 기한(deadline)을 넘길 것으로 예측되면 즉시 deadlineRisk
+
+tasks:
+  - id: go-pickup
+    title: 픽업지로 이동
+    requires: [navigate.road, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+      minBatteryPct: "${inputs.minBatteryPct}"
+      maxWeightKg: "${inputs.parcel.weightKg}"
+      parcelSize: "${inputs.parcel.size}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.pickup}" }
+
+  - id: load
+    title: 보내는 사람이 화물 적재
+    after: [go-pickup]
+    assign: { sameAgentAs: go-pickup }
+    requires: [cargo.lock]
+    actions:
+      - action: load
+        params: { parcel: "${inputs.parcel}", confirmBy: sender, timeoutMin: 10 }
+
+  - id: deliver
+    title: 수령지로 이동
+    after: [load]
+    assign: { sameAgentAs: go-pickup }
+    requires: [navigate.road, cargo.carry]
+    constraints:
+      odd: "${inputs.oddZone}"
+    actions:
+      - action: navigate
+        params: { to: "${inputs.destination}", arriveBy: "${inputs.deadline}" }
+
+  - id: handover
+    title: 수령인 인증 후 전달
+    after: [deliver]
+    assign: { sameAgentAs: go-pickup }
+    requires: [cargo.unload, cargo.lock]
+    actions:
+      - action: unload
+        params:
+          auth: "${inputs.handoverMethod}"
+          waitMin: "${inputs.handoverWaitMin}"
+          onNoRecipient: returnToPickup   # waitMin(기본 10분) 동안 수령인이 없으면 픽업지로 반송
+
+exceptions:
+  # PBV 고장: 화물을 싣기 전이면 다른 PBV에 재할당,
+  # 실은 뒤면 화물이 차량 안에 있으므로 재할당이 실패하고, 운영자가 고치거나 옮겨 싣거나 회수하게 한다.
+  agentFailure:
+    - do: holdSafe
+      target: affected
+    - do: reassign
+      target: affected
+      params: { onlyIfNotLoaded: true, timeoutMin: 5 }
+    - do: escalate
+      target: operator
+      when: previousFailed
+      params: { reason: parcelRecovery }
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+  deadlineRisk:
+    - do: notify
+      target: customer
+      params: { includeEta: true }
+    - do: notify
+      target: operator
+  oddViolation:                  # 우천, 야간 등
+    - do: holdSafe
+      target: affected
+    - do: escalate
+      target: operator
+  pathBlocked:                   # 공사, 사고 등 경로 차단
+    - do: replan
+      target: affected
+    - do: escalate
+      target: operator
+      when: previousFailed
+  operatorRequest:
+    - do: holdSafe
+      target: affected

@@ -36,7 +36,7 @@ const viewing = document.body.dataset.views !== undefined && new URLSearchParams
 export const WORLD = document.documentElement.dataset.world ?? (viewing ? '/api/trial' : '/api');
 export const send = (path, body = {}, base = '/api') => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token() }, body: JSON.stringify(body) });
 /** 서비스의 종류. 관제 화면은 이 순서로 나누어 본다 */
-export const SERVICE = { 'pbv-route': '노선', drt: '호출형 PBV', 'robot-delivery': '배송로봇', 'relay-delivery': '연계 배송' };
+export const SERVICE = { 'pbv-route': '노선', drt: '호출형 PBV', 'robot-delivery': '배송로봇', 'pbv-delivery': 'PBV 화물', 'relay-delivery': '연계 배송' };
 
 const last = {};
 /** 내용이 같으면 다시 그리지 않는다. 그래야 단추를 누르는 중에 바뀌지 않는다. */

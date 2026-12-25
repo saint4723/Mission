@@ -24,13 +24,14 @@ SERVICE_NEEDS = {
     "pbvRoute": {"pbv": {"navigate.road", "passenger.board", "passenger.carry"}},
     "drt": {"pbv": {"navigate.road", "passenger.board", "passenger.carry"}},
     "robotDelivery": {"robot": {"navigate.sidewalk", "cargo.carry"}},
+    "pbvDelivery": {"pbv": {"navigate.road", "cargo.carry", "cargo.lock", "cargo.unload"}},
     "relayDelivery": {"pbv": {"navigate.road"}, "robot": {"navigate.sidewalk", "cargo.carry"}},
 }
 AGENT_NEEDS = {"pbv": {"navigate.road"}, "robot": {"navigate.sidewalk"}}
 # 할당 항목 종류 → 서비스 설정의 serviceType
-SERVICE_TYPE_OF_KIND = {"pbvRoute": "pbv-route", "drt": "drt", "robotDelivery": "robot-delivery", "relayDelivery": "relay-delivery"}
-DEFAULT_TEMPLATE = {"pbv-route": "pbv-fixed-route", "drt": "drt-trip", "robot-delivery": "robot-parcel-delivery"}
-BLOCK = {"pbv-route": "pbvRoute", "drt": "drt", "robot-delivery": "robotDelivery", "relay-delivery": "relayDelivery"}
+SERVICE_TYPE_OF_KIND = {"pbvRoute": "pbv-route", "drt": "drt", "robotDelivery": "robot-delivery", "pbvDelivery": "pbv-delivery", "relayDelivery": "relay-delivery"}
+DEFAULT_TEMPLATE = {"pbv-route": "pbv-fixed-route", "drt": "drt-trip", "robot-delivery": "robot-parcel-delivery", "pbv-delivery": "pbv-parcel-delivery"}
+BLOCK = {"pbv-route": "pbvRoute", "drt": "drt", "robot-delivery": "robotDelivery", "pbv-delivery": "pbvDelivery", "relay-delivery": "relayDelivery"}
 # 환적 방식마다 필요한 거점: (방식, 그 방식을 쓸 수 있어야 하는 거점 수). 보관함 경유는 도착지에서 현장요원이 꺼낸다
 METHOD_HUBS = {
     "staffManual": [("staffManual", 2)],
@@ -210,6 +211,8 @@ def check_service(doc, registry, templates):
         caps = [a.get("passengerCapacity", 0) for a in registry["agents"].values() if a.get("type") == "pbv"]
         if party and caps and party > max(caps):
             errs.append(f"drt.maxPartySize: 요청당 최대 인원 {party}명을 태울 수 있는 등록 차량이 없음 (최대 정원 {max(caps)}명)")
+    elif st == "pbv-delivery":
+        errs += _dup([z["id"] for z in block.get("noStopZones") or []], "정차 금지 구역")
     elif st == "relay-delivery":
         return errs + _check_relay(doc, registry)
     else:

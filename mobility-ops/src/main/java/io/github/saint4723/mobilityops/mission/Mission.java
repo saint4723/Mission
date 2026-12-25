@@ -210,6 +210,8 @@ public class Mission {
         public String transferFrom; // 현장요원이 이 고장 난 로봇에서 화물을 꺼내 새 로봇에 옮겨 싣는 중
         public boolean returning; // 수령인이 없거나 취소해 화물을 되돌리는 중이거나 되돌렸음
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
+        public boolean pbv; // 배송로봇이 아니라 화물 PBV가 나르는 배송
+        public Integer compartment; // PBV에서 이 화물이 쓰는 구획의 번호
         public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
         public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
         public Cell from, to, back; // 보내는 분이 넣는 칸, 받는 분이 꺼내는 칸, 되돌려 놓은 칸. 문 앞이면 null
@@ -312,6 +314,7 @@ public class Mission {
         public Instant startedAt;
         public Instant endedAt;
         public boolean waitingReported;
+        public boolean parked; // 함께 싣는 차량을 이미 정했고, 다른 배송의 일이 끝나 차례가 되기를 기다린다
         public List<String> syncWith = new ArrayList<>(); // 함께 시작해야 하는 다른 차량의 태스크
         public Integer waitMin; // 상대를 기다리는 최대 시간
         public String arriveWith; // 이 태스크가 끝날 때에 맞춰 도착하도록 늦춰 떠난다

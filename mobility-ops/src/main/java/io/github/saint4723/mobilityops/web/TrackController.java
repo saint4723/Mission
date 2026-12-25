@@ -188,6 +188,7 @@ public class TrackController {
         Mission.Request r = m.request();
         boolean done = m.state.isFinal() || r.result != null;
         Mission.Task now = done ? null : m.tasks.stream().filter(t -> t.agentId != null && (t.state == Mission.TaskState.RUNNING || t.state == Mission.TaskState.ASSIGNED)).reduce((a, b) -> b).orElse(null);
+        if (now == null && !done && m.delivery != null && m.delivery.pbv) now = m.tasks.stream().filter(t -> t.agentId != null && !t.state.isFinal()).findFirst().orElse(null); // 다른 배송의 곳에 먼저 들르는 중
         String on = done ? null : carrier(m);
         VehicleState v = on != null ? fleet.state(on) : now == null ? null : fleet.state(now.agentId);
         boolean known = m.tasks.getFirst().agentId != null; // 맡을 차량이 정해지기 전의 예상은 믿을 수 없다
@@ -282,6 +283,7 @@ public class TrackController {
         if (m.contacts.containsKey(Lockers.COLLECT)) return "보관함에 도착함. 꺼내 가 주세요";
         if (m.contacts.containsKey(Lockers.DEPOSIT) && m.contacts.get(Lockers.DEPOSIT).phase != Mission.Contact.Phase.DONE) return "보관함에 넣기를 기다리는 중";
         if (m.delivery != null && m.relay == null && m.delivery.from != null && m.delivery.from.full && m.tasks.getFirst().agentId == null) return "보관함에 맡김. 로봇을 기다리는 중";
+        if (m.disposeFor == null && m.delivery != null && m.delivery.pbv && m.tasks.stream().allMatch(t -> t.state != Mission.TaskState.RUNNING && t.state != Mission.TaskState.ASSIGNED) && m.tasks.getFirst().agentId != null) return "함께 싣는 다른 물품의 자리에 먼저 들르는 중";
         if (m.disposeFor != null) return "차량이 고장 나 조치하는 중";
         if (m.call != null && m.call.stranded && m.call.choice != Mission.Choice.REASSIGN) return m.call.choice == null ? "차량이 고장 남" : "고치기를 기다리는 중";
         if (m.state == Mission.State.REPLANNING) return "대신할 차량을 찾는 중";

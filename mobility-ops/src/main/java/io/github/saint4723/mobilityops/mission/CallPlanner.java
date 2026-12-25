@@ -67,7 +67,7 @@ public class CallPlanner {
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         require(Area.contains(area, q.pickup().x(), q.pickup().y()), "탑승지가 서비스 구역 밖입니다");
         require(Area.contains(area, q.dropoff().x(), q.dropoff().y()), "하차지가 서비스 구역 밖입니다");
-        Point from = stoppable(svc, q.pickup()), to = stoppable(svc, q.dropoff());
+        Point from = stoppable(svc, Docs.map(svc, "drt"), q.pickup()), to = stoppable(svc, Docs.map(svc, "drt"), q.dropoff());
         require(from != null, "탑승지 가까이에 정차할 수 있는 곳이 없습니다");
         require(to != null, "하차지 가까이에 정차할 수 있는 곳이 없습니다");
         require(distance(from, to) >= MIN_TRIP_M, "탑승지와 하차지가 너무 가깝습니다");
@@ -145,7 +145,7 @@ public class CallPlanner {
     public static Point stop(ConfigSnapshot cfg, String serviceId, Point p) {
         Map<String, Object> svc = service(cfg, serviceId);
         require(Area.contains(Docs.maps(svc, "area"), p.x(), p.y()), "서비스 구역 밖입니다");
-        Point at = stoppable(svc, p);
+        Point at = stoppable(svc, Docs.map(svc, "drt"), p);
         require(at != null, "가까이에 정차할 수 있는 곳이 없습니다");
         return at;
     }
@@ -162,8 +162,8 @@ public class CallPlanner {
     }
 
     /** 정차 금지 구역이면 가장 가까운 정차 가능 지점. 금지 구역의 경계를 따라가며 찾는다. 없으면 null */
-    static Point stoppable(Map<String, Object> svc, Point p) {
-        List<List<Map<String, Object>>> no = Docs.maps(svc, "drt", "noStopZones").stream().map(z -> Docs.maps(z, "area")).toList();
+    static Point stoppable(Map<String, Object> svc, Map<String, Object> block, Point p) {
+        List<List<Map<String, Object>>> no = Docs.maps(block, "noStopZones").stream().map(z -> Docs.maps(z, "area")).toList();
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         if (free(area, no, p)) return p;
         Point best = null;

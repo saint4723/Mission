@@ -104,7 +104,8 @@ public class ApiController {
 
     /** eta: 전달을 마칠 것으로 보이는 시각 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
-                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders, List<CellView> cells) {}
+                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders, List<CellView> cells,
+                               boolean pbv, Integer compartment) {}
 
     /** 이 배송이 잡아 둔 무인보관함 칸. use: 보내는 칸, 받는 칸, 되돌려 놓은 칸. keepUntil: 이때까지 꺼내야 함 */
     public record CellView(String use, String place, boolean full, Instant keepUntil) {}
@@ -146,7 +147,7 @@ public class ApiController {
     public record RunView(String name, int onboard, int ahead, int stopsLeft, Mission.Disposition choice, Instant chooseBy) {}
 
     private IncidentView view(Incident i) {
-        Mission m = platform.missions().stream().filter(x -> x.id.equals(i.missionId) && !x.state.isFinal()).findFirst().orElse(null);
+        Mission m = platform.missions().stream().filter(x -> !x.state.isFinal() && (i.agentId.equals(x.disposeFor) || x.id.equals(i.missionId))).max(java.util.Comparator.comparing(x -> i.agentId.equals(x.disposeFor))).orElse(null);
         boolean cargo = m != null && i.agentId.equals(m.disposeFor);
         return new IncidentView(i.no, i.agentId, i.missionId, i.type, i.what, i.code, i.at, i.stopAskedAt != null, i.diagnosis, i.restartAskedAt != null, i.restarted, i.worker, i.dispatchedAt,
                 viewer() ? null : i.workerToken, i.workDoneAt, i.report, i.excluded, cargo, cargo && m.relay == null && !m.delivery.returning, cargo && m.returnWhenRepaired, i.collecting != null, i.transferring != null,
@@ -229,7 +230,7 @@ public class ApiController {
             for (Mission m : platform.missions()) {
                 if (m.state.isFinal()) continue;
                 for (Mission.Task t : m.tasks) {
-                    if (task == null && a.id().equals(t.agentId) && !t.state.isFinal()) {
+                    if ((task == null || task.state == Mission.TaskState.WAITING && t.state != Mission.TaskState.WAITING && m != mission) && a.id().equals(t.agentId) && !t.state.isFinal()) {
                         mission = m;
                         task = t;
                     }
@@ -271,7 +272,7 @@ public class ApiController {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
                 d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt, orders(d), m.state.isFinal() ? List.of()
-                : d.cells().stream().map(c -> new CellView(c == d.from ? "보내는 칸" : c == d.to ? "받는 칸" : "되돌려 놓은 칸", c.place(), c.full, c.full ? c.keepUntil : null)).toList());
+                : d.cells().stream().map(c -> new CellView(c == d.from ? "보내는 칸" : c == d.to ? "받는 칸" : "되돌려 놓은 칸", c.place(), c.full, c.full ? c.keepUntil : null)).toList(), d.pbv, d.compartment);
     }
 
     private static List<OrderView> orders(Mission.Delivery d) {
@@ -354,13 +355,17 @@ public class ApiController {
         c.sites().forEach((id, s) -> sites.add(Map.of("id", id, "name", s.get("name"), "at", latLon(Docs.map(s, "location")))));
         List<Object> deliveries = new ArrayList<>(); // 배송 요청을 받을 서비스와 고를 수 있는 값
         c.services().forEach((id, s) -> {
-            if (!"robot-delivery".equals(s.get("serviceType"))) return;
-            Map<String, Object> b = Docs.map(s, "robotDelivery");
-            deliveries.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
+            boolean pbv = "pbv-delivery".equals(s.get("serviceType"));
+            if (!pbv && !"robot-delivery".equals(s.get("serviceType"))) return;
+            Map<String, Object> b = DeliveryPlanner.block(s);
+            Map<String, Object> d = new LinkedHashMap<>(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
                     "hubs", ConfigSnapshot.strings(b.get("hubs")).stream().map(h -> Map.of("id", h, "name", c.sites().get(h).get("name"))).toList(),
                     "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods"),
                     "stores", Docs.maps(b, "stores").stream().map(x -> Map.of("id", x.get("id"), "name", x.get("name"), "at", latLon(Docs.map(x, "location")))).toList(),
                     "lockers", Lockers.of(c, id).stream().map(l -> Map.of("id", l.get("id"), "name", l.get("name"), "at", latLon(Docs.map(l, "location")))).toList()));
+            d.put("type", s.get("serviceType"));
+            d.put("noStop", Docs.maps(b, "noStopZones").stream().map(z -> Map.of("name", z.get("name"), "area", Docs.maps(z, "area").stream().map(ApiController::latLon).toList())).toList());
+            deliveries.add(d);
         });
         List<Object> calls = new ArrayList<>(); // 호출을 받을 서비스
         c.services().forEach((id, s) -> {

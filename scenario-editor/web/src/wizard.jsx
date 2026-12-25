@@ -22,6 +22,7 @@ export const TYPE_INFO = {
   'pbv-route': { label: 'PBV 노선', long: 'PBV 노선 서비스', cls: 'pbv', agentWord: '차량', desc: '저장한 노선을 시간표대로 반복 운행합니다. 플랫폼이 날마다 운행 임무를 만듭니다.', steps: ['노선', '운행 시간·배차 간격', '정원·차고지', '차량 할당', '확인'] },
   drt: { label: '호출형', long: '호출형 승객 운송 (DRT, 합승 없음)', cls: 'drt', agentWord: '차량', desc: '승객이 부르면 한 팀만 태워 요청 지점에서 목적지 문 앞까지 갑니다. 요청이 없으면 차량은 대기합니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '호출 조건', '차량 할당', '확인'] },
   'robot-delivery': { label: '배송로봇', long: '실외 배송로봇 배송', cls: 'robot', agentWord: '로봇', desc: '주문이 들어오면 거점에서 로봇이 출발해 건물 출입구까지 배송합니다.', steps: ['배송 구역·거점', '운영 시간', '배송 조건·인증', '로봇 할당', '확인'] },
+  'pbv-delivery': { label: 'PBV 화물', long: 'PBV 화물 배송', cls: 'cargo', agentWord: '차량', desc: '보내는 사람에게서 받는 사람에게 PBV가 화물을 바로 나릅니다. 화물 구획이 여럿인 차량은 여러 배송을 함께 싣습니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '배송 조건·인증', '차량 할당', '확인'] },
   'relay-delivery': { label: '연계', long: 'PBV와 배송로봇 연계 배송', cls: 'relay', agentWord: '차량·로봇', desc: '로봇이 가기 먼 거리를 PBV가 중계거점 사이로 나르고, 문 앞까지는 로봇이 배송합니다.', steps: ['배송 구역·중계거점', '운영 시간', '환적 방식·배송 조건', '차량·로봇 할당', '확인'] },
 };
 
@@ -65,7 +66,7 @@ function stepOf(path) {
   if (a === 'metadata' || a === 'odd' || a === 'area' || a === 'serviceType') return 0;
   if (a === 'hours') return 1;
   if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
-  if (a === 'drt') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
+  if (a === 'drt' || a === 'pbvDelivery') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
   if (a === 'relayDelivery') return b === 'relayHubs' || b === 'trunkRoutes' ? 0 : 2;
   if (a === 'robotDelivery') return b === 'hubs' || b === 'stores' || b === 'lockers' ? 0 : b === 'template' ? 4 : 2;
   return 4;
@@ -82,10 +83,10 @@ export function serviceStatus(f) {
   if (assignIssues.length) bad.add(3);
   let first;
   if (doc.serviceType === 'pbv-route') first = !!ctx.registry.routes.get(doc.pbvRoute?.route);
-  else if (doc.serviceType === 'drt') first = (doc.area || []).length >= 3;
+  else if (doc.serviceType === 'drt' || doc.serviceType === 'pbv-delivery') first = (doc.area || []).length >= 3;
   else if (doc.serviceType === 'relay-delivery') first = (doc.area || []).length >= 3 && (doc.relayDelivery?.relayHubs || []).length > 0;
   else first = (doc.area || []).length >= 3 && (doc.robotDelivery?.hubs || []).length > 0;
-  const labels = { 'pbv-route': ['노선', '운행 시간', '차량 조건'], drt: ['구역', '운영 시간', '호출 조건'], 'robot-delivery': ['구역', '운영 시간', '배송 조건'], 'relay-delivery': ['구역·거점', '운영 시간', '환적·배송 조건'] }[doc.serviceType];
+  const labels = { 'pbv-route': ['노선', '운행 시간', '차량 조건'], drt: ['구역', '운영 시간', '호출 조건'], 'robot-delivery': ['구역', '운영 시간', '배송 조건'], 'pbv-delivery': ['구역', '운영 시간', '배송 조건'], 'relay-delivery': ['구역·거점', '운영 시간', '환적·배송 조건'] }[doc.serviceType];
   // 종류마다 한 대는 있어야 한다 (연계는 PBV와 로봇 둘 다)
   const lack = Object.keys(SERVICE_NEEDS[KIND_OF_SERVICE_TYPE[doc.serviceType]]).filter((t) => !agents.some((id) => ctx.registry.agents.get(id)?.type === t));
   const lackWord = !agents.length || lack.length > 1 ? info.agentWord : TYPE_WORD[lack[0]];
@@ -284,7 +285,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, s
           <Text value={doc.metadata?.title} onChange={(v) => up((d) => (d.metadata.title = v))} />
         </Field>
         {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
-        {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
+        {(t === 'drt' || t === 'pbv-delivery') && <RoadAreaStep f={f} draw={draw} />}
         {t === 'robot-delivery' && <RobotAreaStep f={f} draw={draw} onOpenSite={onOpenSite} />}
         {t === 'relay-delivery' && <RelayAreaStep f={f} onOpenRelay={onOpenRelay} />}
         <h3 class="sub">서비스 ODD</h3>
@@ -297,7 +298,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, s
   if (t === 'pbv-route') return <PbvVehicleRules f={f} onOpenSite={onOpenSite} placing={placing} setPlacing={setPlacing} />;
   if (t === 'drt') return <DrtRules f={f} />;
   if (t === 'relay-delivery') return <RelayRules f={f} />;
-  return <CargoRules f={f} block="robotDelivery" />;
+  return <CargoRules f={f} block={BLOCK[t]} />;
 }
 
 // 노선·운행 구역이 드는 ODD 구역을 찾아 서비스 ODD에 넣도록 제안한다
@@ -318,7 +319,7 @@ function ServiceOddHint({ f }) {
     why = '노선이 지나는 구역';
     partial = !need && m?.partial[0];
   } else {
-    const m = zonesForArea(doc.area, zones, doc.serviceType === 'drt' ? 'road' : 'walk');
+    const m = zonesForArea(doc.area, zones, doc.serviceType === 'robot-delivery' ? 'walk' : 'road');
     if (!m) return <p class="muted small">운행 구역을 그리면 그 구역을 담는 ODD 구역을 찾아 드립니다.</p>;
     need = m.best;
     why = '운행 구역을 모두 담는 구역';
@@ -401,10 +402,12 @@ function PbvRouteStep({ f, onOpenRoute }) {
   );
 }
 
-function DrtAreaStep({ f, draw }) {
+// 차도에 서는 PBV 서비스(호출형, PBV 화물)의 운행 구역과 정차 금지 구역
+function RoadAreaStep({ f, draw }) {
   const doc = f.doc;
+  const block = BLOCK[doc.serviceType];
   const up = (fn) => edit(fn, f.path);
-  const zones = doc.drt.noStopZones || [];
+  const zones = doc[block].noStopZones || [];
   const drawing = draw.mode === 'nostop';
   const startNew = () => (draw.setMode('nostop'), draw.setSelZ(null));
   return (
@@ -415,10 +418,10 @@ function DrtAreaStep({ f, draw }) {
         </button>
         <span class="muted small">{(doc.area || []).length >= 3 ? `꼭짓점 ${(doc.area || []).length}개` : '지도에서 꼭짓점을 3개 이상 찍으세요'}</span>
       </div>
-      <p class="muted small">승객은 운행 구역 안 어디서나 호출하고 내릴 수 있습니다.</p>
+      <p class="muted small">{block === 'drt' ? '승객은 운행 구역 안 어디서나 호출하고 내릴 수 있습니다.' : '보내는 곳과 받는 곳이 모두 이 구역 안이어야 합니다.'}</p>
       <h3 class="sub">정차 금지 구역</h3>
       <p class="muted small">교차로, 버스 정류장, 공사 구간처럼 차를 세우면 안 되는 곳입니다. 요청 지점이 이 안이면 플랫폼이 가장 가까운 정차 가능 지점으로 안내합니다.</p>
-      {issuesAt(f.issues, 'drt', 'noStopZones').map((i) => (
+      {issuesAt(f.issues, block, 'noStopZones').map((i) => (
         <div class="err">{i.msg}</div>
       ))}
       {zones.length > 0 && (
@@ -434,14 +437,14 @@ function DrtAreaStep({ f, draw }) {
             {zones.map((z, i) => (
               <tr class={drawing && draw.selZ === i ? 'sel' : ''}>
                 <td>
-                  <Text value={z.name} onChange={(v) => up((d) => (d.drt.noStopZones[i].name = v))} />
+                  <Text value={z.name} onChange={(v) => up((d) => (d[block].noStopZones[i].name = v))} />
                 </td>
                 <td class={`c${(z.area || []).length < 3 ? ' err' : ''}`}>{(z.area || []).length}</td>
                 <td class="row-btns">
                   <button class="small" onClick={() => (draw.setMode('nostop'), draw.setSelZ(i))}>
                     고치기
                   </button>
-                  <button class="icon danger" aria-label="정차 금지 구역 삭제" onClick={() => (up((d) => (d.drt.noStopZones.splice(i, 1), !d.drt.noStopZones.length && delete d.drt.noStopZones)), draw.setSelZ(null))}>
+                  <button class="icon danger" aria-label="정차 금지 구역 삭제" onClick={() => (up((d) => (d[block].noStopZones.splice(i, 1), !d[block].noStopZones.length && delete d[block].noStopZones)), draw.setSelZ(null))}>
                     ✕
                   </button>
                 </td>
@@ -685,7 +688,7 @@ function RelayRules({ f }) {
   );
 }
 
-// 화물 조건과 수령인 인증 (배송로봇과 연계 배송이 함께 쓴다). block: robotDelivery | relayDelivery
+// 화물 조건과 수령인 인증 (배송 서비스가 함께 쓴다). block: robotDelivery | pbvDelivery | relayDelivery
 function CargoRules({ f, block }) {
   const rd = f.doc[block];
   const up = (fn) => edit(fn, f.path);
@@ -702,7 +705,7 @@ function CargoRules({ f, block }) {
           onChange={(v) => up((d) => (d[block].handoverMethods = v))}
         />
       </Field>
-      <Field label="부재 시 대기(분)" hint={block === 'robotDelivery' ? '지나면 픽업지로 반송' : '지나면 로봇 거점에 보관'}>
+      <Field label="부재 시 대기(분)" hint={block === 'relayDelivery' ? '지나면 로봇 거점에 보관' : '지나면 픽업지로 반송'}>
         <Num integer min={1} allowEmpty value={rd.handoverWaitMin} onChange={(v) => set('handoverWaitMin', v)} />
       </Field>
       <Field label="최대 무게(kg)">
@@ -820,6 +823,7 @@ function EntryCard({ f, target, e, i, agents }) {
     if (doc.serviceType === 'pbv-route' && doc.pbvRoute.minPassengerCapacity && a.passengerCapacity < doc.pbvRoute.minPassengerCapacity) w.push(`정원 ${a.passengerCapacity}명 < 최소 ${doc.pbvRoute.minPassengerCapacity}명`);
     if (doc.serviceType === 'drt' && doc.drt.maxPartySize && (a.passengerCapacity || 0) < doc.drt.maxPartySize) w.push(`정원 ${a.passengerCapacity}명 < 요청당 최대 인원 ${doc.drt.maxPartySize}명`);
     const need = lacks(a, SERVICE_NEEDS[KIND_OF_SERVICE_TYPE[doc.serviceType]][a.type]);
+    if (doc.serviceType === 'pbv-delivery' && !a.cargo) w.push('화물 적재 정보 없음 (차량 화면에서 최대 적재와 크기를 넣으세요)');
     if (need.length) w.push(`필요한 능력 없음: ${need.join(', ')}`);
     else if (doc.serviceType === 'relay-delivery' && lacks(a, ['cargo.carry']).length && lacks(a, ['robot.carry']).length) w.push('화물도 로봇도 실을 수 없음');
     const mineSlots = slots(e);
@@ -904,7 +908,7 @@ function EntryCard({ f, target, e, i, agents }) {
                   {a.id} · {a.name}
                 </b>
                 <span class="muted small">
-                  {a.type === 'pbv' && doc.serviceType !== 'relay-delivery' ? `정원 ${a.passengerCapacity}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}` : '화물 적재 정보 없음'}
+                  {a.type === 'pbv' && ['pbv-route', 'drt'].includes(doc.serviceType) ? `정원 ${a.passengerCapacity}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}${doc.serviceType === 'pbv-delivery' ? ` · 구획 ${a.cargo.compartments ?? 1}개` : ''}` : '화물 적재 정보 없음'}
                   {` · ${oddText(a.odd)}`}
                 </span>
                 {warns.length ? warns.map((w) => <span class="v-warn">{w}</span>) : <span class="ok-text small">✓ 서비스 ODD·조건에 맞음</span>}
@@ -939,6 +943,9 @@ function ReviewStep({ f, onShowFile }) {
   } else if (doc.serviceType === 'relay-delivery') {
     const d = doc.relayDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['간선으로 쓰는 노선', (d.trunkRoutes || []).map((t) => ctx.registry.services.get(t)?.metadata?.title || t).join(', ') || '없음 (배정한 PBV)'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+  } else if (doc.serviceType === 'pbv-delivery') {
+    const d = doc.pbvDelivery;
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['함께 싣기', '차량의 화물 구획 수만큼 (최대 4건)'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   } else {
     const d = doc.robotDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['무인보관함', (d.lockers || []).map((l) => ctx.registry.lockers.get(l)?.name || l).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);

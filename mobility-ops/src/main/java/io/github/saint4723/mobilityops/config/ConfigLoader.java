@@ -58,8 +58,8 @@ public class ConfigLoader {
 
     public record Doc(String file, String kind, String id, Map<String, Object> content) {}
 
-    private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery", "relayDelivery", "relay-delivery");
-    private static final Map<String, String> DEFAULT_TEMPLATE = Map.of("pbv-route", "pbv-fixed-route", "drt", "drt-trip", "robot-delivery", "robot-parcel-delivery");
+    private static final Map<String, String> SERVICE_TYPE = Map.of("pbvRoute", "pbv-route", "drt", "drt", "robotDelivery", "robot-delivery", "pbvDelivery", "pbv-delivery", "relayDelivery", "relay-delivery");
+    private static final Map<String, String> DEFAULT_TEMPLATE = Map.of("pbv-route", "pbv-fixed-route", "drt", "drt-trip", "robot-delivery", "robot-parcel-delivery", "pbv-delivery", "pbv-parcel-delivery");
 
     /** 읽는 폴더. 같은 id가 두 곳에 있으면 앞의 것을 쓴다 */
     private static final List<String> FOLDERS = Stream.concat(Stream.of("spec/schema"),
@@ -333,7 +333,7 @@ public class ConfigLoader {
         Agent.Cargo cargo(Map<String, Object> c) {
             if (c.isEmpty()) return null;
             return new Agent.Cargo(Docs.num(c.get("maxWeightKg")), ConfigSnapshot.strings(c.get("sizes")),
-                    c.containsKey("temperatures") ? ConfigSnapshot.strings(c.get("temperatures")) : List.of("ambient"));
+                    c.containsKey("temperatures") ? ConfigSnapshot.strings(c.get("temperatures")) : List.of("ambient"), c.get("compartments") instanceof Number n ? n.intValue() : 1);
         }
 
         void service(String id, Map<String, Object> s, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
@@ -345,7 +345,7 @@ public class ConfigLoader {
             Map<String, Object> tpl = templates.get(tplName);
             if (tpl == null) error(s, where, "없는 템플릿 '" + tplName + "'");
             else TemplateExpander.unsupported(tpl).forEach(u -> error(tpl, "템플릿 " + tplName, u));
-            if ("drt".equals(s.get("serviceType"))) return;
+            if ("drt".equals(s.get("serviceType")) || "pbv-delivery".equals(s.get("serviceType"))) return;
             if ("robot-delivery".equals(s.get("serviceType"))) {
                 ConfigSnapshot.strings(Docs.get(s, "robotDelivery", "hubs")).stream().filter(h -> !sites.containsKey(h)).forEach(h -> error(s, where, "없는 거점 '" + h + "'"));
                 Agent.Odd odd = ConfigSnapshot.odd(Docs.map(s, "odd"));
@@ -434,6 +434,7 @@ public class ConfigLoader {
     public static String templateOf(Map<String, Object> service) {
         String t = switch (String.valueOf(service.get("serviceType"))) {
             case "robot-delivery" -> Docs.str(service, "robotDelivery", "template");
+            case "pbv-delivery" -> Docs.str(service, "pbvDelivery", "template");
             case "drt" -> Docs.str(service, "drt", "template");
             default -> Docs.str(service, "pbvRoute", "template");
         };

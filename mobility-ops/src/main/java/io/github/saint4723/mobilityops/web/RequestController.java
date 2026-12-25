@@ -140,7 +140,7 @@ public class RequestController {
 
     private static Map<String, Object> deliveryBlock(Map<String, Object> s) {
         return switch (String.valueOf(s.get("serviceType"))) {
-            case "robot-delivery" -> Docs.map(s, "robotDelivery");
+            case "robot-delivery", "pbv-delivery" -> DeliveryPlanner.block(s);
             case "relay-delivery" -> Docs.map(s, "relayDelivery");
             default -> null;
         };
@@ -180,7 +180,7 @@ public class RequestController {
     /** fromLocker, toLocker: 문 앞 대신 고른 무인보관함 */
     public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, String fromLocker, String toLocker, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}
 
-    /** 로봇 한 대로 갈 수 있는 곳이면 배송로봇 서비스에, 아니면 연계 서비스에 맡긴다. */
+    /** 로봇 한 대로 갈 수 있는 곳이면 배송로봇 서비스에, PBV 한 대로 갈 수 있으면 PBV 화물 서비스에, 아니면 연계 서비스에 맡긴다. */
     @PostMapping(path = "/deliveries", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> deliver(@RequestBody DeliveryRequest r, HttpServletRequest from) {
         if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
@@ -189,7 +189,7 @@ public class RequestController {
         if (!toLocker && r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
         if (fromLocker || toLocker) return token(atLocker(r));
         Point a = point(r.pickup()), b = point(r.destination());
-        return token(first(List.of("robot-delivery", "relay-delivery"), a, b, id -> "robot-delivery".equals(platform.config().services().get(id).get("serviceType"))
+        return token(first(List.of("robot-delivery", "pbv-delivery", "relay-delivery"), a, b, id -> !"relay-delivery".equals(platform.config().services().get(id).get("serviceType"))
                 ? platform.order(new DeliveryPlanner.Request(id, null, a, b, r.weightKg(), r.size(), r.temperature(), r.handoverMethod(), r.deadlineMin(), false))
                 : platform.relay(new RelayPlanner.Request(id, a, b, r.weightKg(), r.size(), r.temperature(), r.handoverMethod(), r.deadlineMin(), null, false))));
     }

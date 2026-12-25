@@ -33,7 +33,8 @@ const FORMS = `
   <summary>배송 요청 넣기</summary>
   <form id="delivery" class="request">
     <label id="svcRow">서비스 <select id="svc"></select></label>
-    <label>픽업 <select id="hub"></select></label>
+    <label id="hubRow">픽업 <select id="hub"></select></label>
+    <div id="srcRow" class="row" hidden><span>픽업지 <span id="srcText" class="soft"></span></span><button id="pickSrc" type="button"></button></div>
     <div id="orderRow" hidden><label>주문 내용 <input id="items" maxlength="300" value="시험 주문"></label><label class="check"><input id="accepts" type="checkbox" checked> 가맹점이 20초 뒤에 저절로 받아들임</label></div>
     <label id="toLockerRow">받는 곳 <select id="toLocker"></select></label>
     <div id="destRow" class="row"><span>수령지 <span id="destText" class="soft"></span></span><button id="pickDest" type="button"></button></div>
@@ -115,6 +116,8 @@ function fillDelivery() {
   if (!s) return;
   options('hub', [...s.hubs, ...s.stores.map((x) => ({ id: 'store:' + x.id, name: `가맹점: ${x.name}` })), ...s.lockers.map((x) => ({ id: 'locker:' + x.id, name: `무인보관함: ${x.name}` }))]);
   options('toLocker', [{ id: '', name: '문 앞 (지도에서 고름)' }, ...s.lockers]);
+  $('hubRow').hidden = s.type === 'pbv-delivery'; // 화물 PBV는 어디에서나 싣는다
+  $('srcRow').hidden = !$('hubRow').hidden;
   $('toLockerRow').hidden = !s.lockers.length;
   $('toLocker').onchange?.();
   $('hub').onchange?.();
@@ -170,6 +173,7 @@ async function request(path, body, errorId) {
 /** box 안에 요청 양식을 넣는다 */
 export function requestForms(box) {
   box.innerHTML = FORMS;
+  const src = picker('pickSrc', 'srcText', '새 픽업지');
   const dest = picker('pickDest', 'destText', '새 수령지');
   const from = picker('pickFrom', 'fromText', '새 탑승지');
   const to = picker('pickTo', 'toText', '새 하차지');
@@ -185,10 +189,10 @@ export function requestForms(box) {
     const box = $('hub').value.startsWith('locker:') ? $('hub').value.slice(7) : null, toLocker = $('toLocker').value || null, destination = toLocker ? null : dest.point();
     const shop = $('hub').value.startsWith('store:') ? $('hub').value.slice(6) : null;
     const ok = shop ? await request('/orders', { serviceId: $('svc').value, store: shop, items: $('items').value, destination, toLocker, handoverMethod: $('method').value, accepts: $('accepts').checked }, 'orderError') : await request('/deliveries', {
-      serviceId: $('svc').value, hub: box ? null : $('hub').value, fromLocker: box, toLocker, destination, weightKg: Number($('weight').value), size: $('size').value,
+      serviceId: $('svc').value, hub: box ? null : $('hub').value || null, pickup: $('srcRow').hidden ? null : src.point(), fromLocker: box, toLocker, destination, weightKg: Number($('weight').value), size: $('size').value,
       temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value), noRecipient: $('noRecipient').checked,
     }, 'orderError');
-    if (ok) dest.set(null);
+    if (ok) dest.set(null), src.set(null);
   };
   $('random').onclick = () => request('/deliveries/random', { serviceId: $('svc').value }, 'orderError');
 
