@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import io.github.saint4723.mission.core.Docs;
+import io.github.saint4723.mobilityops.assign.Planner;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.link.Step;
 import io.github.saint4723.mobilityops.mission.Mission.Cell;
@@ -32,8 +33,9 @@ public final class Lockers {
      *
      * @param used   이미 쓰고 있거나 쓰기로 한 칸 (Cell.key)
      * @param linked 플랫폼과 연결된 보관함인지
+     * @param planner 빈 칸 가운데 하나를 고르는 쪽
      */
-    public record Ledger(Set<String> used, Predicate<String> linked) {}
+    public record Ledger(Set<String> used, Predicate<String> linked, Planner planner) {}
 
     /** 이 배송로봇 서비스가 쓰는 보관함 */
     public static List<Map<String, Object>> of(ConfigSnapshot cfg, String serviceId) {
@@ -73,7 +75,7 @@ public final class Lockers {
     /** 빈 칸 하나를 잡는다. 없으면 null */
     public static Cell assign(Map<String, Object> locker, String size, String temperature, Ledger ledger, Instant now) {
         List<Cell> cells = free(locker, size, temperature, ledger, now);
-        return cells.isEmpty() ? null : cells.getFirst();
+        return cells.isEmpty() ? null : Planner.ask(() -> ledger.planner().cell(cells), cells);
     }
 
     /** 고를 수 있는 보관함과 그곳의 빈 칸 수 */

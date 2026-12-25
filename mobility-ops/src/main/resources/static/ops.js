@@ -16,6 +16,7 @@ let picked = null; // 이 서비스의 임무만 본다. null이면 모두
 let opened = null; // 자세히 펼친 서비스
 let reload;
 let events = [];
+let crossings = null; // 기록의 종류마다 기관 사이를 건너는 메시지. 보겠다고 고르면 읽는다
 const asked = new URLSearchParams(location.search).get('type');
 let kind = SERVICE[asked] ? asked : null; // 보고 있는 서비스 종류. null이면 전체
 
@@ -34,6 +35,15 @@ function choose(k, service = null) {
 const serviceOf = (missionId) => {
   const id = live.missions.find((m) => m.id === missionId)?.serviceId;
   return live.services.find((r) => (id ? r.id === id : missionId?.replace(/^R\d+-/, '').startsWith(r.id + '-'))); // 지난 임무는 목록에 없다
+};
+
+$('crossing').onchange = async () => {
+  try {
+    crossings ??= await (await fetch('/api/crossings')).json();
+  } catch {
+    $('crossing').checked = false;
+  }
+  if (live) show();
 };
 
 const act = (id, action) => post(`/services/${encodeURIComponent(id)}/${action}`);
@@ -186,8 +196,10 @@ function show() {
   const title = kind === 'pbv-route' ? '노선 운행' : '들어온 요청';
   $('missionTitle').textContent = picked ? `${title}: ${live.services.find((r) => r.id === picked)?.title ?? ''}` : title;
   paint('missions', [kind, picked, missions, placesVersion, live.vehicles.filter((v) => v.seats && !v.missionId && v.mode === 'IDLE').map((v) => v.id)], () => (!kind ? overview(missions) : missions.length ? missionList(missions, live.services, live.vehicles) : none()));
-  const mine = kind || picked ? events.filter((e) => (picked ? serviceOf(e.missionId)?.id === picked : ids.has(serviceOf(e.missionId)?.id))) : events;
-  paint('events', [kind, picked, mine.map((e) => e.seq), t(live.now, ymd)], () => (mine.length ? eventList(mine, live.now) : el('li', { class: 'soft', textContent: '기록이 없습니다.' })));
+  const only = $('crossing').checked && crossings;
+  const inView = kind || picked ? events.filter((e) => (picked ? serviceOf(e.missionId)?.id === picked : ids.has(serviceOf(e.missionId)?.id))) : events;
+  const mine = only ? inView.filter((e) => only[e.type]) : inView;
+  paint('events', [kind, picked, !!only, mine.map((e) => e.seq), t(live.now, ymd)], () => (mine.length ? eventList(mine, live.now, only) : el('li', { class: 'soft', textContent: '기록이 없습니다.' })));
   drawRequests(missions);
   drawCars(vehicles);
   drawMap(live.config.version, missions, setPlaces, kind).catch(() => {});

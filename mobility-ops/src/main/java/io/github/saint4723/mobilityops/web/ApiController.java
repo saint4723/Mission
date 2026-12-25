@@ -35,6 +35,7 @@ import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.engine.SeatBook;
+import io.github.saint4723.mobilityops.event.Crossing;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
@@ -357,6 +358,12 @@ public class ApiController {
     }
 
     /** 지도에 그릴 노선, 구역, 거점. 설정이 바뀔 때만 다시 부른다. */
+    /** 운행 기록의 종류마다, 역할분담 문서에서 기관 사이를 건너는 메시지 */
+    @GetMapping("/crossings")
+    public Map<String, List<Crossing>> crossings() {
+        return Crossing.OF;
+    }
+
     @GetMapping("/map")
     public Map<String, Object> map() {
         ConfigSnapshot c = platform.read(platform::config);

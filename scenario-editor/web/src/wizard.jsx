@@ -20,7 +20,7 @@ import { CrewNote, crewOf, shortBy } from './crewui.jsx';
 
 export const TYPE_INFO = {
   'pbv-route': { label: 'PBV 노선', long: 'PBV 노선 서비스', cls: 'pbv', agentWord: '차량', desc: '저장한 노선을 시간표대로 반복 운행합니다. 플랫폼이 날마다 운행 임무를 만듭니다.', steps: ['노선', '운행 시간·배차 간격', '정원·차고지', '차량 할당', '확인'] },
-  drt: { label: '호출형', long: '호출형 승객 운송 (DRT, 합승 없음)', cls: 'drt', agentWord: '차량', desc: '승객이 부르면 한 팀만 태워 요청 지점에서 목적지 문 앞까지 갑니다. 요청이 없으면 차량은 대기합니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '호출 조건', '차량 할당', '확인'] },
+  drt: { label: '호출형', long: '호출형 승객 운송 (DRT, 합승 없음)', cls: 'drt', agentWord: '차량', desc: '승객이 부르면 한 팀만 태워 승객이 고른 승차점에서 하차점까지 갑니다. 요청이 없으면 차량은 대기합니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '호출 조건', '차량 할당', '확인'] },
   'robot-delivery': { label: '배송로봇', long: '실외 배송로봇 배송', cls: 'robot', agentWord: '로봇', desc: '주문이 들어오면 거점에서 로봇이 출발해 건물 출입구까지 배송합니다.', steps: ['배송 구역·거점', '운영 시간', '배송 조건·인증', '로봇 할당', '확인'] },
   'pbv-delivery': { label: 'PBV 화물', long: 'PBV 화물 배송', cls: 'cargo', agentWord: '차량', desc: '보내는 사람에게서 받는 사람에게 PBV가 화물을 바로 나릅니다. 화물 구획이 여럿인 차량은 여러 배송을 함께 싣습니다.', steps: ['운행 구역·정차 금지 구역', '운영 시간', '배송 조건·인증', '차량 할당', '확인'] },
   'relay-delivery': { label: '연계', long: 'PBV와 배송로봇 연계 배송', cls: 'relay', agentWord: '차량·로봇', desc: '로봇이 가기 먼 거리를 PBV가 중계거점 사이로 나르고, 문 앞까지는 로봇이 배송합니다.', steps: ['배송 구역·중계거점', '운영 시간', '환적 방식·배송 조건', '차량·로봇 할당', '확인'] },
@@ -419,7 +419,7 @@ function RoadAreaStep({ f, draw }) {
       </div>
       <p class="muted small">{block === 'drt' ? '승객은 운행 구역 안 어디서나 호출하고 내릴 수 있습니다.' : '보내는 곳과 받는 곳이 모두 이 구역 안이어야 합니다.'}</p>
       <h3 class="sub">정차 금지 구역</h3>
-      <p class="muted small">교차로, 버스 정류장, 공사 구간처럼 차를 세우면 안 되는 곳입니다. 요청 지점이 이 안이면 플랫폼이 가장 가까운 정차 가능 지점으로 안내합니다.</p>
+      <p class="muted small">교차로, 버스 정류장, 공사 구간처럼 차를 세우면 안 되는 곳입니다. 플랫폼은 이 안의 승차점을 추천하지 않습니다.</p>
       {issuesAt(f.issues, block, 'noStopZones').map((i) => (
         <div class="err">{i.msg}</div>
       ))}
@@ -937,7 +937,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['노선', r ? `${r.metadata.title} (정류장 ${(r.stops || []).length}개)` : '없음'], ['배차 간격', `${doc.pbvRoute.headwayMin}분`], ['최소 정원·배터리', `${doc.pbvRoute.minPassengerCapacity ?? '-'}명 · ${doc.pbvRoute.minBatteryPct ?? '-'}%`], ['차고지', ctx.registry.sites.get(doc.pbvRoute.depot)?.name || doc.pbvRoute.depot || `차량마다 자기 소속 차고지${st.agents.length ? ` (${homesText(st.agents)})` : ''}`]);
   } else if (doc.serviceType === 'drt') {
     const d = doc.drt;
-    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '걸어갈 수 있는 승차점에서 하차점까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
   } else if (doc.serviceType === 'relay-delivery') {
     const d = doc.relayDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['간선으로 쓰는 노선', (d.trunkRoutes || []).map((t) => ctx.registry.services.get(t)?.metadata?.title || t).join(', ') || '없음 (배정한 PBV)'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);

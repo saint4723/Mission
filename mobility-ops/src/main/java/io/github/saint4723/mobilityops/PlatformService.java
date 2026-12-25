@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.saint4723.mission.core.Docs;
+import io.github.saint4723.mobilityops.assign.Planner;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.InfraDesk;
@@ -80,6 +82,7 @@ public class PlatformService {
     private final SeatBook seats;
     private final InfraDesk infra;
     private final RouteMissionPlanner planner;
+    private final Planner choices;
     private final DeliveryPlanner deliveries;
     private final CallPlanner calls;
     private final RelayPlanner relays;
@@ -108,12 +111,13 @@ public class PlatformService {
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
     public PlatformService(ConfigLoader loader, MissionEngine engine, SeatBook seats, InfraDesk infra, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
-                           EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props, TimeMode time) {
+                           EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props, TimeMode time, Planner choices) {
         this.loader = loader;
         this.engine = engine;
         this.seats = seats;
         this.infra = infra;
         this.planner = planner;
+        this.choices = choices;
         this.deliveries = deliveries;
         this.calls = calls;
         this.relays = relays;
@@ -816,18 +820,16 @@ public class PlatformService {
         accepting(q.serviceId());
         save(true);
         RelayPlanner.Options options = relays.plan(config, q, now, run, store.requests(run, "relay") + 1, engine.lockers());
-        Mission best = null;
-        Instant soonest = null;
+        List<Planner.Way> ways = new ArrayList<>();
         for (Mission m : options.missions()) {
             Map<String, String> why = new LinkedHashMap<>();
             Instant at = engine.tryRelay(m, why);
             if (at == null) options.reasons().add(RelayPlanner.METHOD.get(m.relay.method) + ": " + String.join(", ", why.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList()));
-            else if (soonest == null || at.isBefore(soonest)) {
-                best = m;
-                soonest = at;
-            }
+            else ways.add(new Planner.Way(m, at));
         }
-        if (best == null) throw new Rejected("지금 이 요청을 나를 방법이 없습니다", ". " + String.join(" / ", options.reasons()));
+        if (ways.isEmpty()) throw new Rejected("지금 이 요청을 나를 방법이 없습니다", ". " + String.join(" / ", options.reasons()));
+        ways.sort(Comparator.comparing(Planner.Way::arrive));
+        Mission best = Planner.ask(() -> choices.way(List.copyOf(ways)), ways).mission();
         if (best.delivery.simNoRecipient) sim.person(best.id, SimulatorLink.Person.ABSENT);
         engine.add(best);
         save(true);
@@ -840,6 +842,11 @@ public class PlatformService {
     }
 
     // ---------- 차량 호출 ----------
+
+    /** 이곳에서 걸어가 타거나 내릴 수 있는 승차점 추천. 걷는 길을 구하느라 오래 걸릴 수 있어 운행을 잠그지 않는다 */
+    public List<CallPlanner.StopPoint> stopPoints(String serviceId, DeliveryPlanner.Point p) {
+        return calls.recommend(read(this::config), serviceId, p);
+    }
 
     /** 호출을 받아 임무로 만든다. 바로 부른 호출은 최대 대기 안에 갈 수 있는 차량이 있을 때만 받는다. */
     public synchronized String call(CallPlanner.Request q) {

@@ -14,6 +14,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mission.core.Docs;
+import io.github.saint4723.mobilityops.assign.Planner;
 import io.github.saint4723.mobilityops.config.Area;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
@@ -33,9 +34,9 @@ public class CallPlanner {
     /** 정차 금지 구역 경계에서 이만큼(m) 떨어진 곳에 세운다 */
     private static final double CLEARANCE = 5;
     private static final double MIN_TRIP_M = 50;
-    /** 걸어갈 만한 거리(직선)와, 추천할 승차점의 수, 추천한 곳 사이의 거리 */
+    /** 걸어갈 만한 거리(직선)와, 승차점 사이의 거리 */
     private static final double WALK_M = 300, APART_M = 80;
-    private static final int POINTS = 3, NEAREST = 10;
+    private static final int NEAREST = 10;
     private static final double WALK_KPH = 4;
     /** 이만큼(m) 안이면 고른 곳이 바로 그곳이라고 본다 */
     private static final double SAME_M = 3;
@@ -47,6 +48,12 @@ public class CallPlanner {
         public int walkMin() {
             return Math.max(1, (int) Math.ceil(walkM * 0.06 / WALK_KPH));
         }
+    }
+
+    private final Planner planner;
+
+    public CallPlanner(Planner planner) {
+        this.planner = planner;
     }
 
     /** @param pickupTime 예약한 탑승 시각(한국 시각). 바로 부르면 null */
@@ -168,13 +175,13 @@ public class CallPlanner {
     }
 
     /** p에서 걸어가 타거나 내려서 p로 걸어갈 수 있는 곳을 걷는 거리가 짧은 순서로 추천한다. 갈 만한 곳이 없으면 비어 있다 */
-    public static List<StopPoint> recommend(ConfigSnapshot cfg, String serviceId, Point p) {
+    public List<StopPoint> recommend(ConfigSnapshot cfg, String serviceId, Point p) {
         Map<String, Object> svc = service(cfg, serviceId);
         require(Area.contains(Docs.maps(svc, "area"), p.x(), p.y()), "서비스 구역 밖입니다");
         return recommend(cfg, svc, p);
     }
 
-    private static List<StopPoint> recommend(ConfigSnapshot cfg, Map<String, Object> svc, Point p) {
+    private List<StopPoint> recommend(ConfigSnapshot cfg, Map<String, Object> svc, Point p) {
         Map<String, Object> block = Docs.map(svc, "drt");
         if (cfg.roads() == null) {
             Point at = stoppable(svc, block, p);
@@ -192,11 +199,11 @@ public class CallPlanner {
             Point at = new Point(c[0], c[1]);
             if (free(area, no, at) && near.stream().allMatch(s -> distance(s.at(), at) >= APART_M)) near.add(new StopPoint(at, null, walk(cfg, at, p)));
         }
-        return near.stream().sorted(Comparator.comparingInt(StopPoint::walkM)).limit(POINTS).toList();
+        return Planner.askPoints(planner, near.stream().sorted(Comparator.comparingInt(StopPoint::walkM)).toList());
     }
 
     /** 승객이 고른 곳. 추천한 곳처럼 차도 위나 정류장이면 그대로, 아니면 걸어서 가장 가까운 승차점. 없으면 null */
-    private static Point spot(ConfigSnapshot cfg, Map<String, Object> svc, Point p) {
+    private Point spot(ConfigSnapshot cfg, Map<String, Object> svc, Point p) {
         boolean ready = cfg.roads() != null && (cfg.roads().offRoad(RoadNetwork.Mode.CAR, p.x(), p.y()) <= SAME_M || stops(cfg).keySet().stream().anyMatch(s -> distance(s, p) <= SAME_M));
         if (ready && free(Docs.maps(svc, "area"), noStop(Docs.map(svc, "drt")), p)) return p;
         List<StopPoint> best = recommend(cfg, svc, p);
@@ -204,7 +211,7 @@ public class CallPlanner {
     }
 
     /** 운행 중에 바꾸거나 더한 곳에 가장 가까운 승차점 */
-    public static Point spot(ConfigSnapshot cfg, String serviceId, Point p) {
+    public Point spot(ConfigSnapshot cfg, String serviceId, Point p) {
         Map<String, Object> svc = service(cfg, serviceId);
         require(Area.contains(Docs.maps(svc, "area"), p.x(), p.y()), "서비스 구역 밖입니다");
         Point at = spot(cfg, svc, p);

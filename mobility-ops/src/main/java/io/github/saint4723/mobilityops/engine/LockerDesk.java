@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import io.github.saint4723.mobilityops.assign.Planner;
 import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.link.LockerLink;
@@ -36,9 +37,11 @@ final class LockerDesk {
     private final MissionEngine engine;
     private final LockerLink link;
     private final VehicleLink vehicles;
+    private final Planner planner;
     private Instant now;
 
-    LockerDesk(MissionEngine engine, LockerLink link, VehicleLink vehicles) {
+    LockerDesk(MissionEngine engine, LockerLink link, VehicleLink vehicles, Planner planner) {
+        this.planner = planner;
         this.engine = engine;
         this.vehicles = vehicles;
         this.link = link;
@@ -53,7 +56,7 @@ final class LockerDesk {
             if (m.relay != null && m.relay.cell != null && m.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())
                     && (m.contacts.get(Lockers.HUB_OUT) == null || m.contacts.get(Lockers.HUB_OUT).phase != Phase.DONE)) used.add(m.relay.cell.key());
         }
-        return new Lockers.Ledger(used, link::linked);
+        return new Lockers.Ledger(used, link::linked, planner);
     }
 
     private static String access(Mission m, String key) {
