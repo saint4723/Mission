@@ -44,8 +44,8 @@ public class Mission {
         public boolean released; // 서비스를 중지해 내려놓은 회차. 다시 시작하면 새 임무가 맡는다
     }
 
-    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이나 보내는 사람이 나타나지 않은 것 */
-    public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW }
+    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이나 보내는 사람이 나타나지 않은 것, RECOVERED는 현장요원이 화물을 꺼내 간 것, ALIGHTED는 승객이 고장 난 곳에서 내린 것 */
+    public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW, RECOVERED, ALIGHTED }
 
     /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
     public abstract static class Request {
@@ -63,7 +63,8 @@ public class Mission {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private static String newToken() {
+    /** 짐작할 수 없는 열쇠 */
+    public static String newToken() {
         byte[] b = new byte[18];
         RANDOM.nextBytes(b);
         return Base64.getUrlEncoder().encodeToString(b);
@@ -124,6 +125,9 @@ public class Mission {
         }
     }
 
+    /** 고장 난 차량의 승객이 고를 수 있는 것: 고칠 때까지 기다림, 다른 차량으로 갈아탐, 여기서 내림 */
+    public enum Choice { CONTINUE, REASSIGN, ALIGHT }
+
     /** 호출형 운행. 한 팀만 태운다 */
     public static class Call extends Request {
         public int passengers;
@@ -134,6 +138,8 @@ public class Mission {
         public boolean onboard;
         public boolean stranded; // 고장 난 차량 안에서 대체 차량을 기다림
         public String strandedIn; // 그 고장 난 차량
+        public Choice choice; // 고장 난 차량의 승객이 고른 것. 아직 고르지 않았으면 null
+        public Instant chooseBy; // 이때까지 고르지 않으면 대신할 차량을 보낸다
         public Instant boardedAt;
         public Instant arrivedAt; // 탑승지에 도착한 때
         public int boardingWaitMin; // 승객이 나타나지 않을 때 기다리는 시간
@@ -148,6 +154,7 @@ public class Mission {
         public String handoverMethod;
         public boolean loaded; // 화물이 로봇에 실려 있음
         public boolean noShow; // 수령인이 나오지 않았음
+        public String transferFrom; // 현장요원이 이 고장 난 로봇에서 화물을 꺼내 새 로봇에 옮겨 싣는 중
         public boolean returning; // 수령인이 없거나 취소해 화물을 되돌리는 중이거나 되돌렸음
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
         public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
@@ -217,6 +224,8 @@ public class Mission {
     public State state = State.CREATED;
     public boolean held; // 운영자가 보류함
     public boolean cancelling; // 운영자가 취소하는 중이거나 취소했음
+    public String disposeFor; // 화물을 실은 채 고장 난 차량. 고치거나 화물을 어떻게 할지 정하기를 기다림
+    public boolean returnWhenRepaired; // 고치면 배송을 잇지 않고 화물을 돌려준다
     public String cancelBy; // 취소를 받았지만 인계 중이라 끝나기를 기다림 (operator, customer). 아니면 null
     public boolean cancelled; // 화물을 실은 뒤에 취소해, 화물을 돌려주고 취소로 끝낸다
     public boolean withdrawn; // 시작하기 전에 설정이 바뀌어 새 임무로 대신함. 화면에는 보이지 않는다

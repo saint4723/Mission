@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mobilityops.link.VehicleState;
+import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,6 +60,21 @@ public class PlatformStore {
                 insert into mission (id, run, service_id, state, start_at, data) values (?, ?, ?, ?, ?, ?::jsonb)
                 on conflict (id) do update set state = excluded.state, data = excluded.data, updated_at = now()""",
                 m.id, m.run, m.serviceId, m.state.name(), Timestamp.from(m.startAt), json.writeValueAsString(m));
+    }
+
+    /** 아직 끝나지 않은 장애와 이상 상황 */
+    public List<Incident> incidents(int run) {
+        return db.query("select data from incident where run = ? and not closed order by no", (r, i) -> json.readValue(r.getString(1), Incident.class), run);
+    }
+
+    public int lastIncident(int run) {
+        return db.queryForObject("select coalesce(max(no), 0) from incident where run = ?", Integer.class, run);
+    }
+
+    public void save(int run, Incident i) {
+        db.update("""
+                insert into incident (run, no, closed, data) values (?, ?, ?, ?::jsonb)
+                on conflict (run, no) do update set closed = excluded.closed, data = excluded.data""", run, i.no, i.isClosed(), json.writeValueAsString(i));
     }
 
     /** 중지한 서비스와 중지한 때 */

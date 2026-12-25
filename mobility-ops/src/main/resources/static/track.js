@@ -75,6 +75,21 @@ function drawCodes(codes) {
   }));
 }
 
+/** 타고 있던 차량이 고장 나면 어떻게 할지 고른다 */
+const CHOICE = { CONTINUE: '고칠 때까지 기다리기', REASSIGN: '다른 차량으로 갈아타기', ALIGHT: '여기서 내리기' };
+let offered = '';
+function drawChoices(choices) {
+  if (choices.join() === offered) return;
+  offered = choices.join();
+  $('choices').replaceChildren(...choices.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = CHOICE[c];
+    b.onclick = () => (c !== 'ALIGHT' || confirm('여기서 내리고 운행을 끝낼까요?')) && send('choose', { choice: c }, b);
+    return b;
+  }));
+}
+
 async function send(what, body, button) {
   const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
   button.disabled = true;
@@ -104,6 +119,7 @@ async function load() {
     $('when').textContent = '';
     $('map').hidden = $('cancel').hidden = $('share').hidden = true;
     drawCodes([]);
+    drawChoices([]);
     clearInterval(timer);
     return;
   }
@@ -114,6 +130,7 @@ async function load() {
   $('when').textContent = t.done ? '' : [t.eta ? `도착 예상 ${hm(t.eta)}` : '', `${t.call ? '탑승 예정' : '기한'} ${hm(t.due)}`].filter(Boolean).join(', ');
   draw(t);
   drawCodes(t.codes);
+  drawChoices(t.choices);
   $('share').hidden = !t.recipient;
   if (t.recipient) $('recipient').href = '/track.html#' + t.recipient;
   $('messages').replaceChildren(...t.messages.toReversed().map((m) => {

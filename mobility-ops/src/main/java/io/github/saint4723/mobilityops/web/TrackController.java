@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -41,9 +42,9 @@ public class TrackController {
     public record Message(Instant at, String text) {}
 
     /** cancellable: 고객이 지금 취소할 수 있는지. due: 배송은 기한, 호출은 탑승 예정 시각. eta: 도착 예상. vehicle: 이 요청을 맡아 움직이는 차량이 있을 때만.
-     *  codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
+     *  choices: 고장 난 차량의 승객이 지금 고를 수 있는 것. codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
     public record Track(String title, boolean call, String status, boolean done, boolean cancellable, Instant now, Instant due, Instant eta, String vehicle, double[] vehicleAt, double[] pickup,
-                        double[] destination, List<Message> messages, List<Code> codes, String recipient) {}
+                        double[] destination, List<Message> messages, List<Code> codes, String recipient, List<Mission.Choice> choices) {}
 
     /** key: 접점의 이름. qr: QR코드이면 true, 숫자이면 false. canDeclare: 문이 열려 있어 다 옮겼다고 알릴 수 있는지.
      *  waitUntil: 차량이 이때까지 기다림, 기다리는 중이 아니면 null. canCome: 가고 있다고 답할 수 있는지 */
@@ -93,6 +94,26 @@ public class TrackController {
         }
     }
 
+    private static List<Mission.Choice> choices(Mission m) {
+        if (m.call == null || !m.call.stranded || m.state.isFinal() || m.call.choice == Mission.Choice.REASSIGN) return List.of();
+        return Stream.of(Mission.Choice.values()).filter(c -> c != m.call.choice).toList();
+    }
+
+    public record Chosen(Mission.Choice choice) {}
+
+    /** 고장 난 차량의 승객이 기다릴지, 갈아탈지, 내릴지 고른다 */
+    @PostMapping(path = "/api/track/{token}/choose", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> choose(@PathVariable String token, @RequestBody Chosen q) {
+        String id = q.choice() == null ? null : platform.read(() -> platform.missions().stream().filter(m -> m.call != null && token.equals(m.call.token)).map(m -> m.id).findFirst().orElse(null));
+        if (id == null) return ResponseEntity.notFound().build();
+        try {
+            platform.chooseByPassenger(id, q.choice());
+            return ResponseEntity.ok(Map.of());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
     private static boolean forRecipient(Mission m, String token) {
         return m.delivery != null && token.equals(m.delivery.recipientToken);
     }
@@ -126,7 +147,7 @@ public class TrackController {
         return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : platform.eta(m), v == null ? null : v.agentId(),
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
                 events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
-                recipient || m.delivery == null || done ? null : m.delivery.recipientToken);
+                recipient || m.delivery == null || done ? null : m.delivery.recipientToken, choices(m));
     }
 
     static String status(Mission m) {
@@ -137,10 +158,14 @@ public class TrackController {
                 case DELIVERED -> m.call != null ? "운행 완료" : "전달 완료";
                 case RETURNED -> "수령인이 없어 되가져감";
                 case NO_SHOW -> m.call != null ? "타지 않아 끝남" : "화물을 받지 못해 끝남";
+                case RECOVERED -> "현장에서 화물을 회수함";
+                case ALIGHTED -> "중간에 내림";
                 case FAILED -> m.call != null ? "운행하지 못함" : "배송하지 못함";
             };
         }
         if (m.held) return "잠시 멈춤";
+        if (m.disposeFor != null) return "차량이 고장 나 조치하는 중";
+        if (m.call != null && m.call.stranded && m.call.choice != Mission.Choice.REASSIGN) return m.call.choice == null ? "차량이 고장 남" : "고치기를 기다리는 중";
         if (m.state == Mission.State.REPLANNING) return "대신할 차량을 찾는 중";
         if (m.tasks.getFirst().agentId == null) return m.call != null && m.call.reservedAt != null ? "예약됨" : "차량을 기다리는 중";
         if (m.call != null) return m.call.onboard ? "하차지로 가는 중" : m.call.stranded ? "대체 차량을 기다리는 중" : m.tasks.getFirst().state == Mission.TaskState.COMPLETED ? "탑승지에 도착함" : "탑승지로 오는 중";

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>현장 출동</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="track">
+  <main>
+    <h1 id="title">불러오는 중</h1>
+    <p id="status" aria-live="polite"></p>
+    <p id="why"></p>
+    <p id="where"></p>
+    <ul id="codes" aria-label="새 로봇에 넣을 코드"></ul>
+    <div class="actions"><button id="taken" type="button" hidden>화물을 꺼냈습니다</button></div>
+    <form id="result" class="request" hidden>
+      <label for="report">조치 내용</label>
+      <textarea id="report" rows="3" maxlength="500"></textarea>
+      <div class="actions"><button id="done" type="button">조치함, 운용 가능</button><button id="exclude" type="button">고치지 못함, 운용 제외</button></div>
+    </form>
+    <div id="error" class="ALERT" role="alert"></div>
+    <p id="net" role="status"></p>
+  </main>
+  <script src="staff.js"></script>
+</body>
+</html>

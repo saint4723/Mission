@@ -35,6 +35,7 @@ import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
+import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
@@ -165,6 +166,7 @@ public class PlatformService {
     private void restore(List<Mission> missions) {
         // 설정에서 빠졌더라도 진행 중인 임무는 이어 간다
         engine.restore(missions.stream().filter(m -> !m.withdrawn).filter(m -> m.state.isFinal() || m.tasks.stream().allMatch(t -> t.agentId == null || fleet.agent(t.agentId) != null && fleet.state(t.agentId) != null)).toList());
+        engine.incidents().restore(store.incidents(run).stream().filter(i -> fleet.agent(i.agentId) != null).toList(), store.lastIncident(run));
         engine.missions().stream().filter(m -> m.delivery != null && m.delivery.simNoRecipient).forEach(m -> sim.person(m.id, SimulatorLink.Person.ABSENT));
         engine.missions().stream().filter(m -> m.call != null && m.call.simNoPassenger).forEach(m -> sim.person(m.id, SimulatorLink.Person.ABSENT));
         engine.missions().stream().filter(m -> m.simPerson != null).forEach(m -> sim.person(m.id, SimulatorLink.Person.valueOf(m.simPerson)));
@@ -418,12 +420,34 @@ public class PlatformService {
     }
 
     public synchronized void fault(String agentId, boolean on) {
+        fault(agentId, on ? SimulatorLink.HARDWARE : null);
+    }
+
+    /** @param code 고장 낼 때의 오류 코드. 고치면 null */
+    public synchronized void fault(String agentId, String code) {
         virtualOnly();
-        sim.fault(agentId, on);
+        boolean on = code != null;
+        sim.fault(agentId, code);
         sim.advance(0, now, fleet);
         events.add(on ? "simFault" : "simRepair", EventLog.Level.INFO, null, null, agentId, agentId + (on ? " 고장 발생 (시뮬레이션)" : " 수리 완료 (시뮬레이션)"));
-        if (!on) engine.repaired(agentId);
-        else engine.tick(now);
+        engine.tick(now);
+        save(true);
+    }
+
+    /** 장애나 이상 상황에 관제 관리자나 현장요원이 하는 조치 */
+    public synchronized void intervene(int no, String action, String text) {
+        Incident i = engine.incidents().open().stream().filter(x -> x.no == no).findFirst().orElse(null);
+        engine.intervene(no, action, text);
+        if (i != null && action.equals("done") && connection(i.agentId) == Connection.VIRTUAL) { // 가상 차량은 스스로 고쳐졌다고 알리지 못한다
+            sim.fault(i.agentId, null);
+            sim.advance(0, now, fleet);
+        }
+        save(true);
+    }
+
+    /** 고장 난 차량의 승객이 어떻게 할지 고른다. */
+    public synchronized void chooseByPassenger(String id, Mission.Choice choice) {
+        engine.chooseByPassenger(id, choice);
         save(true);
     }
 
@@ -606,14 +630,16 @@ public class PlatformService {
     private void save(boolean force) {
         etas.clear();
         long ms = System.currentTimeMillis();
-        if (!force && engine.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
+        if (!force && engine.dirty().isEmpty() && engine.incidents().dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
         tx.executeWithoutResult(s -> {
             engine.dirty().forEach(store::save);
+            engine.incidents().dirty().forEach(i -> store.save(run, i));
             events.flush();
             store.saveVehicles(fleet.states());
             store.save(new PlatformStore.Clock(run, now, speed, paused, time.real(), started));
         });
         engine.dirty().clear();
+        engine.incidents().saved();
         events.flushed();
         savedAtMs = ms;
     }

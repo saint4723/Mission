@@ -86,4 +86,13 @@ public abstract class PlatformTest {
     boolean happened(String type) {
         return events.after(0).stream().anyMatch(e -> e.type().equals(type));
     }
+
+    /** 이 차량의 장애에 현장요원을 보내 조치한다 */
+    void field(String agentId, String... actions) {
+        int no = engine.incidents().open().stream().filter(i -> i.agentId.equals(agentId)).findFirst().orElseThrow().no;
+        platform.intervene(no, "dispatch", "김현장");
+        platform.advance(2);
+        for (String a : actions) platform.intervene(no, a, null);
+        platform.advance(2);
+    }
 }

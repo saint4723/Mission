@@ -37,6 +37,7 @@ import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
+import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -114,10 +115,32 @@ public class ApiController {
             out.put("services", services());
             out.put("vehicles", vehicles());
             out.put("missions", platform.missions().stream().map(this::view).toList());
+            out.put("incidents", engine.incidents().open().stream().map(this::view).toList());
             out.put("alerts", events.openAlerts());
             out.put("events", events.after(after));
             return out;
         });
+    }
+
+    /** cargo: 이 차량에 어떻게 할지 정할 화물이 있는지. movable: 그 화물을 다른 로봇에 옮겨 실을 수 있는지. riding: 승객이 타고 있을 수 있는지. handover: 사람이 확인해 끝낼 수 있는 인계 문제인지 */
+    public record IncidentView(int no, String agentId, String missionId, String type, String what, String code, Instant at, boolean stopAsked, String diagnosis, boolean restarting, Boolean restarted,
+                               String worker, Instant dispatchedAt, String workerToken, Instant workDoneAt, String report, boolean excluded, boolean cargo, boolean movable, boolean returning, boolean collecting,
+                               boolean transferring, boolean riding, boolean handover) {}
+
+    private IncidentView view(Incident i) {
+        Mission m = platform.missions().stream().filter(x -> x.id.equals(i.missionId) && !x.state.isFinal()).findFirst().orElse(null);
+        boolean cargo = m != null && i.agentId.equals(m.disposeFor);
+        return new IncidentView(i.no, i.agentId, i.missionId, i.type, i.what, i.code, i.at, i.stopAskedAt != null, i.diagnosis, i.restartAskedAt != null, i.restarted, i.worker, i.dispatchedAt,
+                viewer() ? null : i.workerToken, i.workDoneAt, i.report, i.excluded, cargo, cargo && m.relay == null && !m.delivery.returning, cargo && m.returnWhenRepaired, i.collecting != null, i.transferring != null,
+                m != null && m.delivery == null && (m.call == null || m.call.onboard || m.call.stranded), i.contact != null);
+    }
+
+    /** worker: 출동할 현장요원, report: 조치 내용. 필요한 조치에만 넣는다 */
+    public record Intervention(String worker, String report) {}
+
+    @PostMapping(path = "/incidents/{no}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void intervene(@PathVariable int no, @PathVariable String action, @RequestBody Intervention q) {
+        platform.intervene(no, action, action.equals("dispatch") ? q.worker() : q.report());
     }
 
     /** STOPPING: 중지했지만 떠난 회차나 받은 요청이 남음. CLOSED: 운영 시간이 아님. NO_LINK: 배정된 차량이 모두 연결되지 않음 */
@@ -395,7 +418,8 @@ public class ApiController {
     @PostMapping(path = "/vehicles/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void vehicle(@PathVariable String id, @PathVariable String action, @RequestBody Map<String, Object> ignored) {
         switch (action) {
-            case "fault" -> platform.fault(id, true);
+            case "fault" -> platform.fault(id, SimulatorLink.HARDWARE);
+            case "fault-software" -> platform.fault(id, SimulatorLink.SOFTWARE);
             case "repair" -> platform.fault(id, false);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }

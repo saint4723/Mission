@@ -4,8 +4,11 @@ import java.time.Instant;
 
 /** 차량 연동. 시뮬레이터, 실제 PBV·로봇 연동이 이 인터페이스를 구현한다. 상태는 StateListener로 보고한다. */
 public interface VehicleLink {
-    /** OPEN과 CLOSE는 지금 하는 단계의 접점에서 적재함이나 문을 여닫으라는 것이다. 차량은 이 명령 없이 접점의 문을 여닫지 않는다. */
-    enum Command { HOLD, RESUME, CANCEL_ORDER, OPEN, CLOSE }
+    /**
+     * OPEN과 CLOSE는 지금 하는 단계의 접점에서 적재함이나 문을 여닫으라는 것이다. 차량은 이 명령 없이 접점의 문을 여닫지 않는다.
+     * STOP은 안전하게 멈추고 진단 정보를 보내라는 것, RESTART는 소프트웨어를 다시 켜라는 것, ALLOW_MANUAL과 END_MANUAL은 현장 조작을 허용하고 거두라는 것이다.
+     */
+    enum Command { HOLD, RESUME, CANCEL_ORDER, OPEN, CLOSE, STOP, RESTART, ALLOW_MANUAL, END_MANUAL }
 
     void send(Order order);
 

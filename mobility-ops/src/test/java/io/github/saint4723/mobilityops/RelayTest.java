@@ -139,6 +139,8 @@ class RelayTest extends PlatformTest {
                 String where = method + " " + broken + " " + min + "분";
                 platform.fault(broken, true);
                 platform.advance(3600 * 2);
+                if (m.disposeFor != null) field(broken, "collect", "taken", "done");
+                platform.advance(60);
                 assertTrue(m.state.isFinal(), where + ": " + m.state + "\n" + log());
                 assertNotNull(m.delivery.result, where);
                 if (m.delivery.result != Result.DELIVERED) assertFalse(events.openAlerts().isEmpty(), where + "\n" + log());
@@ -170,9 +172,16 @@ class RelayTest extends PlatformTest {
         String pbv = agent(m, "trunk-haul");
         assertEquals(pbv, m.relay.holder);
         platform.fault(pbv, true);
-        assertEquals(State.FAILED, m.state, log());
+        assertEquals(State.REPLANNING, m.state, log());
         assertFalse(happened("reassigned"));
         assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("화물이 " + pbv + "에 실려")), log());
+        assertThrows(IllegalArgumentException.class, () -> field(pbv, "transfer")); // 연계 배송은 옮겨 싣지 못한다
+        platform.fault(pbv, false); // 현장요원의 조치 결과가 나올 때까지는 움직이지 않는다
+        platform.advance(60);
+        assertEquals(pbv, m.disposeFor);
+        platform.intervene(engine.incidents().open().getFirst().no, "done", null);
+        platform.advance(1800);
+        assertEquals(Result.DELIVERED, m.delivery.result, log());
     }
 
     @Test

@@ -174,3 +174,8 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .all li.t-COMPLETED::marker { color: var(--green); }
 #missions .actions { flex-wrap: wrap; }
 .contacts { list-style: none; margin: 4px 0 0; padding: 0; }
+.incident { margin-bottom: 8px; padding: 8px 12px; border: 1px solid #e3a29d; border-left-width: 5px; border-radius: 8px; background: #fff; }
+.incident .actions, .track #choices { flex-wrap: wrap; }
+.line .actions { margin-top: 0; }
+.ops #incidents { max-height: 40vh; overflow-y: auto; }
+textarea { width: 100%; font: inherit; padding: 6px 10px; border: 1px solid #b9c0cb; border-radius: 6px; }

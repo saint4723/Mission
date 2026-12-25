@@ -169,6 +169,9 @@ class CallTest extends PlatformTest {
         String broken = car(m);
         double x = fleet.state(broken).x(), y = fleet.state(broken).y();
         platform.fault(broken, true);
+        assertEquals(broken, car(m)); // 승객이 고르기를 기다린다
+        platform.chooseByPassenger(m.id, Mission.Choice.REASSIGN);
+        platform.advance(1);
         String other = car(m);
         assertNotEquals(broken, other);
         assertTrue(m.call.stranded && !m.call.onboard);
@@ -211,7 +214,7 @@ class CallTest extends PlatformTest {
         untilBoarded(m);
         platform.advance(60);
         platform.fault("PBV-01", true);
-        platform.advance(11 * 60);
+        platform.advance(13 * 60); // 고르지 않으면 2분 뒤부터 다른 차량을 찾는다
         assertEquals(State.FAILED, m.state);
         assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("승객이 차량 안에")));
     }

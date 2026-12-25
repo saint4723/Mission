@@ -4,6 +4,7 @@ import { watch, post, tellAlerts, notifyButton } from './live.js';
 import { drawMap, drawCars, drawRequests } from './map.js';
 import { missionList, requestRows, eventList } from './missions.js';
 import { setPlaces, placesVersion } from './places.js';
+import { incidentList, incidentKey } from './incidents.js';
 import { SIMULATION, startView, showViewing, drawView } from './view.js';
 import { days, editButton, editorLine, applyLine, folderOf, watchScenarios } from './editor.js';
 
@@ -207,6 +208,7 @@ async function start() {
       paint('links', s.vehicles.map((v) => v.connection), () => links(s.vehicles));
       $('webhook').textContent = s.config.webhook;
     }
+    paint('incidents', incidentKey(s), () => incidentList(s));
     paint('alerts', [s.alerts, t(s.now, ymd)], () => (!s.alerts.length ? el('div', { class: 'calm', textContent: '조치할 경고가 없습니다.' }) : [el('b', { class: 'ALERT', textContent: `조치할 경고 ${s.alerts.length}건` }), ...s.alerts.toReversed().map((a) => el('div', { class: 'alert' },
       el('time', { textContent: stamp(a.at, s.now) }), el('div', {}, serviceOf(a.missionId) ? el('b', { textContent: `${SERVICE[serviceOf(a.missionId).type]} ` }) : null, a.message),
       el('button', { type: 'button', class: 'operate', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) })))]));
