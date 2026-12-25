@@ -27,7 +27,7 @@ class AllocatorTest {
 
     static Option to(String id, double seconds, double battery) {
         Agent a = new Agent(id, "robot", id, Set.of(), 0, "base", 0, 0, null, null);
-        return new Option(a, new VehicleState(id, 0, 0, 0, battery, VehicleState.Mode.IDLE, false, null, 0, null, NOW, null), seconds);
+        return new Option(a, new VehicleState(id, 0, 0, 0, battery, VehicleState.Mode.IDLE, false, null, 0, NOW, null), seconds);
     }
 
     static Job job(String id, String current, Instant due, Option... options) {

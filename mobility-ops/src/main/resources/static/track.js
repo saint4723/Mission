@@ -52,6 +52,18 @@ function drawCodes(codes) {
       code.textContent = c.code;
       li.append(code);
     }
+    if (c.waitUntil) {
+      const wait = document.createElement('span');
+      wait.textContent = `${hm(c.waitUntil)}까지 기다립니다`;
+      li.append(wait);
+    }
+    if (c.canCome) {
+      const come = document.createElement('button');
+      come.type = 'button';
+      come.textContent = '가고 있습니다';
+      come.onclick = () => send('coming', { contact: c.key }, come);
+      li.append(come);
+    }
     if (c.canDeclare) {
       const done = document.createElement('button');
       done.type = 'button';
@@ -115,7 +127,7 @@ async function load() {
 }
 
 $('cancel').onclick = async () => {
-  if (!confirm('이 요청을 취소할까요? 되돌릴 수 없습니다.')) return;
+  if (!confirm('이 요청을 취소할까요? 되돌릴 수 없습니다. 이미 실은 화물은 되가져갑니다.')) return;
   await send('cancel', {}, $('cancel'));
 };
 timer = setInterval(load, 3000);

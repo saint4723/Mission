@@ -9,7 +9,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mobility")
 public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue Sim sim, @DefaultValue Alert alert, @DefaultValue Security security, @DefaultValue Request request, @DefaultValue Editor editor,
-                                 @DefaultValue("REAL") Clock clock, @DefaultValue("none") List<String> virtualVehicles) {
+                                 @DefaultValue("REAL") Clock clock, @DefaultValue("none") List<String> virtualVehicles, @DefaultValue Waiting waiting) {
+    /** 접점에서 정한 시간이 다 됐을 때, 가고 있다고 답한 사람을 몇 분씩 몇 번까지 더 기다릴지 */
+    public record Waiting(@DefaultValue("5") int extendMin, @DefaultValue("1") int extendTimes) {}
+
     /** 서비스 관제의 시계. VIRTUAL은 시험할 때만 쓴다 */
     public enum Clock { REAL, VIRTUAL }
 

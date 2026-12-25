@@ -103,7 +103,7 @@ class CustomerRequestTest extends PlatformTest {
     }
 
     @Test
-    void theCustomerCancelsOnlyBeforeHandingOver() {
+    void theCustomerCancelsUntilTheParcelIsDelivered() {
         Mission m = made(ask("/api/request/deliveries", parcel(at(300, 300), at(600, 400), 1)));
         String track = "/api/track/" + m.request().token;
         assertTrue(b.get(track).body().contains("\"cancellable\":true"));
@@ -117,9 +117,14 @@ class CustomerRequestTest extends PlatformTest {
         Mission loaded = made(ask("/api/request/deliveries", parcel(at(300, 300), at(600, 400), 1)));
         while (!loaded.delivery.loaded) platform.advance(5);
         String there = "/api/track/" + loaded.request().token;
-        assertTrue(b.get(there).body().contains("\"cancellable\":false"));
-        assertTrue(ask(there + "/cancel", "{}").body().contains("화물을 맡긴 뒤"));
+        assertTrue(b.get(there).body().contains("\"cancellable\":true"));
+        assertEquals(200, ask(there + "/cancel", "{}").statusCode());
         assertFalse(loaded.state.isFinal());
+        assertTrue(b.get(there).body().contains("\"cancellable\":false"));
+        assertEquals(400, ask(there + "/cancel", "{}").statusCode());
+        while (!loaded.state.isFinal()) platform.advance(5);
+        assertEquals(Mission.State.CANCELLED, loaded.state);
+        assertEquals(Mission.Result.RETURNED, loaded.delivery.result);
         assertEquals(404, ask("/api/track/none/cancel", "{}").statusCode());
     }
 

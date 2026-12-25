@@ -83,7 +83,7 @@ class NoticeTest extends PlatformTest {
     }
 
     List<String> texts(Mission m) {
-        return track(m).messages().stream().map(TrackController.Message::text).toList();
+        return track(m).messages().stream().map(TrackController.Message::text).collect(java.util.stream.Collectors.toList());
     }
 
     @Test
@@ -99,7 +99,8 @@ class NoticeTest extends PlatformTest {
         assertTrue(Math.abs(Duration.between(eta, m.delivery.finishedAt).toSeconds()) < 90);
         platform.advance(20); // 문이 닫힌 뒤에 알린다
         List<String> got = texts(m);
-        assertEquals(5, got.size(), got.toString());
+        assertEquals(6, got.size(), got.toString());
+        assertTrue(got.remove(1).contains("싣는 곳에 도착"));
         assertEquals("배송 1번 접수, 14:00까지 전달", got.get(0));
         assertTrue(got.get(1).endsWith("가 화물을 싣고 출발"));
         assertTrue(got.get(2).contains("곧 도착"));
@@ -138,7 +139,7 @@ class NoticeTest extends PlatformTest {
     @Test
     void cancellingTellsTheCustomerOnce() {
         Mission m = deliver(false);
-        platform.advance(30);
+        platform.advance(1);
         platform.cancel(m.id);
         assertEquals("취소됨", track(m).status());
         assertEquals(List.of("배송 1번 접수, 14:00까지 전달", "요청이 취소됨"), texts(m));

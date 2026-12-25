@@ -511,9 +511,21 @@ public class PlatformService {
         save(true);
     }
 
-    /** 고객이 자기 요청을 취소한다. 화물을 맡겼거나 승객이 탄 뒤에는 운영자만 할 수 있다. */
+    /** 고객이 자기 요청을 취소한다. 인계하는 중이면 끝난 뒤에 처리한다. */
     public synchronized void cancelByCustomer(String id) {
         engine.cancelByCustomer(id);
+        save(true);
+    }
+
+    /** 사람을 기다리는 시간을 늘린다. */
+    public synchronized void extendWait(String id) {
+        engine.extendWait(id);
+        save(true);
+    }
+
+    /** 고객이 차량이 기다리는 곳으로 가고 있다고 답한다. */
+    public synchronized void comingByCustomer(String id, String contact) {
+        engine.comingByCustomer(id, contact);
         save(true);
     }
 

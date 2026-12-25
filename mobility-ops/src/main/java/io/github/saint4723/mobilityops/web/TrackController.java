@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -24,7 +25,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.TemplateExpander;
 
-/** 고객이 자기 요청 하나만 보는 화면의 API. 짐작할 수 없는 열쇠(token)를 아는 사람만 볼 수 있고, 할 수 있는 일은 취소와, 다 옮겼다고 알리는 것뿐이다. 받는 사람은 따로 받은 열쇠로 자기 코드만 본다. */
+/** 고객이 자기 요청 하나만 보는 화면의 API. 짐작할 수 없는 열쇠(token)를 아는 사람만 볼 수 있고, 할 수 있는 일은 취소와, 가고 있거나 다 옮겼다고 알리는 것뿐이다. 받는 사람은 따로 받은 열쇠로 자기 코드만 본다. */
 @RestController
 public class TrackController {
     private final PlatformService platform;
@@ -46,8 +47,9 @@ public class TrackController {
     public record Track(String title, boolean call, String status, boolean done, boolean cancellable, Instant now, Instant due, Instant eta, String vehicle, double[] vehicleAt, double[] pickup,
                         double[] destination, List<Message> messages, List<Code> codes, String recipient) {}
 
-    /** key: 접점의 이름. qr: QR코드이면 true, 숫자이면 false. canDeclare: 문이 열려 있어 다 옮겼다고 알릴 수 있는지 */
-    public record Code(String key, String title, boolean qr, String code, boolean canDeclare, String declare) {}
+    /** key: 접점의 이름. qr: QR코드이면 true, 숫자이면 false. canDeclare: 문이 열려 있어 다 옮겼다고 알릴 수 있는지.
+     *  waitUntil: 차량이 이때까지 기다림, 기다리는 중이 아니면 null. canCome: 가고 있다고 답할 수 있는지 */
+    public record Code(String key, String title, boolean qr, String code, boolean canDeclare, String declare, Instant waitUntil, boolean canCome) {}
 
     @GetMapping("/api/track/{token}")
     public ResponseEntity<Track> track(@PathVariable String token) {
@@ -67,16 +69,26 @@ public class TrackController {
         }
     }
 
-    /** contact: 다 옮겼거나 타고 내린 접점의 이름 */
+    /** contact: 답하는 접점의 이름 */
     public record Declaration(String contact) {}
 
     @PostMapping(path = "/api/track/{token}/declare", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> declare(@PathVariable String token, @RequestBody Declaration d) {
+        return answer(token, d, platform::declareByCustomer);
+    }
+
+    /** 차량이 기다리는 곳으로 가고 있다고 답한다 */
+    @PostMapping(path = "/api/track/{token}/coming", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> coming(@PathVariable String token, @RequestBody Declaration d) {
+        return answer(token, d, platform::comingByCustomer);
+    }
+
+    private ResponseEntity<Map<String, String>> answer(String token, Declaration d, BiConsumer<String, String> what) {
         String id = platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && (token.equals(m.request().token) || forRecipient(m, token)))
                 .filter(m -> codes(m, forRecipient(m, token)).stream().anyMatch(c -> c.key().equals(d.contact()))).map(m -> m.id).findFirst().orElse(null));
         if (id == null) return ResponseEntity.notFound().build();
         try {
-            platform.declareByCustomer(id, d.contact());
+            what.accept(id, d.contact());
             return ResponseEntity.ok(Map.of());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
@@ -93,7 +105,7 @@ public class TrackController {
         List<Code> out = new ArrayList<>();
         m.contacts.forEach((key, c) -> {
             boolean mine = key.equals(TemplateExpander.DESTINATION);
-            if (c.staff || recipient && !mine || c.phase.compareTo(Mission.Contact.Phase.CONFIRMED) >= 0 || mine && m.delivery.noShow || m.call != null && key.equals(TemplateExpander.ALIGHTING) && !m.call.onboard) return;
+            if (c.staff || recipient && !mine || c.phase.compareTo(Mission.Contact.Phase.CONFIRMED) >= 0 || !key.equals(TemplateExpander.RETURN) && m.delivery != null && m.delivery.returning || m.call != null && key.equals(TemplateExpander.ALIGHTING) && !m.call.onboard) return;
             String[] text = switch (key) {
                 case TemplateExpander.PICKUP -> new String[] {"화물을 실을 때", "다 실었습니다"};
                 case TemplateExpander.DESTINATION -> new String[] {"화물을 받을 때", "다 꺼냈습니다"};
@@ -102,7 +114,7 @@ public class TrackController {
                 case TemplateExpander.ALIGHTING -> new String[] {"내릴 때", "모두 내렸습니다"};
                 default -> new String[] {c.who, "마쳤습니다"};
             };
-            out.add(new Code(key, text[0], "qr".equals(c.method), c.code, c.phase == Mission.Contact.Phase.OPEN, text[1]));
+            out.add(new Code(key, text[0], "qr".equals(c.method), c.code, c.phase == Mission.Contact.Phase.OPEN, text[1], c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.phase == Mission.Contact.Phase.ARRIVED && c.comingAt == null));
         });
         return out;
     }
@@ -126,7 +138,7 @@ public class TrackController {
             return switch (r.result) {
                 case DELIVERED -> m.call != null ? "운행 완료" : "전달 완료";
                 case RETURNED -> "수령인이 없어 되가져감";
-                case NO_SHOW -> "타지 않아 끝남";
+                case NO_SHOW -> m.call != null ? "타지 않아 끝남" : "화물을 받지 못해 끝남";
                 case FAILED -> m.call != null ? "운행하지 못함" : "배송하지 못함";
             };
         }
@@ -134,7 +146,7 @@ public class TrackController {
         if (m.state == Mission.State.REPLANNING) return "대신할 차량을 찾는 중";
         if (m.tasks.getFirst().agentId == null) return m.call != null && m.call.reservedAt != null ? "예약됨" : "차량을 기다리는 중";
         if (m.call != null) return m.call.onboard ? "하차지로 가는 중" : m.call.stranded ? "대체 차량을 기다리는 중" : m.tasks.getFirst().state == Mission.TaskState.COMPLETED ? "탑승지에 도착함" : "탑승지로 오는 중";
-        if (m.delivery.noShow) return "수령인이 없어 되가져가는 중";
+        if (m.delivery.returning) return m.cancelled ? "취소되어 화물을 되가져가는 중" : "수령인이 없어 되가져가는 중";
         return m.delivery.loaded || m.relay != null && m.relay.heldAt != null ? "배송 중" : "화물을 받으러 가는 중";
     }
 

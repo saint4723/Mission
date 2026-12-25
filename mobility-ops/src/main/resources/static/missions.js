@@ -37,12 +37,13 @@ function flow(m, services) {
 
 function missionActions(m, what) {
   const track = m.track && WORLD === '/api' ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
-  const trial = WORLD !== '/api' && m.track && !FINAL.includes(m.state) && me.role !== 'VIEWER' ? [['forgets', '옮기지 않고 마쳤다고 알림'], ['leaves-open', '문을 덜 닫음']]
+  const trial = WORLD !== '/api' && m.track && !FINAL.includes(m.state) && me.role !== 'VIEWER' ? [...(m.delivery && !m.delivery.loaded ? [['sender-absent', '보내는 사람이 나오지 않음']] : []), ['forgets', '옮기지 않고 마쳤다고 알림'], ['leaves-open', '문을 덜 닫음']]
     .map(([k, text]) => el('button', { type: 'button', textContent: text, title: '받는 사람이나 승객이 이렇게 하는 상황을 시험합니다', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/${k}`) })) : [];
   const find = m.line ? el('button', { type: 'button', textContent: '지도에서 보기', onclick: () => showLine(m) }) : null;
   if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
+    me.role !== 'VIEWER' && m.contacts?.some((c) => c.waitUntil) ? el('button', { type: 'button', textContent: '더 기다리기', onclick: () => go('extend') }) : null,
     me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
 }
 
@@ -52,7 +53,7 @@ const PHASE = { WAITING: '아직 도착 전', ARRIVED: '확인 기다림', OPENI
 function contactList(m) {
   if (FINAL.includes(m.state) || !m.contacts?.length) return null;
   return el('ul', { class: 'contacts' }, ...m.contacts.map((c) => el('li', { class: c.escalated && c.phase !== 'DONE' ? 'ALERT' : 'soft' },
-    `${c.who}: ${PHASE[c.phase]}${c.phase === 'DECLARED' && c.observed === false ? ' (감지되지 않음)' : ''}`, c.code && c.phase !== 'DONE' ? `, 코드 ${c.code}` : '')));
+    `${c.who}: ${PHASE[c.phase]}${c.phase === 'DECLARED' && c.observed === false ? ' (감지되지 않음)' : ''}`, c.waitUntil ? `, ${t(c.waitUntil)}까지 기다림` : '', c.code && c.phase !== 'DONE' ? `, 코드 ${c.code}` : '')));
 }
 
 function deliveryCard(m, services) {
@@ -138,7 +139,7 @@ const requestCard = (m, services) => (m.call ? callCard(m, services) : m.relay ?
 function stateOf(m) {
   const r = m.call || m.delivery;
   if (m.state === 'CANCELLED') return ['CANCELLED', STATE.CANCELLED];
-  if (r.result) return r.result === 'NO_SHOW' ? ['HELD', '미탑승'] : [RESULT_STATE[r.result], m.call ? (r.result === 'DELIVERED' ? '운행 완료' : '운행 실패') : RESULT[r.result]];
+  if (r.result) return r.result === 'NO_SHOW' ? ['HELD', m.call ? '미탑승' : RESULT.NO_SHOW] : [RESULT_STATE[r.result], m.call ? (r.result === 'DELIVERED' ? '운행 완료' : '운행 실패') : RESULT[r.result]];
   if (FINAL.includes(m.state)) return [m.state, STATE[m.state]];
   if (m.state !== 'PLANNED' && m.state !== 'CREATED') return [m.state, STATE[m.state]];
   return ['PLANNED', m.call?.reserved ? `${t(m.call.deadline)} 예약` : m.tasks.some((x) => x.agentId) ? STATE.PLANNED : '차량 기다림'];
