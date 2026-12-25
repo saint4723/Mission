@@ -28,8 +28,11 @@ WALK_BESIDE = {"primary", "secondary", "tertiary", "unclassified", "residential"
 WALK_IF_PAVED = {"path", "cycleway"}  # 산길과 자전거 전용 도로를 빼려고, 보행자용이라고 적힌 것만 넣는다
 
 
-def fetch(release, bbox):
-    """지역 안의 도로 조각. 파케이 파일에서 필요한 묶음만 읽는다."""
+ROAD_COLUMNS = ["id", "subtype", "class", "subclass", "connectors", "road_flags", "road_surface", "access_restrictions", "speed_limits", "geometry", "bbox"]
+
+
+def fetch(release, bbox, theme="transportation", kind="segment", columns=ROAD_COLUMNS):
+    """지역 안의 자료. 파케이 파일에서 필요한 묶음만 읽는다. tools/city_model.py도 쓴다."""
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
     import requests
@@ -64,7 +67,7 @@ def fetch(release, bbox):
             self.pos += len(r.content)
             return r.content
 
-    listing = http.get(BUCKET, params={"list-type": 2, "prefix": f"release/{release}/theme=transportation/type=segment/"}, timeout=60)
+    listing = http.get(BUCKET, params={"list-type": 2, "prefix": f"release/{release}/theme={theme}/type={kind}/"}, timeout=60)
     listing.raise_for_status()
     files = re.findall(r"<Key>([^<]+)</Key>.*?<Size>(\d+)</Size>", listing.text)
     if not files:
@@ -83,14 +86,14 @@ def fetch(release, bbox):
                 groups.append(g)
         if not groups:
             return []
-        t = f.read_row_groups(groups, columns=["id", "subtype", "class", "subclass", "connectors", "road_flags", "road_surface", "access_restrictions", "speed_limits", "geometry", "bbox"])
+        t = f.read_row_groups(groups, columns=columns)
         b = t["bbox"].combine_chunks()
         inside = pc.and_(pc.and_(pc.less_equal(b.field("xmin"), east), pc.greater_equal(b.field("xmax"), west)),
                          pc.and_(pc.less_equal(b.field("ymin"), north), pc.greater_equal(b.field("ymax"), south)))
         return t.filter(inside).to_pylist()
 
     with ThreadPoolExecutor(16) as pool:
-        return [r for rows in pool.map(read, files) for r in rows if r["subtype"] == "road"]
+        return [r for rows in pool.map(read, files) for r in rows]
 
 
 def linestring(wkb):
@@ -288,7 +291,7 @@ def main():
     p.add_argument("--bbox", type=float, nargs=4, required=True, metavar=("서", "남", "동", "북"))
     p.add_argument("--out", required=True)
     a = p.parse_args()
-    edges = merge(reach(edges_of(fetch(a.release, a.bbox))))
+    edges = merge(reach(edges_of(r for r in fetch(a.release, a.bbox) if r["subtype"] == "road")))
     ids, rows = {}, []
     for u, v, ahead, back, walk, line in sorted(edges, key=lambda e: (e[5][0], e[5][-1], e[0], e[1])):
         flat, last = [], (0, 0)

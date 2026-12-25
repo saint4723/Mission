@@ -22,3 +22,11 @@ mobility-ops/.classpath
 mobility-ops/.project
 # 저장소 폴더를 Eclipse 작업 공간으로 쓸 때 생기는 폴더
 /.metadata/
+ops-3d/.gradle/
+ops-3d/build/
+ops-3d/bin/
+ops-3d/.idea/
+ops-3d/out/
+ops-3d/.settings/
+ops-3d/.classpath
+ops-3d/.project
