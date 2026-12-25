@@ -24,8 +24,8 @@ public record PlatformProperties(String repo, @DefaultValue Db db, @DefaultValue
     /** url: 이 컴퓨터에서 도는 서비스 에디터의 주소 */
     public record Editor(@DefaultValue("http://localhost:8765") String url) {}
 
-    /** open: 고객 요청 화면에서 로그인 없이 요청을 받을지. false면 운영자로 로그인해야 한다 */
-    public record Request(@DefaultValue("true") boolean open) {}
+    /** open: 고객 요청 화면에서 로그인 없이 요청을 받을지. false면 운영자로 로그인해야 한다. maxOpen: 끝나지 않은 요청(예약 포함)이 이만큼 있으면 새로 받지 않는다 */
+    public record Request(@DefaultValue("true") boolean open, @DefaultValue("500") int maxOpen) {}
 
     /** allowHttp: 다른 컴퓨터에서 암호화하지 않은 http로 들어오는 것도 받을지 */
     public record Security(@DefaultValue("false") boolean allowHttp) {}

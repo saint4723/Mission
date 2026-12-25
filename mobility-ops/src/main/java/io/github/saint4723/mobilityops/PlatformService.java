@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -84,6 +85,8 @@ public class PlatformService {
     private LocalDate planned;
     private Map<String, Instant> stops = new HashMap<>(); // 중지한 서비스 → 중지한 때
     private Set<String> started = new TreeSet<>(); // 실제 시각 관제에서 시작한 서비스. 여기 없으면 멈춰 있다
+    private boolean full; // 끝나지 않은 요청이 상한에 닿은 것을 운영자에게 알렸는지
+    private final Map<String, Optional<Instant>> etas = new HashMap<>(); // 화면에 보일 도착 예상. 상태가 바뀌면 save가 비운다
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
@@ -332,6 +335,20 @@ public class PlatformService {
     private void accepting(String serviceId) {
         if (stops.containsKey(serviceId)) throw new IllegalArgumentException("지금은 운행을 멈춰 요청을 받지 않습니다");
         if (unlinked(serviceId)) throw new IllegalArgumentException("지금은 연결된 차량이 없어 요청을 받지 않습니다");
+        room();
+    }
+
+    /** 끝나지 않은 요청이 너무 많으면 받지 않는다. 매초 모두 따지므로 끝없이 받으면 이미 받은 요청의 배차까지 늦어진다. */
+    private void room() {
+        int max = props.request().maxOpen();
+        long open = engine.missions().stream().filter(m -> m.request() != null && !m.state.isFinal()).count();
+        if (open < max) {
+            if (open < max * 0.9) full = false; // 상한 언저리에서 오르내릴 때마다 다시 알리지 않는다
+            return;
+        }
+        if (!full) events.add("requestsFull", EventLog.Level.ALERT, null, null, null, "끝나지 않은 요청이 " + max + "건이라 새 요청을 받지 않음. 요청이 끝나면 다시 받음");
+        full = true;
+        throw new IllegalArgumentException("지금은 요청이 많아 새로 받지 않습니다. 잠시 뒤에 다시 해 주세요");
     }
 
     /** 중지한 때. 중지하지 않았으면 null */
@@ -547,6 +564,11 @@ public class PlatformService {
         return f.get();
     }
 
+    /** 화면에 보일 도착 예상. 여러 사람이 같은 때의 상태를 보아도 한 번만 어림한다. read 안에서만 부른다. */
+    public Instant eta(Mission m) {
+        return etas.computeIfAbsent(m.id, id -> Optional.ofNullable(engine.eta(m))).orElse(null);
+    }
+
     public Instant now() {
         return now;
     }
@@ -582,6 +604,7 @@ public class PlatformService {
 
     /** 바뀐 것이 있거나 1초가 지났으면 임무, 이벤트, 차량, 시계를 한 트랜잭션으로 저장한다. */
     private void save(boolean force) {
+        etas.clear();
         long ms = System.currentTimeMillis();
         if (!force && engine.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
         tx.executeWithoutResult(s -> {

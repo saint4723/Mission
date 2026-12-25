@@ -37,6 +37,23 @@ class EmbeddedDatabaseTest {
         assertFalse(Files.exists(pid));
     }
 
+    /** 화면을 볼 때마다 새로 연결하면 많은 사람이 볼 때 모두가 느려진다 */
+    @Test
+    void reusesConnections() throws Exception {
+        assumeFalse("root".equals(System.getProperty("user.name")), "PostgreSQL은 root로 켜지지 않는다");
+        try (EmbeddedPostgres pg = start(data.resolve("pgdata")); var pool = new EmbeddedDatabase().dataSource(pg)) {
+            pool.setMaximumPoolSize(1);
+            assertEquals(backend(pool), backend(pool));
+        }
+    }
+
+    private static int backend(javax.sql.DataSource db) throws Exception {
+        try (var c = db.getConnection(); var r = c.createStatement().executeQuery("select pg_backend_pid()")) {
+            r.next();
+            return r.getInt(1);
+        }
+    }
+
     /**
      * 영어가 아닌 사용자 폴더에서 처음 켜고, 서버만 강제로 꺼진 뒤 다시 켠다.
      * 자동 검사를 돌리는 Windows는 한글을 PostgreSQL에 넘기지 못하므로, 똑같이 UTF-8이 아닌 한 바이트로 넘어가는 é를 쓴다.

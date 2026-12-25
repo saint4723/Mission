@@ -5,7 +5,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.github.saint4723.mobilityops.PlatformService;
-import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.Travel;
@@ -18,6 +17,6 @@ import io.github.saint4723.mobilityops.web.ApiController;
 @RequestMapping("/api/trial")
 class TrialController extends ApiController {
     TrialController(TrialWorld world, OperatorWebhook webhook) {
-        super(world.get(PlatformService.class), world.get(MissionEngine.class), world.get(FleetRegistry.class), world.get(EventLog.class), world.get(Travel.class), webhook);
+        super(world.get(PlatformService.class), world.get(FleetRegistry.class), world.get(EventLog.class), world.get(Travel.class), webhook);
     }
 }

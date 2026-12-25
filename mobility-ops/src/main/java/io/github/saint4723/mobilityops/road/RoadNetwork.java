@@ -52,7 +52,11 @@ public final class RoadNetwork {
     /** 길 위에 있으면 다른 길로 건너뛰지 않는다 */
     private static final double ON_ROAD = 0.5;
     private static final double CELL = 100;
-    private static final int TREES = 600;
+    /**
+     * 기억해 둘 목적지 수. 세종 길망에서 하나에 약 110KB이다. 매초 묻는 목적지가 이보다 많으면 기억한 것이 쓰기 전에 밀려나 매번 새로 구하므로,
+     * 진행 중 요청의 상한(mobility.request.max-open)의 네 배로 둔다. 요청마다 출발지와 목적지를 차량의 속도와 지도에 그리는 속도로 따로 구한다.
+     */
+    private static final int TREES = 2000;
 
     private static final class Edge {
         int from, to;

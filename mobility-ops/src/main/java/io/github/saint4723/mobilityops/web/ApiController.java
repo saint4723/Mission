@@ -30,7 +30,6 @@ import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
-import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
@@ -59,17 +58,15 @@ public class ApiController {
     private static final double CAR_KPH = 50, WALK_KPH = 6; // 지도에 길을 그릴 때만 쓴다
 
     private final PlatformService platform;
-    private final MissionEngine engine;
     private final FleetRegistry fleet;
     private final EventLog events;
     private final Travel travel;
     private final OperatorWebhook webhook;
 
-    public ApiController(PlatformService platform, MissionEngine engine, FleetRegistry fleet, EventLog events, Travel travel, OperatorWebhook webhook) {
+    public ApiController(PlatformService platform, FleetRegistry fleet, EventLog events, Travel travel, OperatorWebhook webhook) {
         this.webhook = webhook;
         this.travel = travel;
         this.platform = platform;
-        this.engine = engine;
         this.fleet = fleet;
         this.events = events;
     }
@@ -160,7 +157,7 @@ public class ApiController {
             Mission.Request r = m.request();
             if (r == null || m.state.isFinal() || r.result != null || m.call != null && m.call.boardedAt != null || m.delivery != null && m.delivery.returning) continue;
             Instant arrived = m.call == null ? null : m.call.arrivedAt; // 차량이 와서 승객을 기다리는 중이면 도착한 때로 본다
-            Instant at = arrived != null ? arrived : engine.eta(m);
+            Instant at = arrived != null ? arrived : platform.eta(m);
             sec = Math.max(sec, Duration.between(r.deadline, at == null ? now : at).toSeconds());
         }
         return sec > LATE_SEC ? sec / 60 : 0;
@@ -208,7 +205,7 @@ public class ApiController {
     private DeliveryView view(Mission m, Mission.Delivery d) {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
-                d.deadline, m.state.isFinal() ? null : engine.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
+                d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
     }
 
     /** 요청의 출발지에서 목적지까지 지나갈 길. 노선 임무이면 null */
@@ -245,7 +242,7 @@ public class ApiController {
 
     private CallView view(Mission m, Mission.Call c) {
         if (c == null) return null;
-        return new CallView(latLon(c.pickupX, c.pickupY), latLon(c.destX, c.destY), c.passengers, c.reservedAt != null, c.deadline, m.state.isFinal() ? null : engine.eta(m),
+        return new CallView(latLon(c.pickupX, c.pickupY), latLon(c.destX, c.destY), c.passengers, c.reservedAt != null, c.deadline, m.state.isFinal() ? null : platform.eta(m),
                 c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt);
     }
 
