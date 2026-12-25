@@ -11,6 +11,8 @@ import io.github.saint4723.mobilityops.link.SimulatorLink.Person;
 final class SimLockers implements LockerLink {
     /** 보내는 사람이 넣으러 오기까지, 꺼내 갈 사람이 오기까지 걸리는 시간 */
     private static final int DEPOSIT_SEC = 120, COLLECT_SEC = 300;
+    /** 거점에 있는 현장요원이 환적할 물품을 꺼내러 오기까지 걸리는 시간 */
+    private static final int STAFF_SEC = 60;
 
     private static final class Desk {
         final Access access;
@@ -64,7 +66,7 @@ final class SimLockers implements LockerLink {
         Desk d = desks.get(accessId);
         if (d == null) return null;
         boolean robot = d.access.proof() == null;
-        boolean authenticated = !robot && person(d) != Person.ABSENT && d.elapsed >= (deposit(d) ? DEPOSIT_SEC : COLLECT_SEC);
+        boolean authenticated = !robot && person(d) != Person.ABSENT && d.elapsed >= (deposit(d) ? DEPOSIT_SEC : key(d).equals("hub-out") ? STAFF_SEC : COLLECT_SEC);
         boolean opened = d.openAt >= 0 && d.elapsed >= d.openAt, closed = d.closeAt >= 0 && d.elapsed >= d.closeAt;
         boolean moved = opened && d.elapsed >= d.openAt + SimulatorLink.HANDS_SEC;
         return new VehicleState.Contact(key(d), authenticated, 0, opened && !closed, moved && !robot ? "보관함 단추" : null,

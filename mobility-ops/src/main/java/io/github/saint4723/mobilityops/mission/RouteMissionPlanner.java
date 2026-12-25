@@ -29,6 +29,8 @@ public class RouteMissionPlanner {
 
     /** 정류장의 출발 시각보다 이만큼 먼저 문을 닫기 시작한다 */
     private static final int CLOSE_SEC = 10;
+    /** 서비스가 최소 배터리를 정하지 않았을 때 쓴다 */
+    private static final int MIN_BATTERY_PCT = 40;
 
     /**
      * 운행편이 한 정류장에 서는 것
@@ -226,8 +228,8 @@ public class RouteMissionPlanner {
         params.put("headwayMin", headway);
         String depot = Docs.str(block, "depot");
         params.put("depot", depot == null ? TemplateExpander.AGENT_HOME : cfg.sites().get(depot));
-        params.put("minPassengerCapacity", block.get("minPassengerCapacity"));
-        params.put("minBatteryPct", block.get("minBatteryPct"));
+        params.put("minPassengerCapacity", block.getOrDefault("minPassengerCapacity", 1));
+        params.put("minBatteryPct", block.getOrDefault("minBatteryPct", MIN_BATTERY_PCT));
 
         TemplateExpander.expand(m, tpl, params, route, Docs.num(Docs.get(cfg.zones().get(Docs.str(route, "odd")), "maxSpeedKph")));
         return tpl;

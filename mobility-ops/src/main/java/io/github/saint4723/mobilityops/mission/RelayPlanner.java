@@ -91,7 +91,10 @@ public class RelayPlanner {
             }
             List<String> hubInputs = Docs.map(tpl, "inputs").keySet().stream().filter(k -> "relayHubRef".equals(Docs.str(tpl, "inputs", k, "type"))).toList();
             int before = out.size();
-            for (Map<String, Map<String, Object>> route : routes(tpl, method, hubInputs, hubs, 0, new LinkedHashMap<>())) {
+            for (Way way : ways(cfg, block, method, routes(tpl, method, hubInputs, hubs, 0, new LinkedHashMap<>()))) {
+                Map<String, Map<String, Object>> route = way.hubs();
+                List<String> trunks = way.trunks();
+                boolean byRun = trunks != null;
                 Mission.Cell cell = null;
                 if (Docs.map(tpl, "inputs").values().stream().anyMatch(i -> i instanceof Map<?, ?> m && "lockerRef".equals(m.get("type")))) {
                     cell = cell(cfg, route.values().iterator().next(), q.size(), temperature, cells, now);
@@ -111,6 +114,7 @@ public class RelayPlanner {
                 m.serviceOdd = new Agent.Odd(List.of(), odd.timeOfDay(), odd.weather(), odd.maxSpeedKph());
                 m.delivery = delivery(q, temperature, handover, now, no);
                 fill(cfg, m, tpl, method, route, cell, block);
+                if (byRun) byRun(m, trunks);
                 if (!DeliveryPlanner.inZones(cfg, odd, q.pickup().x(), q.pickup().y())) m.warning = "픽업지가 서비스 ODD 구역 밖에 있음";
                 else if (!DeliveryPlanner.inZones(cfg, odd, q.destination().x(), q.destination().y())) m.warning = "수령지가 서비스 ODD 구역 밖에 있음";
                 out.add(m);
@@ -118,6 +122,59 @@ public class RelayPlanner {
             if (out.size() == before) reasons.add(METHOD.get(method) + ": 쓸 수 있는 중계거점이 모자람");
         }
         return new Options(out, reasons);
+    }
+
+    /** 지나는 중계거점들. trunks는 간선으로 쓸 수 있는 노선 서비스이고, 이 임무에 PBV를 배차하면 null */
+    private record Way(Map<String, Map<String, Object>> hubs, List<String> trunks) {}
+
+    /** 중계거점들마다, PBV를 배차하는 길과 두 거점에 서는 노선 운행편을 쓰는 길 */
+    private static List<Way> ways(ConfigSnapshot cfg, Map<String, Object> block, String method, List<Map<String, Map<String, Object>>> routes) {
+        List<Way> out = new ArrayList<>();
+        for (var route : routes) {
+            out.add(new Way(route, null));
+            if (route.size() != 2) continue; // 직접 환적은 두 차량이 서로 기다려야 하므로 운행편으로 할 수 없다
+            List<String> stops = route.values().stream().map(h -> Docs.str(h, "stop")).toList();
+            // 화물을 사람이 옮기면 운행편이 오기까지, 받아 갈 로봇이 오기까지 거점에 보관해야 한다
+            if (stops.contains(null) || !"robotBoarding".equals(method) && route.values().stream().anyMatch(h -> !Boolean.TRUE.equals(h.get("storage")))) continue;
+            List<String> trunks = ConfigSnapshot.strings(block.get("trunkRoutes")).stream().filter(id -> {
+                Map<String, Object> b = Docs.map(cfg.services().get(id), "pbvRoute");
+                return stopsOf(cfg.routes().get(Docs.str(b, "route"))).containsAll(stops) && (!"robotBoarding".equals(method) || Boolean.TRUE.equals(b.get("robotBoarding")));
+            }).toList();
+            if (!trunks.isEmpty()) out.add(new Way(route, trunks));
+        }
+        return out;
+    }
+
+    public static Set<String> stopsOf(Map<String, Object> route) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String k : List.of("stops", "returnStops")) if (route.containsKey(k)) Docs.maps(route, k).forEach(s -> out.add(Docs.str(s, "id")));
+        return out;
+    }
+
+    /** PBV의 일 가운데 싣는 것과 내리는 것만 남겨 노선 운행편에 맡긴다. */
+    private static void byRun(Mission m, List<String> services) {
+        m.relay.ride = new Mission.Ride();
+        m.relay.ride.services.addAll(services);
+        int slot = m.tasks.stream().filter(t -> t.bay != null).findFirst().orElseThrow().slot;
+        List<Mission.Task> cargo = m.slot(slot).stream().filter(t -> t.steps.stream().anyMatch(s -> s.type().handlesCargo())).toList();
+        Mission.Task load = cargo.getFirst(), unload = cargo.getLast();
+        List<String> gone = m.slot(slot).stream().filter(t -> !cargo.contains(t)).map(t -> t.id).toList();
+        for (Mission.Task t : m.tasks) {
+            t.after.removeAll(gone);
+            if (gone.contains(t.arriveWith)) t.arriveWith = t.arriveWith.startsWith("trunk-approach") ? load.id : unload.id;
+        }
+        m.tasks.removeIf(t -> gone.contains(t.id));
+        unload.after = new ArrayList<>(List.of(load.id));
+        load.sameAgentAs = null;
+        unload.sameAgentAs = load.id;
+        for (Mission.Task t : cargo) {
+            t.ride = true;
+            t.steps = new ArrayList<>();
+            t.bay = t.hub = null;
+            t.syncWith.clear();
+            Mission.Contact c = m.contacts.get("hub-" + t.id);
+            if (c != null) c.code = null; // 정차할 때 열려 있는 적재함이라 확인할 코드가 없다
+        }
     }
 
     /** 이미 받은 임무의 중계거점만 바꾼 것 */

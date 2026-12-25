@@ -95,7 +95,8 @@ public class ApiController {
     public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, Instant waitUntil, String code) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
-    public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn) {}
+    /** run: 간선으로 쓰는 노선 운행편. trouble: 물품이 어디 있는지 사람이 확인해야 하는 까닭. staffWork: 정류장에 선 운행편에서 현장요원이 싣거나 꺼내는 중 */
+    public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn, String run, String trouble, boolean staffWork) {}
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
@@ -310,7 +311,8 @@ public class ApiController {
     private static RelayView relay(Mission m) {
         if (m.relay == null) return null;
         return new RelayView(m.relay.method, RelayPlanner.METHOD.get(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(),
-                m.tasks.stream().filter(t -> t.agentId != null).map(t -> t.agentId).distinct().toList(), m.relay.holder, m.relay.heldAt, m.relay.ridingIn);
+                m.tasks.stream().filter(t -> t.agentId != null).map(t -> t.agentId).distinct().toList(), m.relay.holder, m.relay.heldAt, m.relay.ridingIn,
+                m.relay.ride == null ? null : m.relay.ride.name == null ? "운행편을 찾는 중" : m.relay.ride.name, m.relay.ride == null ? null : m.relay.ride.trouble, !m.state.isFinal() && MissionEngine.staffWork(m) != null);
     }
 
     private CallView view(Mission m, Mission.Call c) {
@@ -560,9 +562,13 @@ public class ApiController {
             case "cancel" -> platform.cancel(id);
             case "extend" -> platform.extendWait(id);
             case "locker-settle" -> platform.settleLocker(id);
+            case "staff-done" -> platform.declareByStaff(id);
+            case "ride-aboard", "ride-origin", "ride-arrived", "ride-recovered" -> platform.settleRide(id, action.substring(5));
             case "sender-absent" -> platform.person(id, SimulatorLink.Person.SENDER_ABSENT);
             case "forgets" -> platform.person(id, SimulatorLink.Person.FORGETS);
             case "leaves-open" -> platform.person(id, SimulatorLink.Person.LEAVES_OPEN);
+            case "staff-absent" -> platform.person(id, SimulatorLink.Person.STAFF_ABSENT);
+            case "staff-forgets" -> platform.person(id, SimulatorLink.Person.STAFF_FORGETS);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }
     }

@@ -50,7 +50,8 @@ final class LockerDesk {
         for (Mission m : missions) {
             if (m.state.isFinal()) continue;
             if (m.delivery != null) m.delivery.cells().forEach(c -> used.add(c.key()));
-            if (m.relay != null && m.relay.cell != null && m.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())) used.add(m.relay.cell.key());
+            if (m.relay != null && m.relay.cell != null && m.tasks.stream().anyMatch(t -> t.templateTask.equals("trunk-load") && !t.state.isFinal())
+                    && (m.contacts.get(Lockers.HUB_OUT) == null || m.contacts.get(Lockers.HUB_OUT).phase != Phase.DONE)) used.add(m.relay.cell.key());
         }
         return new Lockers.Ledger(used, link::linked);
     }
@@ -65,6 +66,7 @@ final class LockerDesk {
         return switch (key) {
             case Lockers.DEPOSIT, Lockers.TO_ROBOT -> d.from;
             case Lockers.COLLECT -> d.to;
+            case Lockers.HUB_OUT -> m.relay.cell;
             case Lockers.FROM_ROBOT -> m.relay != null ? m.relay.cell : d.returning ? d.back : d.to;
             default -> d.back != null ? d.back : d.to != null && d.to.keepUntil != null ? d.to : d.from; // 화물이 마지막으로 들어간 칸
         };
@@ -183,6 +185,11 @@ final class LockerDesk {
             return;
         }
         cell.full = false; // 칸은 닫힌 뒤에 비운다
+        if (key.equals(Lockers.HUB_OUT)) {
+            m.relay.heldAt = m.relay.hubs.getFirst().name();
+            engine.event("parcelAtHub", INFO, m, null, null, m.title + ": 현장요원이 " + cell.place() + "에서 화물을 꺼내 운행편을 기다림");
+            return;
+        }
         d.finishedAt = now;
         d.result = key.equals(Lockers.COLLECT) ? Result.DELIVERED : key.equals(Lockers.TAKE_BACK) ? Result.RETURNED : Result.RECOVERED;
         switch (d.result) {
@@ -274,7 +281,7 @@ final class LockerDesk {
 
     /** 임무가 끝나 쓰지 않는 일을 보관함에서 거둔다. */
     void drop(Mission m) {
-        for (String key : List.of(Lockers.DEPOSIT, Lockers.COLLECT, Lockers.TAKE_BACK, Lockers.RECOVER, Lockers.TO_ROBOT, Lockers.FROM_ROBOT)) link.forget(access(m, key));
+        for (String key : List.of(Lockers.DEPOSIT, Lockers.COLLECT, Lockers.TAKE_BACK, Lockers.RECOVER, Lockers.HUB_OUT, Lockers.TO_ROBOT, Lockers.FROM_ROBOT)) link.forget(access(m, key));
     }
 
     // ---------- 로봇과 보관함 ----------

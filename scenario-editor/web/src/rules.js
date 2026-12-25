@@ -207,7 +207,20 @@ function checkRelay(block, registry) {
   const missing = block.relayHubs.filter((h) => !registry.relayHubs.has(h));
   if (missing.length) return missing.map((h) => e(['relayDelivery', 'relayHubs'], `relay-hubs/에 없는 중계거점 '${h}'`));
   const hubs = block.relayHubs.map((h) => registry.relayHubs.get(h));
-  return block.transferMethods.filter((m) => !methodFits(m, hubs)).map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${methodHubText(m)})`));
+  return [
+    ...block.transferMethods.filter((m) => !methodFits(m, hubs)).map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${methodHubText(m)})`)),
+    ...(block.trunkRoutes || []).map((t) => trunkGap(t, hubs, registry)).filter(Boolean).map((msg) => e(['relayDelivery', 'trunkRoutes'], msg)),
+  ];
+}
+
+// 이 노선 서비스를 고른 중계거점(hubs) 사이의 간선으로 쓸 수 없는 까닭. 쓸 수 있으면 null
+export function trunkGap(id, hubs, registry) {
+  const svc = registry.services.get(id);
+  if (!svc || svc.serviceType !== 'pbv-route') return `간선으로 쓸 노선 서비스가 없음 '${id}'`;
+  const route = registry.routes.get(svc.pbvRoute?.route);
+  if (!route) return null; // 노선이 없는 것은 그 서비스에서 알려 준다
+  const stops = new Set([...(route.stops || []), ...(route.returnStops || [])].map((s) => s.id));
+  return new Set(hubs.map((h) => h.stop).filter((s) => stops.has(s))).size < 2 ? `'${id}'의 노선이 서비스의 중계거점 두 곳에 서지 않음 (중계거점의 정류장을 확인)` : null;
 }
 
 // 고른 중계거점(hubs)으로 이 환적 방식을 쓸 수 있는가

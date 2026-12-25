@@ -14,7 +14,7 @@ import { zonesForRoute, zonesForArea } from './oddmatch.js';
 import { MapOrigin } from './common.jsx';
 import { DepotPick, BasePick, addDepot, homesOf, homesText, isUnsavedSite, moveSite, residentsText, siteFileOf } from './sites.jsx';
 import { newRoute, newAssignment } from './newdocs.js';
-import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, SERVICE_NEEDS, METHOD_LABEL, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps, methodFits, methodHubText } from './rules.js';
+import { DAYS, DAY_LABEL, KIND_OF_SERVICE_TYPE, DEFAULT_TEMPLATE, BLOCK, SERVICE_NEEDS, METHOD_LABEL, TIME_LABEL, WEATHER_LABEL, minutes, slots, oddGaps, methodFits, methodHubText, trunkGap } from './rules.js';
 import { saveAll } from './save.js';
 import { CrewNote, crewOf, shortBy } from './crewui.jsx';
 
@@ -66,7 +66,7 @@ function stepOf(path) {
   if (a === 'hours') return 1;
   if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
   if (a === 'drt') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
-  if (a === 'relayDelivery') return b === 'relayHubs' ? 0 : 2;
+  if (a === 'relayDelivery') return b === 'relayHubs' || b === 'trunkRoutes' ? 0 : 2;
   if (a === 'robotDelivery') return b === 'hubs' || b === 'stores' || b === 'lockers' ? 0 : b === 'template' ? 4 : 2;
   return 4;
 }
@@ -547,7 +547,10 @@ function RobotAreaStep({ f, draw, onOpenSite }) {
 function RelayAreaStep({ f, onOpenRelay }) {
   const doc = f.doc;
   const picked = doc.relayDelivery.relayHubs || [];
-  const hubs = [...context().registry.relayHubs.values()];
+  const ctx = context();
+  const hubs = [...ctx.registry.relayHubs.values()];
+  const trunks = [...ctx.registry.services.values()].filter((s) => s.serviceType === 'pbv-route');
+  const trunksPicked = doc.relayDelivery.trunkRoutes || [];
   const toggle = (id) => edit((d) => (d.relayDelivery.relayHubs = picked.includes(id) ? picked.filter((h) => h !== id) : [...picked, id]), f.path);
   return (
     <>
@@ -568,6 +571,27 @@ function RelayAreaStep({ f, onOpenRelay }) {
       {!hubs.length && <p class="warn-box">등록된 중계거점이 없습니다. 먼저 지도에서 추가하세요.</p>}
       <button onClick={onOpenRelay}>중계거점 추가·고치기</button>
       {issuesAt(f.issues, 'relayDelivery', 'relayHubs').map((i) => (
+        <div class="err">{i.msg}</div>
+      ))}
+      <h3 class="sub">노선 운행편으로 나르기</h3>
+      <p class="muted small">
+        거점 사이를 다니는 PBV 노선이 있으면, 그 운행편에도 화물을 싣습니다. 배정한 PBV보다 빨리 전달할 수 있을 때 씁니다. 운행편은 시각표대로 떠나고 화물을 기다리지 않습니다. 고르지 않으면 배정한 PBV만 씁니다.
+      </p>
+      <div class="vehicles">
+        {trunks.map((s) => {
+          const id = s.metadata.id;
+          const on = trunksPicked.includes(id);
+          const gap = trunkGap(id, picked.map((h) => ctx.registry.relayHubs.get(h)).filter(Boolean), ctx.registry);
+          return (
+            <PickCard on={on} onClick={() => edit((d) => setOrDelete(d.relayDelivery, 'trunkRoutes', on ? trunksPicked.filter((t) => t !== id) : [...trunksPicked, id]), f.path)} title={s.metadata.title || id} warned={!!gap}>
+              <span class="muted small">{s.pbvRoute.robotBoarding ? '화물, 배송로봇 한 대' : '화물'}</span>
+              {gap && <span class="v-warn">고른 중계거점 두 곳에 서지 않습니다. 중계거점의 ‘겹치는 노선 정류장’을 정하세요</span>}
+            </PickCard>
+          );
+        })}
+      </div>
+      {!trunks.length && <p class="muted small">등록된 PBV 노선 서비스가 없습니다.</p>}
+      {issuesAt(f.issues, 'relayDelivery', 'trunkRoutes').map((i) => (
         <div class="err">{i.msg}</div>
       ))}
     </>
@@ -592,6 +616,9 @@ function PbvVehicleRules({ f, onOpenSite, placing, setPlacing }) {
           <Num integer min={0} allowEmpty value={rf?.doc.defaultDwellSec} onChange={(v) => rf && edit((d) => setOrDelete(d, 'defaultDwellSec', v), rf.path)} />
         </Field>
       </div>
+      <label class="check">
+        <input type="checkbox" checked={!!doc.pbvRoute.robotBoarding} onChange={(e) => set('robotBoarding', e.target.checked || undefined)} /> 연계 배송의 배송로봇을 운행편마다 한 대 태울 수 있음 (승객과 나뉜 구획이 있는 차량, 75초 넘게 서는 정류장에서만)
+      </label>
       <DepotPick f={f} onOpenSite={onOpenSite} route={rf?.doc} agentIds={assignedAgents(doc.metadata?.id, doc.serviceType)} placing={placing} setPlacing={setPlacing} />
     </>
   );
@@ -911,7 +938,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '요청 지점에서 목적지 문 앞까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
   } else if (doc.serviceType === 'relay-delivery') {
     const d = doc.relayDelivery;
-    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['간선으로 쓰는 노선', (d.trunkRoutes || []).map((t) => ctx.registry.services.get(t)?.metadata?.title || t).join(', ') || '없음 (배정한 PBV)'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   } else {
     const d = doc.robotDelivery;
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['무인보관함', (d.lockers || []).map((l) => ctx.registry.lockers.get(l)?.name || l).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
@@ -956,6 +983,7 @@ function ReviewStep({ f, onShowFile }) {
                 const old = doc.metadata.id;
                 up((d) => (d.metadata.id = v));
                 for (const x of state.files) if (x.doc?.kind === 'Assignment' && (x.doc.entries || []).some((e) => e.service?.ref === old)) edit((d) => d.entries.forEach((e) => e.service.ref === old && (e.service.ref = v)), x.path);
+                for (const x of state.files) if (x.doc?.relayDelivery?.trunkRoutes?.includes(old)) edit((d) => (d.relayDelivery.trunkRoutes = d.relayDelivery.trunkRoutes.map((t) => (t === old ? v : t))), x.path);
               }}
             />
           </Field>

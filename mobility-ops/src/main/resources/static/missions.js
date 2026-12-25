@@ -38,16 +38,29 @@ function flow(m, services) {
 
 function missionActions(m, what) {
   const track = m.track && WORLD === '/api' ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
-  const trial = WORLD !== '/api' && m.track && !FINAL.includes(m.state) && me.role !== 'VIEWER' ? [...(m.delivery && !m.delivery.loaded ? [['sender-absent', '보내는 사람이 나오지 않음']] : []), ['forgets', '옮기지 않고 마쳤다고 알림'], ['leaves-open', '문을 덜 닫음']]
-    .map(([k, text]) => el('button', { type: 'button', textContent: text, title: '받는 사람이나 승객이 이렇게 하는 상황을 시험합니다', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/${k}`) })) : [];
+  const trial = WORLD !== '/api' && m.track && !FINAL.includes(m.state) && me.role !== 'VIEWER' ? [...(m.delivery && !m.delivery.loaded ? [['sender-absent', '보내는 사람이 나오지 않음']] : []), ['forgets', '옮기지 않고 마쳤다고 알림'], ['leaves-open', '문을 덜 닫음'], ...(m.relay?.run ? [['staff-absent', '현장요원이 싣거나 꺼내지 않음'], ['staff-forgets', '현장요원이 옮기지 않고 마쳤다고 알림']] : [])]
+    .map(([k, text]) => el('button', { type: 'button', textContent: text, title: '사람이 이렇게 하는 상황을 시험합니다', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/${k}`) })) : [];
   const find = m.line ? el('button', { type: 'button', textContent: '지도에서 보기', onclick: () => showLine(m) }) : null;
   if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
     me.role !== 'VIEWER' && m.contacts?.some((c) => c.waitUntil) ? el('button', { type: 'button', textContent: '더 기다리기', onclick: () => go('extend') }) : null,
     me.role !== 'VIEWER' && m.lockerStuck ? el('button', { type: 'button', textContent: '보관함 확인함', title: '현장에서 물품이 옮겨지고 칸이 닫힌 것을 확인했을 때', onclick: () => confirm(`${m.title}: 보관함의 인계가 끝난 것을 확인했나요?`) && go('locker-settle') }) : null,
+    ...rideButtons(m, go),
     ...changeButtons(m),
-    me.role === 'VIEWER' || (m.call?.onboard && !m.changes.includes('destination')) || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: m.call?.onboard ? '가까운 곳에 내려 주기' : `${what} 취소`, onclick: () => confirm(m.call?.onboard ? `'${m.title}' 승객을 가까운 안전한 곳에 내려 주고 끝낼까요?` : `'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
+    me.role === 'VIEWER' || (m.call?.onboard && !m.changes.includes('destination')) || m.call?.stranded || m.call?.result || m.relay?.ridingIn || m.relay?.trouble ? null : el('button', { type: 'button', textContent: m.call?.onboard ? '가까운 곳에 내려 주기' : `${what} 취소`, onclick: () => confirm(m.call?.onboard ? `'${m.title}' 승객을 가까운 안전한 곳에 내려 주고 끝낼까요?` : `'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
+}
+
+/** 노선 운행편에 싣고 내리는 일: 현장요원이 마쳤다고 알리기, 물품이 어디 있는지 확인해 정하기 */
+function rideButtons(m, go) {
+  if (me.role === 'VIEWER' || !m.relay) return [];
+  const button = (action, text, title) => el('button', { type: 'button', textContent: text, title, onclick: () => confirm(`${m.title}: ${title}`) && go(action) });
+  return [m.relay.staffWork ? button('staff-done', '현장요원이 마침', '현장요원이 물품을 싣거나 꺼냈다고 알릴까요?') : null, ...(!m.relay.trouble ? [] : [
+    button('ride-aboard', 'PBV에 실려 있음', '물품이 PBV에 실려 있는 것으로 하고, 다음에 서는 거점에서 내릴까요?'),
+    m.relay.method === 'robotBoarding' ? null : button('ride-origin', '보내는 거점에 있음', '물품이 보내는 거점에 있는 것으로 하고, 다음 운행편에 실을까요?'),
+    button('ride-arrived', '받는 거점에 있음', '물품이 받는 거점에 있는 것으로 하고 이어서 배송할까요?'),
+    button('ride-recovered', '회수함', '현장요원이 물품을 회수한 것으로 하고 배송을 끝낼까요?'),
+  ])].filter(Boolean);
 }
 
 const CHANGE = { via: '경유지 더하기' };
@@ -133,6 +146,8 @@ function relayCard(m, services) {
       final && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] })
         : el('span', { class: 'state s-' + m.state, textContent: m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state] })),
     el('div', { textContent: `${m.relay.methodName}: ${m.relay.hubs.join(', ')}` }),
+    m.relay.run ? el('div', { textContent: `간선: ${m.relay.run}` }) : null,
+    m.relay.trouble && !final ? el('div', { class: 'ALERT', textContent: `${m.relay.trouble}. 물품이 있는 곳을 확인해 정해 주세요.` }) : null,
     ...flow(m, services),
     el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),

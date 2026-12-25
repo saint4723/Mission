@@ -20,6 +20,24 @@ public interface VehicleLink {
     /** 지금 접점에서 사람을 이때까지 기다리라고 알린다. 그만 기다릴지는 플랫폼이 정하고, 그때 새 주문을 보내거나 주문을 거둔다. */
     void waitUntil(String agentId, Instant until);
 
+    /**
+     * 정류장에 서서 열린 적재함에 현장요원이 싣거나 꺼낼 물품. 적재함은 정차할 때 함께 열리므로 개폐 명령도 코드도 없다.
+     *
+     * @param id   이 일의 이름. 임무 id/접점 이름
+     * @param tag  물품 태그
+     * @param bay  구획
+     * @param load 싣는 것이면 true, 꺼내는 것이면 false
+     */
+    record Cargo(String id, String agentId, String tag, int bay, boolean load) {}
+
+    /** 도착 알림. 현장요원에게 싣거나 꺼낼 물품을 알리고, 차량에는 감지할 구획을 알린다. */
+    void cargo(Cargo c);
+
+    /** 이 물품에 관해 현장요원이 알린 것과 차량이 감지한 것. 모르는 일이면 null */
+    VehicleState.Contact cargoReport(String id);
+
+    void forgetCargo(String id);
+
     interface StateListener {
         void onState(VehicleState state);
     }
