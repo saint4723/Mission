@@ -115,7 +115,7 @@ public class ApiController {
             out.put("services", services());
             out.put("vehicles", vehicles());
             out.put("missions", platform.missions().stream().map(this::view).toList());
-            out.put("incidents", engine.incidents().open().stream().map(this::view).toList());
+            out.put("incidents", platform.incidents().stream().map(this::view).toList());
             out.put("alerts", events.openAlerts());
             out.put("events", events.after(after));
             return out;

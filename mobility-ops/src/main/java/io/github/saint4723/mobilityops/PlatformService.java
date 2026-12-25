@@ -588,6 +588,11 @@ public class PlatformService {
         return f.get();
     }
 
+    /** 아직 끝나지 않은 장애와 이상 상황 */
+    public List<Incident> incidents() {
+        return engine.incidents().open();
+    }
+
     /** 화면에 보일 도착 예상. 여러 사람이 같은 때의 상태를 보아도 한 번만 어림한다. read 안에서만 부른다. */
     public Instant eta(Mission m) {
         return etas.computeIfAbsent(m.id, id -> Optional.ofNullable(engine.eta(m))).orElse(null);
