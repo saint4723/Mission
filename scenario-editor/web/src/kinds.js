@@ -2,8 +2,8 @@
 // 설정 파일(노선·ODD·차량·서비스·할당·중계거점·보관함)은 저장소 최상위와 YAML/ 아래 두 곳에서 모두 읽는다.
 // templates, examples는 최상위에만 있다. 에디터 안의 경로는 실제 저장소 경로(YAML/services/x.yaml 등)다.
 export const DATA_DIR = 'YAML';
-export const CONFIG_FOLDERS = ['routes', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers'];
-const TOP_FOLDERS = ['routes', 'examples', 'templates', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers'];
+export const CONFIG_FOLDERS = ['routes', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers', 'infra'];
+const TOP_FOLDERS = ['routes', 'examples', 'templates', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers', 'infra'];
 export const FOLDERS = [...TOP_FOLDERS, ...CONFIG_FOLDERS.map((f) => `${DATA_DIR}/${f}`)];
 
 // 에디터가 읽고 쓰는 YAML 경로인가 (폴더/파일.yaml, 설정 폴더는 YAML/폴더/파일.yaml도)
@@ -36,6 +36,7 @@ export function viewOf(doc) {
       return 'odd';
     case 'RelayHubSet':
     case 'LockerSet':
+    case 'InfraSet':
       return 'relay';
     default:
       return 'raw';
@@ -47,7 +48,7 @@ export const GROUPS = [
   { id: 'service', label: '서비스', hint: 'PBV 노선 서비스, 호출형 DRT, 배송로봇 배송, 연계 배송', match: (d) => d?.kind === 'ServiceConfig' },
   { id: 'pbv', label: '노선·운행 계획', hint: '지도에서 그린 노선과 1회성 PBV 운행 계획', match: (d) => d?.kind === 'Route' || (d?.kind === 'MissionSpec' && d.template?.name === 'pbv-fixed-route') },
   { id: 'odd', label: 'ODD 구역', hint: '구역별 도로 종류, 제한 속도, 시간대, 날씨, 보도 폭·경사', match: (d) => d?.kind === 'OddZoneSet' },
-  { id: 'relay', label: '중계거점·무인보관함', hint: 'PBV와 배송로봇이 화물을 넘기는 곳과 무인보관함', match: (d) => d?.kind === 'RelayHubSet' || d?.kind === 'LockerSet' },
+  { id: 'relay', label: '중계거점·보관함·인프라', hint: 'PBV와 배송로봇이 화물을 넘기는 곳, 무인보관함, 교통 정보를 모으는 이동형 인프라', match: (d) => ['RelayHubSet', 'LockerSet', 'InfraSet'].includes(d?.kind) },
   { id: 'fleet', label: '차량·로봇 등록', hint: '차량과 로봇, 차고지·거점', match: (d) => d?.kind === 'Fleet' },
   { id: 'assignment', label: '할당', hint: '등록한 차량을 서비스에 요일·시간별로 배정', match: (d) => d?.kind === 'Assignment' },
   { id: 'other', label: '기타 (읽기 전용)', hint: '템플릿, 다른 주문', match: () => true },
@@ -81,6 +82,8 @@ export function suggestPath(doc) {
       return `${dataPrefix}relay-hubs/${safe(m.id)}.yaml`;
     case 'LockerSet':
       return `${dataPrefix}lockers/${safe(m.id)}.yaml`;
+    case 'InfraSet':
+      return `${dataPrefix}infra/${safe(m.id)}.yaml`;
     case 'MissionSpec':
       return `examples/${safe(doc.template?.name || 'order')}.${safe(m.id)}.yaml`;
     case 'MissionTemplate':

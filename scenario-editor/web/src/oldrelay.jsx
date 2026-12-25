@@ -16,7 +16,7 @@ function settle(f) {
     localStorage.setItem(KEY, JSON.stringify({ ...load(), [f.path]: f.text }));
   } catch {}
 }
-const LIST = { RelayHubSet: 'hubs', LockerSet: 'lockers' };
+const LIST = { RelayHubSet: 'hubs', LockerSet: 'lockers', InfraSet: 'units' };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function OldRelayFiles() {

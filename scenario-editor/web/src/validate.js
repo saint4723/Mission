@@ -16,6 +16,7 @@ export const KIND_TO_SCHEMA = {
   OddZoneSet: 'odd-zones.schema.json',
   RelayHubSet: 'relay-hubs.schema.json',
   LockerSet: 'lockers.schema.json',
+  InfraSet: 'infra.schema.json',
 };
 const COMMON_ID = 'https://github.com/saint4723/Mission/spec/schema/common.schema.json';
 
@@ -47,6 +48,8 @@ export function createValidator(schemas) {
         return checkRelayHubs(doc, ctx);
       case 'LockerSet':
         return checkLockers(doc);
+      case 'InfraSet':
+        return dupIds(doc.units, 'units', '이동형 인프라 id 중복');
       case 'Fleet':
         return checkFleet(doc, ctx.registry);
       case 'OddZoneSet':

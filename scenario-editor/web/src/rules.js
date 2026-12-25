@@ -45,15 +45,16 @@ export const SHARED = {
   OddZoneSet: [['zones', 'ODD 구역']],
   RelayHubSet: [['hubs', '중계거점']],
   LockerSet: [['lockers', '무인보관함']],
+  InfraSet: [['units', '이동형 인프라']],
 };
 
 const yamlFirst = (f) => (f.path.startsWith('YAML/') ? 0 : 1);
-// 플랫폼이 읽지 않는 중계거점·보관함 파일: 종류와 문서 id가 같은 파일이 앞에(YAML/ 먼저) 있다. 돌려주는 값: 읽지 않는 파일 → 대신 읽는 파일
+// 플랫폼이 읽지 않는 중계거점·보관함·이동형 인프라 파일: 종류와 문서 id가 같은 파일이 앞에(YAML/ 먼저) 있다. 돌려주는 값: 읽지 않는 파일 → 대신 읽는 파일
 export function unreadRelayFiles(files) {
   const first = new Map();
   const out = new Map();
   for (const f of [...files].sort((a, b) => yamlFirst(a) - yamlFirst(b) || (a.path < b.path ? -1 : 1))) {
-    if (!['RelayHubSet', 'LockerSet'].includes(f.doc?.kind) || f.errors?.length) continue;
+    if (!['RelayHubSet', 'LockerSet', 'InfraSet'].includes(f.doc?.kind) || f.errors?.length) continue;
     const k = `${f.doc.kind}/${f.doc.metadata?.id}`;
     if (first.has(k)) out.set(f, first.get(k));
     else first.set(k, f);

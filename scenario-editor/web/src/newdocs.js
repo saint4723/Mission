@@ -110,6 +110,10 @@ export function newLockerSet(taken, locker) {
   return { apiVersion: API, kind: 'LockerSet', metadata: { id: unique('lockers', taken), version: '0.1.0', title: '무인보관함' }, lockers: [locker] };
 }
 
+export function newInfraSet(taken, unit) {
+  return { apiVersion: API, kind: 'InfraSet', metadata: { id: unique('infra', taken), version: '0.1.0', title: '이동형 인프라' }, units: [unit] };
+}
+
 export function newAssignment(taken) {
   const t = kstNow();
   const last = new Date(Date.UTC(t.y, Number(t.m), 0)).getUTCDate();

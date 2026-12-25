@@ -112,7 +112,7 @@ export function App() {
     const kind = f.errors.length ? null : f.doc?.kind;
     if (kind === 'ServiceConfig' && TYPE_INFO[f.doc.serviceType]) openWizard(f.path, serviceStatus(f).checks.findIndex((c) => !c.ok));
     else if (kind === 'Route') openRoute(f.doc.metadata?.id);
-    else if (kind === 'RelayHubSet' || kind === 'LockerSet') setTab('relay');
+    else if (kind === 'RelayHubSet' || kind === 'LockerSet' || kind === 'InfraSet') setTab('relay');
     else if (DOC_TABS[kind]) {
       setActive(f.path);
       setPicked({ path: f.path });
@@ -193,7 +193,7 @@ export function App() {
         {tab === 'odd' && <DocScreen picked={picked} kind="OddZoneSet" label="ODD 구역 정의" make={(taken) => newOddSet(taken)} render={(f) => <OddEditor file={f} key={f.path} />} />}
         {tab === 'relay' && (
           <div class="screen">
-            {state.files.filter((f) => ['RelayHubSet', 'LockerSet'].includes(f.doc?.kind) && f.issues.some((i) => i.shared)).slice(0, 1).map((f) => (
+            {state.files.filter((f) => ['RelayHubSet', 'LockerSet', 'InfraSet'].includes(f.doc?.kind) && f.issues.some((i) => i.shared)).slice(0, 1).map((f) => (
               <SharedIds file={f} />
             ))}
             <div class="screen-body">
@@ -490,6 +490,8 @@ function kindTag(doc) {
       return '거점';
     case 'LockerSet':
       return '보관함';
+    case 'InfraSet':
+      return '인프라';
     case 'Fleet':
       return '등록';
     case 'Assignment':

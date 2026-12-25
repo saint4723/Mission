@@ -43,6 +43,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.InfraFault;
 import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
@@ -132,10 +133,43 @@ public class ApiController {
             out.put("vehicles", vehicles());
             out.put("missions", platform.missions().stream().map(this::view).toList());
             out.put("incidents", platform.incidents().stream().map(this::view).toList());
+            out.put("infra", infra());
             out.put("alerts", events.openAlerts());
             out.put("events", events.after(after));
             return out;
         });
+    }
+
+    /** 이동형 인프라 한 대. fault: 처리 중인 장애. 없으면 null */
+    public record InfraView(String id, String name, double[] at, boolean linked, boolean enabled, FaultView fault) {}
+
+    public record FaultView(int no, String code, String log, Instant at, boolean authority, boolean restarting, Boolean restarted, String worker, Instant dispatchedAt, String workerToken,
+                            boolean working, Boolean fixed, String report) {}
+
+    private List<InfraView> infra() {
+        if (platform.config() == null) return List.of();
+        return platform.config().infra().values().stream().map(u -> {
+            String id = Docs.str(u, "id");
+            InfraFault f = platform.infraFaults().stream().filter(x -> x.infraId.equals(id)).findFirst().orElse(null);
+            return new InfraView(id, Docs.str(u, "name"), latLon(Docs.map(u, "location")), platform.infraLinked(id), !Boolean.FALSE.equals(u.get("enabled")),
+                    f == null ? null : new FaultView(f.no, f.code, f.log, f.at, f.authority, f.restartAskedAt != null, f.restarted, f.worker, f.dispatchedAt, viewer() ? null : f.workerToken, f.isWorking(), f.fixed, f.report));
+        }).toList();
+    }
+
+    @PostMapping(path = "/infra-faults/{no}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void interveneInfra(@PathVariable int no, @PathVariable String action, @RequestBody Intervention q) {
+        platform.interveneInfra(no, action, action.equals("dispatch") ? q.worker() : q.report());
+    }
+
+    /** 시뮬레이션의 고장 시험 */
+    @PostMapping(path = "/infra/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void infraUnit(@PathVariable String id, @PathVariable String action, @RequestBody Map<String, Object> ignored) {
+        switch (action) {
+            case "fault" -> platform.infraFault(id, SimulatorLink.HARDWARE);
+            case "fault-software" -> platform.infraFault(id, SimulatorLink.SOFTWARE);
+            case "repair" -> platform.infraFault(id, null);
+            default -> throw new IllegalArgumentException("없는 명령: " + action);
+        }
     }
 
     /** cargo: 이 차량에 어떻게 할지 정할 화물이 있는지. movable: 그 화물을 다른 로봇에 옮겨 실을 수 있는지. riding: 승객이 타고 있을 수 있는지. handover: 사람이 확인해 끝낼 수 있는 인계 문제인지 */

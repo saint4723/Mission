@@ -95,7 +95,8 @@ def load_registry(root):
 
 # 여러 파일에 나누어 적어도 저장소 전체에서 하나뿐이어야 하는 id: (폴더, 문서 종류, 목록 이름, 부르는 말)
 SHARED = [("fleet", "Fleet", "sites", "거점"), ("fleet", "Fleet", "agents", "차량"), ("odd", "OddZoneSet", "zones", "ODD 구역"),
-          ("relay-hubs", "RelayHubSet", "hubs", "중계거점"), ("lockers", "LockerSet", "lockers", "무인보관함")]
+          ("relay-hubs", "RelayHubSet", "hubs", "중계거점"), ("lockers", "LockerSet", "lockers", "무인보관함"),
+          ("infra", "InfraSet", "units", "이동형 인프라")]
 
 
 def shared_ids(root):

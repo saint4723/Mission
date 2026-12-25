@@ -1,7 +1,7 @@
 // 현장요원 화면. 주소의 # 뒤에 있는 열쇠로 자기 출동 한 건만 본다.
 const $ = (id) => document.getElementById(id);
 const api = () => '/api/field/' + encodeURIComponent(location.hash.slice(1));
-let timer;
+let timer, confirmText;
 
 async function send(action, button) {
   const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
@@ -45,9 +45,12 @@ async function load() {
     a.href = `https://www.openstreetmap.org/?mlat=${f.at[0]}&mlon=${f.at[1]}#map=18/${f.at[0]}/${f.at[1]}`;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    a.textContent = '차량 위치를 지도에서 보기';
+    a.textContent = f.infra ? '설치 위치를 지도에서 보기' : '차량 위치를 지도에서 보기';
     $('where').replaceChildren(a);
   }
+  $('done').textContent = f.infra ? '고침' : '조치함, 운용 가능';
+  $('exclude').textContent = f.infra ? '고치지 못함' : '고치지 못함, 운용 제외';
+  confirmText = f.infra ? '고치지 못했다고 알릴까요?' : '이 차량을 운용에서 뺄까요?';
   $('codes').replaceChildren();
   if (f.code) {
     const li = document.createElement('li'), title = document.createElement('b'), code = document.createElement('span');
@@ -63,7 +66,7 @@ async function load() {
 
 $('taken').onclick = () => send('taken', $('taken'));
 $('done').onclick = () => send('done', $('done'));
-$('exclude').onclick = () => confirm('이 차량을 운용에서 뺄까요?') && send('exclude', $('exclude'));
+$('exclude').onclick = () => confirm(confirmText) && send('exclude', $('exclude'));
 timer = setInterval(load, 3000);
 addEventListener('hashchange', () => location.reload());
 load();

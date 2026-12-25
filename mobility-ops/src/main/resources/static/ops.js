@@ -1,7 +1,7 @@
 // 서비스 관제: 실제 시각으로 도는 운행을 본다. 위에서부터 조치할 경고, 서비스마다의 상태, 지도 순서로 놓는다. 서비스 종류마다 따로 보고, 경고는 어디서나 모두 보인다. 요청은 여기서 넣지 않고 들어온 것을 본다. 시뮬레이션 화면에서 돌리는 시험 운행도 골라 볼 수 있다.
 import { $, SERVICE, LINK, MODE, FINAL, el, t, ymd, stamp, me, paint, openPage } from './common.js';
 import { watch, post, tellAlerts, notifyButton } from './live.js';
-import { drawMap, drawCars, drawRequests } from './map.js';
+import { drawMap, drawCars, drawInfra, drawRequests } from './map.js';
 import { missionList, requestRows, eventList } from './missions.js';
 import { setPlaces, placesVersion } from './places.js';
 import { incidentList, incidentKey } from './incidents.js';
@@ -212,6 +212,7 @@ async function start() {
       $('webhook').textContent = s.config.webhook;
     }
     paint('incidents', incidentKey(s), () => incidentList(s));
+    drawInfra(s.infra);
     paint('alerts', [s.alerts, t(s.now, ymd)], () => (!s.alerts.length ? el('div', { class: 'calm', textContent: '조치할 경고가 없습니다.' }) : [el('b', { class: 'ALERT', textContent: `조치할 경고 ${s.alerts.length}건` }), ...s.alerts.toReversed().map((a) => el('div', { class: 'alert' },
       el('time', { textContent: stamp(a.at, s.now) }), el('div', {}, serviceOf(a.missionId) ? el('b', { textContent: `${SERVICE[serviceOf(a.missionId).type]} ` }) : null, a.message),
       el('button', { type: 'button', class: 'operate', textContent: '확인함', onclick: () => post(`/alerts/${a.seq}/ack`) })))]));

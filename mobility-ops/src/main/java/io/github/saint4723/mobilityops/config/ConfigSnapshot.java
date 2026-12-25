@@ -23,7 +23,7 @@ import io.github.saint4723.mobilityops.road.RoadNetwork;
 public record ConfigSnapshot(Path source, Instant loadedAt, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
                              Map<String, Map<String, Object>> sites, Map<String, Agent> agents, Map<String, Map<String, Object>> services,
                              Map<String, Map<String, Object>> assignments, Map<String, Map<String, Object>> templates, Map<String, Map<String, Object>> relayHubs,
-                             Map<String, Map<String, Object>> lockers, RoadNetwork roads, List<String> notices) {
+                             Map<String, Map<String, Object>> lockers, Map<String, Map<String, Object>> infra, RoadNetwork roads, List<String> notices) {
     /** 지도 좌표의 원점 */
     public static final GeoFrame FRAME = new GeoFrame("demo-map", 36.4801, 127.289);
 

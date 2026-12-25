@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/saint4723/Mission/spec/schema/infra.schema.json",
+  "title": "이동형 인프라 목록 (InfraSet)",
+  "description": "구역의 교통 정보를 모아 통합운영솔루션에 보내는 이동형 인프라. 배송로봇과 PBV가 함께 쓰며, 차량과 직접 통신하지 않는다. 장애는 장치마다 따로 다룬다.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "units"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "$ref": "common.schema.json#/$defs/apiVersion" },
+    "kind": { "const": "InfraSet" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "version", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/name" },
+        "version": { "$ref": "common.schema.json#/$defs/semver" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "units": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "location"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/registryId" },
+          "name": { "type": "string" },
+          "location": { "$ref": "common.schema.json#/$defs/location", "description": "설치 거점. 현장요원이 출동하는 곳" },
+          "enabled": { "type": "boolean", "default": true }
+        }
+      }
+    }
+  }
+}

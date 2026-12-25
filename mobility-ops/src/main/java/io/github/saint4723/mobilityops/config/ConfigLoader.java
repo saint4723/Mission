@@ -63,7 +63,7 @@ public class ConfigLoader {
 
     /** 읽는 폴더. 같은 id가 두 곳에 있으면 앞의 것을 쓴다 */
     private static final List<String> FOLDERS = Stream.concat(Stream.of("spec/schema"),
-            Stream.of("road-network", "odd", "routes", "fleet", "services", "assignments", "relay-hubs", "lockers", "templates").flatMap(f -> Stream.of("YAML/" + f, f))).toList();
+            Stream.of("road-network", "odd", "routes", "fleet", "services", "assignments", "relay-hubs", "lockers", "infra", "templates").flatMap(f -> Stream.of("YAML/" + f, f))).toList();
 
     /** 정류장이나 거점이 길에서 이보다 멀면 알린다 (m) */
     private static final double OFF_ROAD_M = 50;
@@ -181,6 +181,7 @@ public class ConfigLoader {
             var assignments = docs("assignments", "Assignment", "id");
             var hubSets = docs("relay-hubs", "RelayHubSet", "id");
             var lockerSets = docs("lockers", "LockerSet", "id");
+            var infraSets = docs("infra", "InfraSet", "id");
             var templates = docs("templates", "MissionTemplate", "name");
             if (!errors.isEmpty()) return null;
 
@@ -189,6 +190,8 @@ public class ConfigLoader {
             Map<String, Agent> agents = new LinkedHashMap<>();
             Map<String, Map<String, Object>> hubs = new LinkedHashMap<>();
             Map<String, Map<String, Object>> lockers = new LinkedHashMap<>();
+            Map<String, Map<String, Object>> infra = new LinkedHashMap<>();
+            infraSets.values().forEach(d -> Docs.maps(d, "units").forEach(u -> put(d, infra, u, "이동형 인프라")));
             lockerSets.values().forEach(d -> Docs.maps(d, "lockers").forEach(l -> put(d, lockers, l, "무인보관함")));
             hubSets.values().forEach(d -> Docs.maps(d, "hubs").forEach(h -> {
                 put(d, hubs, h, "중계거점");
@@ -210,7 +213,7 @@ public class ConfigLoader {
             RoadNetwork network = roads();
             if (network != null) offRoad(network, routes, sites, hubs);
             if (!errors.isEmpty()) return null;
-            return new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, network, notices.stream().map(Problem::text).toList());
+            return new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, infra, network, notices.stream().map(Problem::text).toList());
         }
 
         /** YAML/road-network/나 road-network/ 폴더의 길망. 둘 다 있으면 YAML/ 쪽을 쓰고, 없으면 null */

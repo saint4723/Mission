@@ -11,6 +11,33 @@ function dispatch(i) {
   if (worker?.trim()) act(i, 'dispatch', { worker });
 }
 
+/** 이동형 인프라의 장애. 장치마다 따로 다룬다 */
+function infraCard(u, now) {
+  const f = u.fault, there = f.working && f.dispatchedAt;
+  const send = (action, body = {}) => post(`/infra-faults/${f.no}/${action}`, body);
+  const button = (when, textContent, onclick) => (when ? el('button', { type: 'button', textContent, onclick }) : null);
+  const ask = (action, question) => {
+    const text = prompt(question);
+    if (text !== null) send(action, { report: text });
+  };
+  const line = (text) => (text ? el('div', { class: 'soft', textContent: text }) : null);
+  return el('div', { class: 'incident' },
+    el('div', { class: 'row' }, el('b', { textContent: `이동형 인프라 ${u.name} 장애 (${f.code})` }), el('span', { class: 'soft', textContent: stamp(f.at, now) })),
+    line('이 구역에서는 차량이 교통 정보 없이 자기 센서로 주행합니다.'),
+    line(f.log ? `진단: ${f.log}` : null),
+    line(f.restarting ? '다시 켜는 중' : f.restarted === false ? '원격 재기동 실패' : null),
+    line(f.worker ? (f.dispatchedAt ? `${f.worker} 출동 (${t(f.dispatchedAt)})` : `${f.worker} 출동 요청, 장치가 현장 조작을 허용하기를 기다림`) : null),
+    line(f.fixed == null ? null : `조치 결과: ${f.fixed ? '고침, 정상 신호를 기다림' : '고치지 못함'}${f.report ? ', ' + f.report : ''}`),
+    there && f.workerToken && WORLD === '/api' ? el('div', {}, el('a', { href: '/staff.html#' + f.workerToken, target: '_blank', rel: 'noopener', textContent: '현장요원 화면' }), el('span', { class: 'soft', textContent: ' 이 주소를 현장요원에게 보내 주세요' })) : null,
+    me.role === 'VIEWER' ? null : el('div', { class: 'actions' }, button(!f.working && !f.restarting, '원격 재기동', () => send('restart')),
+      button(!f.working && !f.restarting, '현장 출동', () => {
+        const worker = prompt(`${u.name}에 보낼 현장요원의 이름`);
+        if (worker?.trim()) send('dispatch', { worker });
+      }),
+      button(there, '고침', () => ask('done', '무엇을 조치했습니까? (비워도 됩니다)')), button(there, '고치지 못함', () => ask('exclude', '왜 고치지 못했습니까? (비워도 됩니다)'))));
+}
+
+
 function report(i, action, question) {
   const text = prompt(question);
   if (text !== null) act(i, action, { report: text });
@@ -54,6 +81,9 @@ export function incidentCard(i, missions, now) {
     ]));
 }
 
-export const incidentList = (s) => (s.incidents.length ? [el('b', { class: 'ALERT', textContent: `처리 중인 장애와 이상 상황 ${s.incidents.length}건` }), ...s.incidents.map((i) => incidentCard(i, s.missions, s.now))] : []);
+export const incidentList = (s) => {
+  const broken = s.infra.filter((u) => u.fault), n = s.incidents.length + broken.length;
+  return n ? [el('b', { class: 'ALERT', textContent: `처리 중인 장애와 이상 상황 ${n}건` }), ...s.incidents.map((i) => incidentCard(i, s.missions, s.now)), ...broken.map((u) => infraCard(u, s.now))] : [];
+};
 /** 바뀌었을 때만 다시 그리려고 견주는 값 */
-export const incidentKey = (s) => [s.incidents, s.incidents.map((i) => s.missions.find((m) => m.id === i.missionId)?.title)];
+export const incidentKey = (s) => [s.incidents, s.infra, s.incidents.map((i) => s.missions.find((m) => m.id === i.missionId)?.title)];

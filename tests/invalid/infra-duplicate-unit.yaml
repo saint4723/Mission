@@ -1,0 +1,7 @@
+# 실패해야 하는 예시: 같은 id의 이동형 인프라가 둘
+apiVersion: mission.platform/v1alpha1
+kind: InfraSet
+metadata: { id: bad-infra, version: "0.1.0", title: 겹친 이동형 인프라 }
+units:
+  - { id: IF01, name: 북쪽 교차로, location: { mapId: demo-map, x: 0, y: 0 } }
+  - { id: IF01, name: 남쪽 교차로, location: { mapId: demo-map, x: 0, y: -100 } }
