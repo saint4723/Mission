@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>노선 좌석 예약</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="track ask seats">
+  <main>
+    <h1>노선 좌석 예약</h1>
+    <section id="mine" hidden>
+      <h2>내 예약</h2>
+      <div id="mineList"></div>
+    </section>
+    <p id="clock" class="soft"></p>
+    <p id="closed" class="WARN" role="status"></p>
+    <form id="form" class="request">
+      <h2>새 예약</h2>
+      <label class="check"><input id="round" type="checkbox"> 왕복으로 예약</label>
+      <label class="check"><input id="regular" type="checkbox"> 정기 예약 (같은 시각을 여러 날)</label>
+      <div id="go1"></div>
+      <div id="go2" hidden></div>
+      <div id="regularFields" class="fields" hidden>
+        <label>마지막 날 <input id="until" type="date"></label>
+        <div id="days" class="days" role="group" aria-label="탈 요일"></div>
+      </div>
+      <p id="chosen" aria-live="polite"></p>
+      <div id="error" class="ALERT" role="alert"></div>
+      <button id="go" type="submit">예약하기</button>
+    </form>
+    <p class="soft">차량 부르기와 배송은 <a href="/request.html">요청 화면</a>에서 합니다.</p>
+    <p id="net" role="status"></p>
+  </main>
+  <script type="module" src="seats.js"></script>
+</body>
+</html>

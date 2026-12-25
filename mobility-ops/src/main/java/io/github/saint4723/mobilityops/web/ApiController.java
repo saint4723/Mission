@@ -3,6 +3,7 @@ package io.github.saint4723.mobilityops.web;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
+import io.github.saint4723.mobilityops.engine.SeatBook;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
@@ -76,9 +78,11 @@ public class ApiController {
     }
 
     /** 한 번도 연결된 적이 없는 차량은 위치, 속도, 배터리, 상태가 null */
-    public record Vehicle(String id, String name, String type, PlatformService.Connection connection, double[] at, Long speedKph, Long batteryPct, VehicleState.Mode mode, String missionId, String task) {}
+    public record Vehicle(String id, String name, String type, PlatformService.Connection connection, double[] at, Long speedKph, Long batteryPct, VehicleState.Mode mode, String missionId, String task,
+                          int seats, Integer passengers, VehicleState.Form form, String hold) {}
 
-    public record TripView(int no, Instant departure, Instant actualDeparture, Mission.TripState state, String agentId) {}
+    /** key: 운행편 식별자. sold: 판 좌석, waiting: 대기, onboard: 타고 있는 예약 승객. stop: 서 있는 정류장이나 다음 정류장 */
+    public record TripView(int no, String key, String name, Instant departure, Instant actualDeparture, Mission.TripState state, String agentId, int capacity, int sold, int waiting, int onboard, String stop) {}
 
     public record TaskView(String id, String title, Mission.TaskState state, String agentId, int done, int steps) {}
 
@@ -131,14 +135,25 @@ public class ApiController {
     /** cargo: 이 차량에 어떻게 할지 정할 화물이 있는지. movable: 그 화물을 다른 로봇에 옮겨 실을 수 있는지. riding: 승객이 타고 있을 수 있는지. handover: 사람이 확인해 끝낼 수 있는 인계 문제인지 */
     public record IncidentView(int no, String agentId, String missionId, String type, String what, String code, Instant at, boolean stopAsked, String diagnosis, boolean restarting, Boolean restarted,
                                String worker, Instant dispatchedAt, String workerToken, Instant workDoneAt, String report, boolean excluded, boolean cargo, boolean movable, boolean returning, boolean collecting,
-                               boolean transferring, boolean riding, boolean handover) {}
+                               boolean transferring, boolean riding, boolean handover, RunView run) {}
+
+    /** 멈춘 운행편의 처분을 고를 때 볼 것. ahead: 뒤 정류장에서 기다리는 예약 승객, stopsLeft: 남은 정류장 */
+    public record RunView(String name, int onboard, int ahead, int stopsLeft, Mission.Disposition choice, Instant chooseBy) {}
 
     private IncidentView view(Incident i) {
         Mission m = platform.missions().stream().filter(x -> x.id.equals(i.missionId) && !x.state.isFinal()).findFirst().orElse(null);
         boolean cargo = m != null && i.agentId.equals(m.disposeFor);
         return new IncidentView(i.no, i.agentId, i.missionId, i.type, i.what, i.code, i.at, i.stopAskedAt != null, i.diagnosis, i.restartAskedAt != null, i.restarted, i.worker, i.dispatchedAt,
                 viewer() ? null : i.workerToken, i.workDoneAt, i.report, i.excluded, cargo, cargo && m.relay == null && !m.delivery.returning, cargo && m.returnWhenRepaired, i.collecting != null, i.transferring != null,
-                m != null && m.delivery == null && (m.call == null || m.call.onboard || m.call.stranded), i.contact != null);
+                m != null && m.delivery == null && (m.call == null || m.call.onboard || m.call.stranded), i.contact != null, run(i));
+    }
+
+    private RunView run(Incident i) {
+        MissionEngine.Stopped s = platform.stopped(i);
+        if (s == null) return null;
+        Mission.Trip t = s.run().trip();
+        SeatBook.Count n = platform.seats().count(t.key);
+        return new RunView(t.label(), n.onboard(), n.ahead(), t.visits.size() - s.run().departed() - (s.run().at() >= 0 ? 1 : 0), s.choice(), s.chooseBy());
     }
 
     /** worker: 출동할 현장요원, report: 조치 내용. 필요한 조치에만 넣는다 */
@@ -201,7 +216,7 @@ public class ApiController {
         fleet.agents().forEach(a -> {
             VehicleState s = fleet.state(a.id());
             if (s == null) {
-                out.add(new Vehicle(a.id(), a.name(), a.type(), platform.connection(a.id()), null, null, null, null, null, null));
+                out.add(new Vehicle(a.id(), a.name(), a.type(), platform.connection(a.id()), null, null, null, null, null, null, a.passengerCapacity(), null, null, null));
                 return;
             }
             Mission mission = null;
@@ -216,7 +231,7 @@ public class ApiController {
                 }
             }
             out.add(new Vehicle(a.id(), a.name(), a.type(), platform.connection(a.id()), latLon(s.x(), s.y()), Math.round(s.speedKph()), Math.round(s.batteryPct()), s.mode(),
-                    mission == null ? null : mission.id, task == null ? null : task.title));
+                    mission == null ? null : mission.id, task == null ? null : task.title, a.passengerCapacity(), s.passengers(), s.form(), s.hold()));
         });
         return out;
     }
@@ -224,9 +239,20 @@ public class ApiController {
     private MissionView view(Mission m) {
         return new MissionView(m.id, m.title, m.serviceId, m.routeId, m.state, m.held, m.warning, m.startAt,
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
-                m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
+                m.trips.stream().filter(t -> !t.released || t.name == null).map(t -> view(m, t)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
                 m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList(), Stream.of("destination", "pickup", "via").filter(w -> (m.call != null || w.equals("destination")) && MissionEngine.canChange(m, w)).toList());
+    }
+
+    private TripView view(Mission m, Mission.Trip t) {
+        SeatBook.Count n = t.key == null ? new SeatBook.Count(0, 0, 0, 0) : platform.seats().count(t.key);
+        String stop = null;
+        if (t.state == Mission.TripState.RUNNING && t.key != null) {
+            MissionEngine.RunStatus s = MissionEngine.status(m, t);
+            if (s.at() >= 0) stop = t.visits.get(s.at()).name() + "에 정차";
+            else if (s.departed() < t.visits.size()) stop = "다음 " + t.visits.get(s.departed()).name();
+        }
+        return new TripView(t.index + 1, t.key, t.label(), t.departure, t.actualDeparture, t.state, t.agentId, t.capacity, n.sold(), n.waiting(), n.onboard(), stop);
     }
 
     /** 보기만 하는 계정에는 문을 열 수 있는 코드도, 코드가 나오는 고객 화면의 열쇠도 주지 않는다 */
@@ -291,7 +317,7 @@ public class ApiController {
     @GetMapping("/map")
     public Map<String, Object> map() {
         ConfigSnapshot c = platform.read(platform::config);
-        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of(), "calls", List.of(), "relays", List.of(), "hubs", List.of());
+        if (c == null) return Map.of("routes", List.of(), "zones", List.of(), "sites", List.of(), "deliveries", List.of(), "calls", List.of(), "relays", List.of(), "hubs", List.of(), "lines", List.of());
         List<Object> routes = new ArrayList<>();
         c.routes().forEach((id, r) -> {
             List<Object> stops = new ArrayList<>();
@@ -347,7 +373,11 @@ public class ApiController {
         });
         List<Object> hubs = used.stream().map(c.relayHubs()::get).map(h -> (Object) Map.of("name", h.get("name"), "at", latLon(Docs.map(h, "location")),
                 "methods", ConfigSnapshot.strings(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList(), "capacity", h.getOrDefault("capacity", 1))).toList();
-        return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries, "calls", calls, "relays", relays, "hubs", hubs);
+        List<Object> lines = new ArrayList<>(); // 좌석을 예약할 노선 서비스
+        c.services().forEach((id, s) -> {
+            if ("pbv-route".equals(s.get("serviceType"))) lines.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title"))));
+        });
+        return Map.of("routes", routes, "zones", zones, "sites", sites, "deliveries", deliveries, "calls", calls, "relays", relays, "hubs", hubs, "lines", lines);
     }
 
     private static double[] latLon(Map<String, Object> loc) {
@@ -463,13 +493,46 @@ public class ApiController {
     }
 
     @PostMapping(path = "/vehicles/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public void vehicle(@PathVariable String id, @PathVariable String action, @RequestBody Map<String, Object> ignored) {
+    public void vehicle(@PathVariable String id, @PathVariable String action, @RequestBody Map<String, Object> body) {
         switch (action) {
             case "fault" -> platform.fault(id, SimulatorLink.HARDWARE);
             case "fault-software" -> platform.fault(id, SimulatorLink.SOFTWARE);
             case "repair" -> platform.fault(id, false);
+            case "jam" -> platform.jam(id, true);
+            case "unjam" -> platform.jam(id, false);
+            case "hold" -> platform.holdDeparture(id, body.get("reason") instanceof String s ? s : null);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }
+    }
+
+    /** time: 임시편의 출발 시각(한국 시각, 오늘). key: 바꿀 운행편 */
+    public record RunRequest(String serviceId, LocalTime time, String agentId, String key, String reason) {}
+
+    /** 운행편 변경: 임시편 추가, 결행, 차량 교체 */
+    @PostMapping(path = "/runs/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void changeRun(@PathVariable String action, @RequestBody RunRequest r) {
+        switch (action) {
+            case "add" -> platform.addRun(r.serviceId(), r.time(), r.agentId());
+            case "cancel" -> platform.cancelRun(r.key(), r.reason());
+            case "vehicle" -> platform.replaceVehicle(r.key(), r.agentId());
+            default -> throw new IllegalArgumentException("없는 명령: " + action);
+        }
+    }
+
+    public record RandomSeats(String serviceId, Integer count) {}
+
+    /** 시험 승객의 좌석 예약을 넣는다 */
+    @PostMapping(path = "/bookings/random", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Integer> randomSeats(@RequestBody RandomSeats r) {
+        return Map.of("made", platform.randomSeats(r.serviceId(), r.count() == null ? 1 : r.count()));
+    }
+
+    public record Boarding(String agentId, String code) {}
+
+    /** 차량의 인증 단말이 읽은 승차 번호를 좌석 원장과 대조한다 */
+    @PostMapping(path = "/boarding", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public SeatBook.Check board(@RequestBody Boarding r) {
+        return platform.presentSeat(r.agentId(), r.code());
     }
 
     @PostMapping(path = "/services/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)

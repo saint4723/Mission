@@ -31,6 +31,8 @@ import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
 public final class Incidents {
     /** 소식이 끊긴 것, 가지 못하고 서 있는 것, 길을 벗어난 것을 이상 상황으로 보는 기준 */
     private static final Duration SILENT = Duration.ofSeconds(30), BLOCKED = Duration.ofMinutes(3);
+    /** 출발 보류가 이만큼 이어지면 어떻게 할지 정해 달라고 한다 */
+    private static final Duration LONG_HOLD = Duration.ofMinutes(5);
     private static final double OFF_ROUTE_M = 100;
 
     private record Leg(String orderId, int step, Route route) {}
@@ -97,6 +99,12 @@ public final class Incidents {
         return i != null && (i.excluded || i.stopAskedAt != null || i.dispatchAskedAt != null || i.restartAskedAt != null);
     }
 
+    /** 관제가 이 차량의 출발을 붙들고 있는지 */
+    boolean ordered(String agentId) {
+        Incident i = of(agentId);
+        return i != null && i.type.equals("orderHold") && !i.recovered;
+    }
+
     /** 이 임무의 화물을 현장에서 꺼내기로 했는지 */
     boolean collecting(String missionId) {
         return open().stream().anyMatch(i -> missionId.equals(i.collecting));
@@ -146,6 +154,7 @@ public final class Incidents {
         if (engine.missionOf(s.agentId()) == null) return;
         String id = s.agentId();
         if (s.at().isBefore(now.minus(SILENT))) report(id, "silent", id + "에서 " + SILENT.toSeconds() + "초 넘게 소식이 없음", null, null);
+        else if (s.hold() != null) engine.held(report(id, "safetyHold", id + "가 출발하지 않음: " + s.hold(), null, null), s.hold());
         else if (s.maintenance() != null && s.maintenance().unlocked()) report(id, "unlocked", id + "의 문이나 적재함이 명령 없이 열림", null, null);
         else if (blocked(s)) report(id, "blocked", id + "가 " + BLOCKED.toMinutes() + "분 넘게 나아가지 못함", null, null);
         else if (off(s) > OFF_ROUTE_M) report(id, "offRoute", id + "가 가야 할 길에서 " + Math.round(off(s)) + "m 벗어남", null, null);
@@ -184,6 +193,8 @@ public final class Incidents {
             case "silent" -> !s.at().isBefore(now.minus(SILENT));
             case "unlocked" -> s.maintenance() == null || !s.maintenance().unlocked();
             case "blocked" -> !blocked(s);
+            case "safetyHold" -> s.hold() == null;
+            case "orderHold" -> i.released || i.workDoneAt != null;
             case "offRoute" -> off(s) <= OFF_ROUTE_M / 2;
             default -> engine.contactSettled(i.missionId, i.contact, i.type);
         };
@@ -211,6 +222,11 @@ public final class Incidents {
                 event(i, "dispatched", allowed ? INFO : WARN, i.worker + "에게 " + i.agentId + " 출동을 지시함" + (allowed ? "" : ". 차량이 현장 조작을 허용했다는 답이 없어 현장에서 직접 멈춰야 함"));
                 save(i);
             }
+        }
+        if (i.hold() && !i.proposed && !i.recovered && !i.at.plus(LONG_HOLD).isAfter(now) && engine.currentRun(i.agentId) != null) {
+            i.proposed = true;
+            event(i, "holdLong", ALERT, i.agentId + "의 출발 보류가 " + LONG_HOLD.toMinutes() + "분 넘게 이어짐. 계속 기다릴지, 결행할지, 대체편을 낼지 정해 주세요");
+            save(i);
         }
         if (i.collecting != null && engine.settled(i.collecting)) i.collecting = null;
         if (i.transferring != null && !engine.transferring(i.transferring)) i.transferring = null;
@@ -278,10 +294,11 @@ public final class Incidents {
     void resolve(Incident i) {
         if (i.dispatchAskedAt != null && i.workDoneAt == null) throw new IllegalArgumentException("현장요원의 조치가 끝난 뒤에 해 주세요");
         boolean stopped = i.stopAskedAt != null;
+        i.released = i.type.equals("orderHold");
         i.excluded = false;
         i.stopAskedAt = null;
         if (stopped && !i.fault()) engine.resumeAgent(i.agentId);
-        event(i, "incidentResolved", INFO, i.agentId + (stopped ? " 운행 재개" : " 운용 재개"));
+        event(i, "incidentResolved", INFO, i.agentId + (i.released ? " 출발 보류를 풂" : stopped ? " 운행 재개" : " 운용 재개"));
         save(i);
     }
 

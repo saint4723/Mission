@@ -4,6 +4,7 @@ import { post } from './live.js';
 import { near } from './places.js';
 import { showLine, choosePoint } from './map.js';
 
+const chosen = new Set(); // 바꾸려고 펼친 운행편
 const steps = new Set(); // 단계를 모두 펼쳐 본 요청. 새로 그려도 펼친 채로 둔다
 const isDone = (x) => x.state === 'COMPLETED';
 const isNow = (x) => x.state === 'RUNNING' || x.state === 'ASSIGNED';
@@ -192,7 +193,7 @@ export function requestRows(missions, services, open) {
 }
 
 /** 진행 중인 임무를 먼저, 끝난 배송과 호출은 최근 10건만 보여 준다. services의 이름을 카드에 적는다 */
-export function missionList(all, services = []) {
+export function missionList(all, services = [], vehicles = []) {
   const request = (m) => m.delivery || m.call;
   const routes = all.filter((m) => !request(m));
   const live = all.filter((m) => request(m) && !FINAL.includes(m.state));
@@ -204,26 +205,71 @@ export function missionList(all, services = []) {
   ].filter(Boolean).join(' / ');
   return [
     ...live.map((m) => requestCard(m, services)),
-    ...routes.map(missionCard),
+    ...routes.map((m) => missionCard(m, vehicles)),
     ...(done.length ? [el('h2', { textContent: '끝난 요청' }), el('div', { class: 'soft', textContent: summary })] : []),
     ...done.slice(0, 10).map((m) => requestCard(m, services)),
   ];
 }
 
-function missionCard(m) {
+/** 운행편 하나를 바꾸는 단추들 */
+function runActions(x, vehicles) {
+  const stands = x.state === 'RUNNING' && x.stop?.endsWith('정차');
+  const button = (textContent, onclick, title = '') => el('button', { type: 'button', textContent, onclick, title });
+  return el('div', { class: 'actions' },
+    button('결행', () => {
+      const reason = prompt(`${t(x.departure)} ${x.name} 운행편을 결행합니다. 예약 승객 ${x.sold}명은 다음 운행편으로 옮깁니다. 까닭을 넣어 주세요.`);
+      if (reason?.trim()) post('/runs/cancel', { key: x.key, reason });
+    }),
+    x.state === 'PLANNED' ? button('차량 교체', () => {
+      const agentId = askVehicle('이 운행편을 대신 맡을 차량', vehicles);
+      if (agentId) post('/runs/vehicle', { key: x.key, agentId });
+    }) : null,
+    x.agentId && x.state === 'RUNNING' ? button('출발 보류', () => {
+      const reason = prompt(`${x.agentId}를 다음 정류장에서 떠나보내지 않습니다. 까닭을 넣어 주세요.`);
+      if (reason?.trim()) post(`/vehicles/${encodeURIComponent(x.agentId)}/hold`, { reason });
+    }, '풀 때까지 다음 출발 시각에 떠나지 않습니다') : null,
+    stands ? button('승차 번호 확인', () => {
+      const code = prompt(`${x.agentId}에 타거나 내리는 승객의 승차 번호`);
+      if (code?.trim()) post('/boarding', { agentId: x.agentId, code });
+    }, '차량의 단말을 쓸 수 없을 때 대신 넣습니다. 결과는 기록에 나옵니다') : null);
+}
+
+/** 쉬고 있는 승객용 차량을 보여 주고 하나를 받는다 */
+function askVehicle(what, vehicles) {
+  const free = vehicles.filter((v) => v.seats > 0 && !v.missionId && v.mode === 'IDLE').map((v) => v.id);
+  return prompt(`${what}의 이름을 넣어 주세요. ${free.length ? `지금 쉬는 차량: ${free.join(', ')}` : '지금 쉬는 차량이 없습니다.'}`, free[0] ?? '')?.trim();
+}
+
+function addRun(m, vehicles) {
+  const time = prompt('임시편의 첫 정류장 출발 시각 (예: 07:20)');
+  if (!time?.trim()) return;
+  const agentId = askVehicle('투입할 차량', vehicles);
+  if (agentId) post('/runs/add', { serviceId: m.serviceId, time: time.trim().padStart(5, '0'), agentId });
+}
+
+function missionCard(m, vehicles) {
   const done = m.trips.filter((x) => x.state === 'COMPLETED').length;
-  const rows = m.trips.map((x) => {
+  const change = me.role !== 'VIEWER' && !FINAL.includes(m.state);
+  const rows = m.trips.flatMap((x) => {
     const late = x.actualDeparture ? Math.floor((new Date(x.actualDeparture) - new Date(x.departure)) / 60000) : 0;
-    return el('tr', {}, el('td', { textContent: x.no }), el('td', { textContent: t(x.departure) }),
+    const can = change && x.key && (x.state === 'PLANNED' || x.state === 'RUNNING');
+    const more = can ? el('tr', { class: 'run-actions', hidden: !chosen.has(x.key) }, el('td', { colSpan: 6 }, x.stop ? el('div', { class: 'soft', textContent: `${x.stop}, 예약 승객 ${x.onboard}명 탑승 중` }) : null, runActions(x, vehicles))) : null;
+    const name = can ? el('button', { type: 'button', textContent: x.name, title: '운행편 바꾸기', ariaExpanded: String(chosen.has(x.key)), onclick: (e) => {
+      if (!chosen.delete(x.key)) chosen.add(x.key);
+      more.hidden = !chosen.has(x.key);
+      e.currentTarget.setAttribute('aria-expanded', String(!more.hidden));
+    } }) : x.name;
+    return [el('tr', {}, el('td', {}, name), el('td', { textContent: t(x.departure) }),
       el('td', { textContent: x.actualDeparture ? t(x.actualDeparture) + (late > 0 ? ` (+${late}분)` : '') : '', className: late > 3 ? 'WARN' : '' }),
-      el('td', { textContent: x.agentId || '' }), el('td', { textContent: TRIP[x.state], className: 'state s-' + x.state }));
+      el('td', { textContent: x.agentId || '' }), el('td', { textContent: x.key ? `${x.sold}/${x.capacity}${x.waiting ? ` (대기 ${x.waiting})` : ''}` : '' }), el('td', { textContent: TRIP[x.state], className: 'state s-' + x.state })), more].filter(Boolean);
   });
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: m.title }), el('span', { class: 'state s-' + m.state, textContent: STATE[m.state] })),
     el('div', { class: 'soft', textContent: `${t(m.startAt)} 첫차, ${m.trips.length}회 중 ${done}회 완료` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     missionActions(m, '임무'),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['회차', '예정', '출발', '차량', '상태'].map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows)));
+    change ? el('div', { class: 'actions' }, el('button', { type: 'button', textContent: '임시편 추가', onclick: () => addRun(m, vehicles) })) : null,
+    el('table', {}, el('thead', {}, el('tr', {}, ...['운행편', '예정', '출발', '차량', '좌석', '상태'].map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows)));
 }
 
 /** 기록을 새것부터 */

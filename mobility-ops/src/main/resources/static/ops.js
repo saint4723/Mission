@@ -136,7 +136,7 @@ function overview(missions) {
     ...(ended.length ? [el('h2', { textContent: '끝난 요청' }), ...requestRows(ended, live.services, open)] : []),
     el('h2', { textContent: '노선 운행' }),
     ...(routes.length ? routes.map((m) => {
-      const now = m.trips.filter((x) => x.state === 'RUNNING').map((x) => `${x.no}회차 ${x.agentId ?? ''}`.trim());
+      const now = m.trips.filter((x) => x.state === 'RUNNING').map((x) => `${x.name} ${x.agentId ?? ''}`.trim());
       return el('button', { type: 'button', class: 'card incoming', onclick: () => open(m) }, el('b', { textContent: m.title }),
         el('span', { textContent: `${m.trips.length}회 중 ${m.trips.filter((x) => x.state === 'COMPLETED').length}회 완료` }),
         el('span', { class: 'soft', textContent: now.length ? `운행 중: ${now.join(', ')}` : '지금 운행 중인 회차 없음' }));
@@ -148,7 +148,9 @@ function vehicleLine(v) {
   const off = v.connection === 'DISCONNECTED', m = live.missions.find((x) => x.id === v.missionId);
   return el('div', { class: 'line' },
     el('div', { class: 'row' }, el('span', {}, el('b', { textContent: v.id }), v.batteryPct == null ? '' : ` ${v.batteryPct}%`), el('span', { class: 'state s-' + (off ? 'FAULT' : v.mode), textContent: off ? LINK.DISCONNECTED : MODE[v.mode] })),
-    el('div', { class: 'soft', textContent: m ? `${m.title}: ${v.task}` : '맡은 일 없음' }));
+    el('div', { class: 'soft', textContent: m ? `${m.title}: ${v.task}` : '맡은 일 없음' }),
+    v.passengers ? el('div', { class: 'soft', textContent: `승객 ${v.passengers}명, 정원 ${v.seats}명` }) : null,
+    v.hold ? el('div', { class: 'WARN', textContent: `출발하지 못함: ${v.hold}` }) : null);
 }
 
 /** 받아 둔 상태를 고른 종류에 맞추어 그린다 */
@@ -183,7 +185,7 @@ function show() {
   paint('vehicles', kind && [vehicles, vehicles.map((v) => live.missions.find((m) => m.id === v.missionId)?.title)], () => (kind ? [el('h2', { textContent: `차량 ${vehicles.length}대` }), ...vehicles.map(vehicleLine)] : []));
   const title = kind === 'pbv-route' ? '노선 운행' : '들어온 요청';
   $('missionTitle').textContent = picked ? `${title}: ${live.services.find((r) => r.id === picked)?.title ?? ''}` : title;
-  paint('missions', [kind, picked, missions, placesVersion], () => (!kind ? overview(missions) : missions.length ? missionList(missions, live.services) : none()));
+  paint('missions', [kind, picked, missions, placesVersion, live.vehicles.filter((v) => v.seats && !v.missionId && v.mode === 'IDLE').map((v) => v.id)], () => (!kind ? overview(missions) : missions.length ? missionList(missions, live.services, live.vehicles) : none()));
   const mine = kind || picked ? events.filter((e) => (picked ? serviceOf(e.missionId)?.id === picked : ids.has(serviceOf(e.missionId)?.id))) : events;
   paint('events', [kind, picked, mine.map((e) => e.seq), t(live.now, ymd)], () => (mine.length ? eventList(mine, live.now) : el('li', { class: 'soft', textContent: '기록이 없습니다.' })));
   drawRequests(missions);

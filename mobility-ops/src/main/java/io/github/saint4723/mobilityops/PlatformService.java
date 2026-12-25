@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,6 +29,7 @@ import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
+import io.github.saint4723.mobilityops.engine.SeatBook;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
@@ -39,6 +42,7 @@ import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
+import io.github.saint4723.mobilityops.mission.Reservation;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.store.PlatformStore;
@@ -69,6 +73,7 @@ public class PlatformService {
 
     private final ConfigLoader loader;
     private final MissionEngine engine;
+    private final SeatBook seats;
     private final RouteMissionPlanner planner;
     private final DeliveryPlanner deliveries;
     private final CallPlanner calls;
@@ -97,10 +102,11 @@ public class PlatformService {
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
-    public PlatformService(ConfigLoader loader, MissionEngine engine, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
+    public PlatformService(ConfigLoader loader, MissionEngine engine, SeatBook seats, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
                            EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props, TimeMode time) {
         this.loader = loader;
         this.engine = engine;
+        this.seats = seats;
         this.planner = planner;
         this.deliveries = deliveries;
         this.calls = calls;
@@ -132,9 +138,11 @@ public class PlatformService {
         stops = store.stops(run);
         List<VehicleState> last = store.vehicles();
         List<Mission> missions = store.missions(run, Instant.EPOCH);
+        seats.open(store.reservations(run, now.minus(1, ChronoUnit.DAYS)), store.lastReservation(run));
         apply(loader.load(), last);
         restore(missions);
         planDay();
+        seats.recheck();
         save(true);
         log.info("플랫폼 시계 {} (배속 {}), 설정 폴더 {}", now.atZone(RouteMissionPlanner.KST).toLocalDateTime(), speed, loader.root());
     }
@@ -155,11 +163,13 @@ public class PlatformService {
         engine.clock(now);
         if (!resumed) tx.executeWithoutResult(s -> store.clearVehicles());
         List<Mission> missions = store.missions(run, now.minus(1, ChronoUnit.DAYS));
+        seats.open(store.reservations(run, now.minus(1, ChronoUnit.DAYS)), store.lastReservation(run));
         apply(loader.load(), store.vehicles());
         restore(missions);
         engine.expire();
         missions.stream().map(m -> m.serviceId).distinct().forEach(engine::release);
         planDay();
+        seats.recheck();
         List<String> before = config == null || !resumed ? List.of() : clock.get().started().stream().filter(config.services()::containsKey).map(this::title).sorted().toList();
         if (!before.isEmpty()) {
             events.add("servicesStopped", EventLog.Level.ALERT, null, null, null, "서버가 다시 켜져 운행하던 서비스 " + before.size() + "개를 멈춰 둠: " + String.join(", ", before) + ". 확인하고 시작해 주세요");
@@ -230,13 +240,27 @@ public class PlatformService {
             if (!today().equals(planned)) planDay();
             engine.tick(now);
             for (MissionEngine.Answer a : engine.simAnswers()) accept(a.missionId(), a.no(), null);
+            for (MissionEngine.RunNotice n : engine.runNotices()) seats.notice(n.key(), n.onboard(), n.text());
+            seats.tick(now, sim::has);
+            count();
         }
         save(false);
+    }
+
+    /** 가상 차량의 탑승 인원 감지기를 흉내 낸다. */
+    private void count() {
+        Map<String, Integer> on = new HashMap<>();
+        for (Mission m : engine.missions()) {
+            if (m.state.isFinal()) continue;
+            for (Mission.Trip t : m.trips) if (t.agentId != null) on.merge(t.agentId, t.state == Mission.TripState.RUNNING || t.state == Mission.TripState.PLANNED ? seats.onboard(t.key) : 0, Integer::sum);
+        }
+        on.forEach(sim::passengers);
     }
 
     private void planDay() {
         if (config == null) return;
         planned = today();
+        if (time.real()) seats.forget(now.minus(1, ChronoUnit.DAYS));
         if (time.real()) engine.forget(now.minus(1, ChronoUnit.DAYS), planned.atStartOfDay(RouteMissionPlanner.KST).toInstant());
         for (Mission m : planner.plan(config, planned, now, run)) {
             if (stops.containsKey(m.serviceId) || engine.has(m.id) || covered(m)) continue;
@@ -247,7 +271,7 @@ public class PlatformService {
     /** 같은 서비스의 같은 회차를 이미 맡은 임무가 있으면 새로 만들지 않는다 (설정을 다시 읽었을 때). */
     private boolean covered(Mission m) {
         return engine.missions().stream().filter(o -> o.serviceId.equals(m.serviceId))
-                .anyMatch(o -> o.trips.stream().filter(t -> !t.released).anyMatch(t -> m.trips.stream().anyMatch(n -> n.departure.equals(t.departure))));
+                .anyMatch(o -> o.trips.stream().filter(t -> !t.released).anyMatch(t -> m.trips.stream().anyMatch(n -> t.key == null ? n.departure.equals(t.departure) : t.key.equals(n.key))));
     }
 
     private LocalDate today() {
@@ -282,6 +306,7 @@ public class PlatformService {
             config.services().keySet().stream().filter(id -> !started.contains(id)).forEach(id -> stops.putIfAbsent(id, now));
         }
         engine.configure(config);
+        seats.configure(config, now);
         shops = shops(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
                 "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
@@ -293,6 +318,7 @@ public class PlatformService {
         if (apply(loader.load(), List.of())) {
             engine.withdrawPlanned();
             planDay();
+            seats.recheck();
         }
         save(true);
     }
@@ -333,6 +359,7 @@ public class PlatformService {
         engine.withdrawPlanned();
         events.add("serviceRestarted", EventLog.Level.INFO, null, null, null, (config.services().containsKey(id) ? title(id) : id) + " 다시 시작");
         planDay();
+        seats.recheck();
         save(true);
     }
 
@@ -343,9 +370,13 @@ public class PlatformService {
     }
 
     private void accepting(String serviceId) {
+        running(serviceId);
+        room();
+    }
+
+    private void running(String serviceId) {
         if (stops.containsKey(serviceId)) throw new IllegalArgumentException("지금은 운행을 멈춰 요청을 받지 않습니다");
         if (unlinked(serviceId)) throw new IllegalArgumentException("지금은 연결된 차량이 없어 요청을 받지 않습니다");
-        room();
     }
 
     /** 끝나지 않은 요청이 너무 많으면 받지 않는다. 매초 모두 따지므로 끝없이 받으면 이미 받은 요청의 배차까지 늦어진다. */
@@ -411,6 +442,7 @@ public class PlatformService {
         now = kst(start);
         owed = 0;
         engine.clear();
+        seats.open(List.of(), 0);
         sim.clear();
         fleet.clearStates();
         events.open(run);
@@ -448,6 +480,7 @@ public class PlatformService {
         engine.intervene(no, action, text);
         if (i != null && action.equals("done") && connection(i.agentId) == Connection.VIRTUAL) { // 가상 차량은 스스로 고쳐졌다고 알리지 못한다
             sim.fault(i.agentId, null);
+            sim.jam(i.agentId, false);
             sim.advance(0, now, fleet);
         }
         save(true);
@@ -480,6 +513,117 @@ public class PlatformService {
         engine.add(m);
         save(true);
         return m.id;
+    }
+
+    // ---------- 노선 좌석 ----------
+
+    /** 예약을 받는 노선 서비스의 그날 운행편 */
+    public synchronized List<SeatBook.Offer> seatOffers(String serviceId, LocalDate date) {
+        title(serviceId);
+        return seats.offers(serviceId, date);
+    }
+
+    public synchronized Reservation bookSeat(SeatBook.Ask q) {
+        room();
+        if (q.legs() != null) q.legs().stream().filter(l -> l != null && l.trip() != null && l.trip().contains("/" + DateTimeFormatter.BASIC_ISO_DATE.format(today()) + "-"))
+                .map(l -> l.trip().substring(0, l.trip().lastIndexOf('/'))).distinct().forEach(this::running);
+        Reservation v = seats.book(q);
+        save(true);
+        return v;
+    }
+
+    /** @param ride 취소할 운행편의 순서. null이면 남은 것 모두 */
+    public synchronized void cancelSeat(Reservation v, Integer ride) {
+        seats.cancel(v, ride);
+        save(true);
+    }
+
+    /** @param trip 옮길 운행편. null이면 바뀐 시각 그대로 탄다 */
+    public synchronized void modifySeat(Reservation v, int ride, String trip) {
+        seats.modify(v, ride, trip);
+        save(true);
+    }
+
+    /** 승객이 차량의 인증 단말에 승차 번호를 넣었다. */
+    public synchronized SeatBook.Check presentSeat(String agentId, String code) {
+        SeatBook.Check c = seats.present(agentId, code);
+        save(true);
+        return c;
+    }
+
+    public synchronized int randomSeats(String serviceId, int n) {
+        virtualOnly();
+        title(serviceId);
+        int made = seats.random(serviceId, Math.clamp(n, 1, 100));
+        save(true);
+        return made;
+    }
+
+    // ---------- 운행편 변경 ----------
+
+    /** 임시편을 낸다. 그 무렵의 운행편에서 자리를 기다리던 승객에게 좌석을 먼저 준다. */
+    public synchronized void addRun(String serviceId, LocalTime time, String agentId) {
+        String title = title(serviceId);
+        running(serviceId);
+        if (time == null) throw new IllegalArgumentException("출발 시각을 넣어 주세요");
+        Instant at = today().atTime(time).atZone(RouteMissionPlanner.KST).toInstant();
+        if (!at.isAfter(now)) throw new IllegalArgumentException("지금보다 뒤의 시각을 넣어 주세요");
+        int seq = extras() + 1;
+        Mission m = spare(serviceId, at, agentId, serviceId + "/" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").format(today().atTime(time)) + "+" + seq, time + " 임시편", seq);
+        engine.add(m);
+        events.add("runAdded", EventLog.Level.INFO, m.id, null, agentId, title + ": " + time + " 임시편을 추가함 (" + agentId + ")");
+        seats.opened(m.trips.getFirst().key);
+        save(true);
+    }
+
+    /** 아직 떠나지 않은 운행편의 차량을 바꾼다. 운행편 식별자는 그대로다. */
+    public synchronized void replaceVehicle(String key, String agentId) {
+        MissionEngine.RunStatus s = key == null ? null : engine.run(key);
+        if (s == null || s.trip().state != Mission.TripState.PLANNED) throw new IllegalArgumentException("아직 떠나지 않은 운행편만 차량을 바꿀 수 있습니다");
+        if (agentId != null && agentId.equals(s.trip().agentId)) throw new IllegalArgumentException("이미 이 차량이 맡고 있습니다");
+        Mission m = spare(s.mission().serviceId, s.trip().departure, agentId, key, s.trip().label(), extras() + 1);
+        m.trips.getFirst().visits = s.trip().visits;
+        m.trips.getFirst().capacity = Math.min(s.trip().capacity, fleet.agent(agentId).passengerCapacity());
+        engine.handOver(key);
+        engine.add(m);
+        events.add("vehicleReplaced", EventLog.Level.INFO, m.id, null, agentId, s.trip().label() + "의 차량을 " + (s.trip().agentId == null ? "" : s.trip().agentId + "에서 ") + agentId + "로 바꿈");
+        save(true);
+    }
+
+    private int extras() {
+        return (int) engine.missions().stream().filter(m -> m.extra).count();
+    }
+
+    private Mission spare(String serviceId, Instant at, String agentId, String key, String name, int seq) {
+        if (config == null || agentId == null || !config.agents().containsKey(agentId)) throw new IllegalArgumentException("투입할 차량을 골라 주세요");
+        Mission m = planner.extra(config, serviceId, at, agentId, key, name, run, seq);
+        String why = engine.unable(m, agentId);
+        if (why != null) throw new IllegalArgumentException(agentId + "를 투입할 수 없습니다: " + why);
+        return m;
+    }
+
+    public synchronized void cancelRun(String key, String reason) {
+        engine.cancelRun(key, reason == null || reason.isBlank() ? "관제 관리자가 결행함" : reason.strip());
+        save(true);
+    }
+
+    /** 이 차량을 다음 출발 시각에 떠나보내지 않는다. */
+    public synchronized void holdDeparture(String agentId, String reason) {
+        engine.holdDeparture(agentId, reason);
+        save(true);
+    }
+
+    /** 가상 차량의 문에 무언가 걸리게 하거나 치운다. */
+    public synchronized void jam(String agentId, boolean on) {
+        virtualOnly();
+        sim.jam(agentId, on);
+        events.add(on ? "simJam" : "simClear", EventLog.Level.INFO, null, null, agentId, agentId + (on ? " 문에 물건이 걸림 (시뮬레이션)" : " 문에 걸린 것을 치움 (시뮬레이션)"));
+        save(true);
+    }
+
+    /** 좌석 원장. read 안에서만 읽는다 */
+    public SeatBook seats() {
+        return seats;
     }
 
     // ---------- 가맹점 주문 ----------
@@ -705,6 +849,11 @@ public class PlatformService {
         return f.get();
     }
 
+    /** 장애나 보류로 멈춰 처분을 정할 운행편. 없으면 null */
+    public MissionEngine.Stopped stopped(Incident i) {
+        return engine.stopped(i);
+    }
+
     /** 아직 끝나지 않은 장애와 이상 상황 */
     public List<Incident> incidents() {
         return engine.incidents().open();
@@ -752,16 +901,18 @@ public class PlatformService {
     private void save(boolean force) {
         etas.clear();
         long ms = System.currentTimeMillis();
-        if (!force && engine.dirty().isEmpty() && engine.incidents().dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
+        if (!force && engine.dirty().isEmpty() && engine.incidents().dirty().isEmpty() && seats.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
         tx.executeWithoutResult(s -> {
             engine.dirty().forEach(store::save);
             engine.incidents().dirty().forEach(i -> store.save(run, i));
+            seats.dirty().forEach(v -> store.save(run, v));
             events.flush();
             store.saveVehicles(fleet.states());
             store.save(new PlatformStore.Clock(run, now, speed, paused, time.real(), started));
         });
         engine.dirty().clear();
         engine.incidents().saved();
+        seats.dirty().clear();
         events.flushed();
         savedAtMs = ms;
     }

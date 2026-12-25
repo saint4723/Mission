@@ -70,7 +70,7 @@ public class Travel {
                 }
                 case DWELL, LET_OFF -> t = t.plusSeconds(s.seconds());
                 case WAIT_PASSENGERS -> t = t.plusSeconds(SimulatorLink.boardingSec(s));
-                case WAIT_UNTIL -> t = s.until().isAfter(t) ? s.until() : t;
+                case WAIT_UNTIL, WAIT_DEPART -> t = s.until().isAfter(t) ? s.until() : t;
                 case LOAD, HANDOVER, UNLOAD, DROP, GIVE, RECEIVE, BOARD, WAIT_BOARDED, WAIT_ALIGHTED -> t = t.plusSeconds(SimulatorLink.CARGO_SEC);
                 case ALIGHT -> {
                     t = t.plusSeconds(SimulatorLink.CARGO_SEC);

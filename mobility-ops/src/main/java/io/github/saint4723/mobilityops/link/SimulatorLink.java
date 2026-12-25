@@ -42,6 +42,10 @@ public class SimulatorLink implements VehicleLink {
         double elapsed; // 지금 단계에서 지난 시간(초)
         boolean held, faulted;
         String ridingIn; // 타고 있는 PBV
+        boolean jammed, doorStuck; // 문에 걸린 것이 있음, 그래서 닫지 못했음
+        VehicleState.Form form;
+        boolean go; // 정류장을 떠나라는 명령을 받음
+        Integer passengers; // 승객용 차량이 센 탑승 인원
         Route route; // 지금 단계에서 가는 길
         int leg; // 다음에 닿을 점
         String code, diagnosis; // 장애의 오류 코드와 진단 정보
@@ -78,6 +82,7 @@ public class SimulatorLink implements VehicleLink {
         Vehicle v = vehicles.get(a.id());
         if (v == null) {
             v = new Vehicle();
+            if (a.passengerCapacity() > 0) v.form = VehicleState.Form.DEMAND;
             v.x = last == null ? a.homeX() : last.x();
             v.y = last == null ? a.homeY() : last.y();
             if (last != null) {
@@ -92,6 +97,8 @@ public class SimulatorLink implements VehicleLink {
                 v.lastOrderId = last.orderId();
                 v.step = last.stepIndex();
                 v.ridingIn = last.ridingIn();
+                v.passengers = last.passengers();
+                if (last.form() != null) v.form = last.form();
             }
             vehicles.put(a.id(), v);
         }
@@ -124,6 +131,20 @@ public class SimulatorLink implements VehicleLink {
         return v.meeting.authenticated;
     }
 
+    /** 승객이나 물건에 걸려 문이 닫히지 않게 하거나, 걸린 것을 치운다. */
+    public void jam(String agentId, boolean on) {
+        Vehicle v = vehicles.get(agentId);
+        if (v == null) throw new IllegalArgumentException("없는 차량: " + agentId);
+        v.jammed = on;
+        if (!on) v.doorStuck = false;
+    }
+
+    /** 차량의 감지기가 센 탑승 인원 */
+    public void passengers(String agentId, int n) {
+        Vehicle v = vehicles.get(agentId);
+        if (v != null) v.passengers = n;
+    }
+
     static int boardingSec(Step s) {
         return BOARDING_SEC + (s.contact() == null ? 0 : 2 * DOOR_SEC);
     }
@@ -142,6 +163,7 @@ public class SimulatorLink implements VehicleLink {
         v.elapsed = 0;
         v.route = null;
         v.meeting = null;
+        v.go = false;
     }
 
     /** 가상 차량은 플랫폼이 그만 기다리라고 할 때까지 기다리므로 할 일이 없다 */
@@ -163,6 +185,9 @@ public class SimulatorLink implements VehicleLink {
                 v.meeting = null;
                 v.held = false;
             }
+            case DEPART -> v.go = true;
+            case TO_ROUTE -> v.form = VehicleState.Form.ROUTE;
+            case TO_DEMAND -> v.form = VehicleState.Form.DEMAND;
             case OPEN -> {
                 if (v.meeting != null && v.meeting.openAt < 0) v.meeting.openAt = v.elapsed + DOOR_SEC;
             }
@@ -223,6 +248,7 @@ public class SimulatorLink implements VehicleLink {
             return;
         }
         if (v.faulted || v.held) return;
+        if (v.doorStuck && v.order != null && v.order.steps().size() > v.step && v.order.steps().get(v.step).type() == Step.Type.MOVE) return; // 문이 열린 채로는 움직이지 않는다
         if (v.order == null) {
             if (Math.hypot(v.x - v.agent.homeX(), v.y - v.agent.homeY()) < 1) {
                 v.battery = Math.min(100, v.battery + cfg.chargePctPerHour() * sec / 3600);
@@ -239,7 +265,8 @@ public class SimulatorLink implements VehicleLink {
             double used = s.contact() != null ? meet(v, s, left) : switch (s.type()) {
                 case MOVE -> move(v, s, left);
                 case DWELL, LET_OFF -> stay(v, s.seconds(), left);
-                case OPEN_DOOR, CLOSE_DOOR -> stay(v, DOOR_SEC, left);
+                case OPEN_DOOR -> stay(v, DOOR_SEC, left);
+                case CLOSE_DOOR -> (v.doorStuck = v.jammed) ? -1 : stay(v, DOOR_SEC, left);
                 case LOAD, UNLOAD, DROP -> stay(v, CARGO_SEC, left);
                 case GIVE, RECEIVE, BOARD, ALIGHT -> together(v, s, left);
                 case WAIT_BOARDED -> rider(v) ? 0 : -1;
@@ -247,6 +274,7 @@ public class SimulatorLink implements VehicleLink {
                 case HANDOVER -> stay(v, CARGO_SEC, left);
                 case WAIT_PASSENGERS -> stay(v, BOARDING_SEC, left);
                 case WAIT_UNTIL -> s.until().isAfter(now) ? -1 : 0;
+                case WAIT_DEPART -> v.go ? 0 : -1;
             };
             if (used < 0) return; // 이 단계를 아직 못 끝냄
             left -= used;
@@ -254,6 +282,7 @@ public class SimulatorLink implements VehicleLink {
             v.elapsed = 0;
             v.route = null;
             v.meeting = null;
+            v.go = false;
         }
     }
 
@@ -348,6 +377,7 @@ public class SimulatorLink implements VehicleLink {
         VehicleState.Mode m = v.faulted ? VehicleState.Mode.FAULT : v.held ? VehicleState.Mode.HELD
                 : v.order == null ? VehicleState.Mode.IDLE : v.speedKph > 0 ? VehicleState.Mode.MOVING : VehicleState.Mode.AT_STOP;
         return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, now, v.ridingIn, contact(v),
-                v.code == null && v.diagnosis == null && v.restarted == null && !v.manual ? null : new VehicleState.Maintenance(v.code, v.diagnosis, v.restarted, v.manual, false));
+                v.code == null && v.diagnosis == null && v.restarted == null && !v.manual ? null : new VehicleState.Maintenance(v.code, v.diagnosis, v.restarted, v.manual, false), v.passengers,
+                v.doorStuck ? "문이 닫히지 않음" : null, v.form);
     }
 }

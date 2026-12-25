@@ -23,6 +23,7 @@ async function draw(editor) {
     card('/simulation.html', '시뮬레이션', '에디터에서 저장한 서비스를 가상 시각으로 돌려 보고, 요청과 고장을 시험합니다.', { text: '서비스 관제의 운행은 바뀌지 않습니다' }),
     editorCard(editor),
     card('/request.html', '고객 요청 화면', '고객이 차량을 부르고 배송을 맡기는 화면입니다.', null, { target: '_blank', rel: 'noopener' }),
+    card('/seats.html', '노선 좌석 예약', '승객이 노선의 운행편을 골라 좌석을 예약하는 화면입니다.', null, { target: '_blank', rel: 'noopener' }),
   ]);
 }
 

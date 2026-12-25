@@ -4,6 +4,8 @@ import { post } from './live.js';
 
 const act = async (i, action, body = {}) => post(`/incidents/${i.no}/${action}`, body);
 
+const RUN = { CONTINUE: '계속 (풀리면 이어서 운행)', CANCEL: '결행', REPLACE: '대체편 (다른 차량이 이어서 운행)' };
+
 function dispatch(i) {
   const worker = prompt(`${i.agentId}에 보낼 현장요원의 이름`);
   if (worker?.trim()) act(i, 'dispatch', { worker });
@@ -31,17 +33,21 @@ export function incidentCard(i, missions, now) {
   const m = missions.find((x) => x.id === i.missionId);
   const working = i.worker && !i.workDoneAt, there = i.dispatchedAt && !i.workDoneAt;
   const button = (when, textContent, onclick, props = {}) => (when ? el('button', { type: 'button', textContent, onclick, ...props }) : null);
+  const run = i.run, choose = (what, text) => button(run, text, () => (what !== 'cancel' || confirm(`${run.name} 운행편을 결행할까요? 타고 있는 승객은 내리고, 기다리는 승객은 다음 운행편으로 옮깁니다.`)) && act(i, 'run-' + what));
   const line = (name, ...buttons) => (buttons.some(Boolean) ? el('div', { class: 'actions' }, el('span', { class: 'soft', textContent: name }), ...buttons) : null);
   return el('div', { class: 'incident' },
     el('div', { class: 'row' }, el('b', { textContent: i.what }), el('span', { class: 'soft', textContent: stamp(i.at, now) })),
     m ? el('div', { textContent: `${m.title}${i.cargo ? ': 화물이 실려 있어 어떻게 할지 정해야 함' : ''}` }) : null,
+    run ? el('div', { textContent: `운행편 ${run.name}: 승객 ${run.onboard}명 탑승, 뒤 정류장에서 ${run.ahead}명 기다림, 남은 정류장 ${run.stopsLeft}곳` }) : null,
+    run?.choice ? el('div', { class: 'soft', textContent: `처분: ${RUN[run.choice]}` }) : run?.chooseBy ? el('div', { class: 'WARN', textContent: `${t(run.chooseBy)}까지 고르지 않으면 대체편을 냅니다` }) : null,
     ...done(i).map((x) => el('div', { class: 'soft', textContent: x })),
     there && i.workerToken && WORLD === '/api' ? el('div', {}, el('a', { href: '/staff.html#' + i.workerToken, target: '_blank', rel: 'noopener', textContent: '현장요원 화면' }), el('span', { class: 'soft', textContent: ' 이 주소를 현장요원에게 보내 주세요' })) : null,
     ...(me.role === 'VIEWER' ? [] : [
       line('차량', button(!i.stopAsked, '원격 정지', () => act(i, 'stop')), button(!i.restarting && !there, '원격 재기동', () => act(i, 'restart')), button(!working, '현장 출동', () => dispatch(i)),
-        button((i.stopAsked && i.type !== 'fault' || i.excluded) && !working, i.excluded ? '운용 재개' : '운행 재개', () => act(i, 'resolve'))),
+        button((i.stopAsked && i.type !== 'fault' || i.excluded || i.type === 'orderHold') && !working, i.excluded ? '운용 재개' : i.type === 'orderHold' ? '출발 보류 풀기' : '운행 재개', () => act(i, 'resolve'))),
       line('화물', button(i.cargo && !i.returning && !i.collecting, '고치면 되가져가기', () => act(i, 'return')), button(i.cargo && i.dispatchedAt && !i.collecting, '현장에서 회수', () => act(i, 'collect')),
         button(i.movable && i.dispatchedAt && !i.collecting, '다른 로봇에 옮겨 싣기', () => act(i, 'transfer'))),
+      line('운행편', choose('continue', '계속'), choose('cancel', '결행'), choose('replace', '대체편')),
       line('승객 안내', button(i.riding, '차 안에서 기다리기', () => act(i, 'stay')), button(i.riding, '안전한 곳에 내리기', () => act(i, 'leave'))),
       line('인계', button(i.handover, '사람이 확인해 끝내기', () => confirm('사람이 확인했습니까? 장치가 알려 주지 않아도 끝난 것으로 합니다.') && act(i, 'settle'))),
       line('현장 결과', button(i.collecting, '화물 꺼냄', () => act(i, 'taken')), button(there, '운용 가능', () => report(i, 'done', '무엇을 조치했습니까? (비워도 됩니다)')), button(there, '운용 제외', () => report(i, 'exclude', '왜 뺍니까? (비워도 됩니다)'))),

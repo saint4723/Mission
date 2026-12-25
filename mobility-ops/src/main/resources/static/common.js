@@ -3,13 +3,15 @@ export const $ = (id) => document.getElementById(id);
 export const STATE = {
   CREATED: '접수', PLANNED: '계획됨', RUNNING: '실행 중', SUSPENDED: '보류', REPLANNING: '재계획 중', COMPLETED: '완료', FAILED: '실패', CANCELLED: '취소',
 };
-export const TRIP = { PLANNED: '예정', RUNNING: '운행 중', COMPLETED: '완료', INTERRUPTED: '중단', CANCELLED: '취소' };
+export const TRIP = { PLANNED: '예정', RUNNING: '운행 중', COMPLETED: '완료', INTERRUPTED: '중단', CANCELLED: '결행' };
 export const RESULT = { DELIVERED: '전달 완료', RETURNED: '반송함', FAILED: '배송 실패', NO_SHOW: '보내는 분이 나오지 않음', RECOVERED: '현장에서 회수함' };
 export const RESULT_STATE = { DELIVERED: 'COMPLETED', RETURNED: 'HELD', FAILED: 'FAILED', NO_SHOW: 'HELD', RECOVERED: 'FAILED', ALIGHTED: 'HELD' };
 export const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉동' };
 export const METHOD = { pin: '비밀번호', qr: 'QR코드' };
 export const FINAL = ['COMPLETED', 'FAILED', 'CANCELLED'];
 export const MODE = { IDLE: '대기', MOVING: '이동 중', AT_STOP: '정차', HELD: '안전 정지', FAULT: '고장' };
+/** 노선을 다닐 수 있는 차량의 운용 형태 */
+export const FORM = { ROUTE: '고정노선', DEMAND: '수요응답형' };
 /** 관제의 차량이 무엇으로 움직이는지 */
 export const LINK = { REAL: '실차', VIRTUAL: '가상', DISCONNECTED: '연결 안 됨' };
 const kst = (opt) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', ...opt });

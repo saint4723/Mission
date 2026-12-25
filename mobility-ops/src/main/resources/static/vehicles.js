@@ -1,5 +1,5 @@
 // 차량과 로봇의 상태만 보는 화면
-import { $, MODE, LINK, el, t, ymd, paint, openPage } from './common.js';
+import { $, MODE, LINK, FORM, el, t, ymd, paint, openPage } from './common.js';
 import { watch } from './live.js';
 import { map, drawMap, drawCars } from './map.js';
 import { eventList } from './missions.js';
@@ -40,8 +40,10 @@ function card(v, work) {
   };
   return el('button', { type: 'button', class: 'card vehicle', ariaPressed: String(picked === v.id), onclick: pick },
     el('span', { class: 'row' }, el('b', { textContent: `${v.id} ${v.name || ''}` }), off ? el('span', { class: 'state s-FAULT', textContent: LINK.DISCONNECTED }) : el('span', { class: 'state s-' + v.mode, textContent: MODE[v.mode] + (v.mode === 'MOVING' ? ` ${v.speedKph} km/h` : '') })),
-    el('span', { class: 'row' }, el('span', { class: 'soft' }, TYPE[v.type] || v.type, ' ', off ? null : el('span', { class: 'link ' + v.connection, textContent: LINK[v.connection] })), v.batteryPct == null ? el('span', { class: 'soft', textContent: '위치와 배터리를 모름' }) : el('span', { class: low ? 'WARN battery' : 'soft battery' }, el('progress', { max: 100, value: v.batteryPct, ariaLabel: '배터리' }), `${v.batteryPct}%`)),
-    el('span', { class: work ? '' : 'soft', textContent: work ? `${work}: ${v.task}` : '맡은 일 없음' }));
+    el('span', { class: 'row' }, el('span', { class: 'soft' }, (TYPE[v.type] || v.type) + (v.form ? `, ${FORM[v.form]}` : ''), ' ', off ? null : el('span', { class: 'link ' + v.connection, textContent: LINK[v.connection] })), v.batteryPct == null ? el('span', { class: 'soft', textContent: '위치와 배터리를 모름' }) : el('span', { class: low ? 'WARN battery' : 'soft battery' }, el('progress', { max: 100, value: v.batteryPct, ariaLabel: '배터리' }), `${v.batteryPct}%`)),
+    el('span', { class: work ? '' : 'soft', textContent: work ? `${work}: ${v.task}` : '맡은 일 없음' }),
+    v.passengers ? el('span', { class: 'soft', textContent: `승객 ${v.passengers}명, 정원 ${v.seats}명` }) : null,
+    v.hold ? el('span', { class: 'WARN', textContent: `출발하지 못함: ${v.hold}` }) : null);
 }
 
 async function start() {
