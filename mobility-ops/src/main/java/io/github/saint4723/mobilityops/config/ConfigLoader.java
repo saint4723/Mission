@@ -60,8 +60,8 @@ public class ConfigLoader {
     private static final Map<String, String> DEFAULT_TEMPLATE = Map.of("pbv-route", "pbv-fixed-route", "drt", "drt-trip", "robot-delivery", "robot-parcel-delivery");
 
     /** 읽는 폴더. 같은 id가 두 곳에 있으면 앞의 것을 쓴다 */
-    private static final List<String> FOLDERS = Stream.concat(Stream.of("spec/schema", "road-network"),
-            Stream.of("odd", "routes", "fleet", "services", "assignments", "relay-hubs", "lockers", "templates").flatMap(f -> Stream.of("YAML/" + f, f))).toList();
+    private static final List<String> FOLDERS = Stream.concat(Stream.of("spec/schema"),
+            Stream.of("road-network", "odd", "routes", "fleet", "services", "assignments", "relay-hubs", "lockers", "templates").flatMap(f -> Stream.of("YAML/" + f, f))).toList();
 
     /** 정류장이나 거점이 길에서 이보다 멀면 알린다 (m) */
     private static final double OFF_ROAD_M = 50;
@@ -104,7 +104,7 @@ public class ConfigLoader {
             for (Path p : list) {
                 String name = folder + "/" + p.getFileName();
                 try {
-                    if (folder.equals("road-network")) { // 커서 내용 대신 크기와 고친 때를 본다
+                    if (folder.endsWith("road-network")) { // 커서 내용 대신 크기와 고친 때를 본다
                         files.put(name, Files.size(p) + " " + Files.getLastModifiedTime(p));
                         continue;
                     }
@@ -210,18 +210,19 @@ public class ConfigLoader {
             return new ConfigSnapshot(root, Instant.now(), routes, zones, sites, agents, services, assignments, templates, hubs, lockers, network, notices.stream().map(Problem::text).toList());
         }
 
-        /** road-network/ 폴더의 길망. 없으면 null */
+        /** YAML/road-network/나 road-network/ 폴더의 길망. 둘 다 있으면 YAML/ 쪽을 쓰고, 없으면 null */
         RoadNetwork roads() {
-            Path dir = root.resolve("road-network");
             try {
                 List<Path> files = List.of();
-                if (Files.isDirectory(dir)) {
+                for (String folder : List.of("YAML/road-network", "road-network")) {
+                    Path dir = root.resolve(folder);
+                    if (!files.isEmpty() || !Files.isDirectory(dir)) continue;
                     try (Stream<Path> s = Files.list(dir)) {
                         files = s.filter(p -> p.toString().endsWith(".json")).sorted().toList();
                     }
                 }
                 if (files.isEmpty()) {
-                    notice(null, "길망 파일(road-network/*.json)이 없어 이동 시간을 직선 거리로 어림합니다");
+                    notice(null, "길망 파일(YAML/road-network/*.json 또는 road-network/*.json)이 없어 이동 시간을 직선 거리로 어림합니다");
                     return null;
                 }
                 Path f = files.getFirst();

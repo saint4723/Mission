@@ -253,7 +253,7 @@ class AllocationTest extends PlatformTest {
         Path f = repo.resolve("YAML/assignments/weekday-2027-03.yaml");
         Files.writeString(f, Files.readString(f).replace("[DR-01, DR-02]", ids.toString()));
         Files.createDirectories(repo.resolve("road-network"));
-        Files.copy(Path.of(System.getProperty("mission.repo"), "road-network", "sejong.json"), repo.resolve("road-network/sejong.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(sejongRoads(), repo.resolve("road-network/sejong.json"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         platform.reset(TUESDAY.withHour(11));
         assertEquals(List.of(), platform.configErrors());
     }

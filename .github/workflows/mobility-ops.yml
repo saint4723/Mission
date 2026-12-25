@@ -3,9 +3,9 @@ name: mobility-ops
 on:
   push:
     branches: [main, master]
-    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", "road-network/**", ".github/workflows/mobility-ops.yml"]
+    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", "road-network/**", "YAML/road-network/**", ".github/workflows/mobility-ops.yml"]
   pull_request:
-    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", "road-network/**", ".github/workflows/mobility-ops.yml"]
+    paths: ["mobility-ops/**", "scenario-editor/mission-core/**", "spec/**", "templates/**", "road-network/**", "YAML/road-network/**", ".github/workflows/mobility-ops.yml"]
 
 jobs:
   test:
