@@ -29,12 +29,20 @@ public class Incident {
     public String report; // 조치 결과
     public boolean excluded; // 고치지 못해 운용에서 뺌
 
+    public boolean released; // 출발을 붙든 것을 관제 관리자가 풀었음
+    public boolean proposed; // 보류가 길어져 어떻게 할지 정해 달라고 했음
+
     public boolean recovered; // 장애가 풀렸거나 이상 상황이 끝남
     public String collecting; // 현장요원이 화물을 꺼내야 하는 임무
     public String transferring; // 현장요원이 화물을 다른 로봇에 옮겨 실어야 하는 임무
 
     public boolean fault() {
         return "fault".equals(type);
+    }
+
+    /** 정류장에서 출발을 붙들고 있는 것. safetyHold: 차량이 스스로, orderHold: 관제가 지시 */
+    public boolean hold() {
+        return type != null && type.endsWith("Hold");
     }
 
     @JsonIgnore

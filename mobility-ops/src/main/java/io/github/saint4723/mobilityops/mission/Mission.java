@@ -35,14 +35,25 @@ public class Mission {
 
     public static class Trip {
         public int index;
+        public String key; // 운행편 식별자: 서비스/운행일-첫 정류장 출발 시각. 이 값을 적기 전의 회차는 null
+        public String name; // 임시편이거나 차량을 바꾼 회차의 이름. 보통이면 null
+        public int capacity; // 판매 기준 정원
+        public List<RouteMissionPlanner.Visit> visits = List.of(); // 이 운행편의 시각표
         public int slot; // 차량 자리 (템플릿의 replicas)
         public Instant departure;
         public Instant actualDeparture;
         public TripState state = TripState.PLANNED;
         public String agentId;
         public boolean riskNotified;
-        public boolean released; // 서비스를 중지해 내려놓은 회차. 다시 시작하면 새 임무가 맡는다
+        public boolean released; // 서비스를 중지하거나 차량을 바꾸어 내려놓은 회차. 다른 임무가 맡는다
+
+        public String label() {
+            return name != null ? name : (index + 1) + "회차";
+        }
     }
+
+    /** 운행 중에 고장 나거나 보류된 운행편을 관제 관리자가 어떻게 하기로 했는지: 계속 기다림, 결행, 대체편 */
+    public enum Disposition { CONTINUE, CANCEL, REPLACE }
 
     /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이나 보내는 사람이 나타나지 않은 것, RECOVERED는 현장요원이 화물을 꺼내 간 것, ALIGHTED는 승객이 고장 난 곳에서 내린 것 */
     public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW, RECOVERED, ALIGHTED }
@@ -251,6 +262,8 @@ public class Mission {
         public int next;
         public boolean previousFailed;
         public Instant reassignUntil;
+        public Instant chooseBy; // 노선 운행편: 이때까지 관제 관리자가 고르지 않으면 대체편을 낸다
+        public Disposition choice;
     }
 
     public String id;
@@ -273,6 +286,7 @@ public class Mission {
     public int toleranceSec;
     public List<String> allowedAgents = new ArrayList<>();
     public Agent.Odd serviceOdd;
+    public boolean extra; // 시각표가 아니라 운행편 변경으로 만든 노선 임무 (임시편, 차량 교체)
     public Delivery delivery; // 배송 임무가 아니면 null
     public Relay relay; // 연계 배송이 아니면 null
     public Call call; // 호출 임무가 아니면 null

@@ -62,7 +62,7 @@ class RouteDayTest extends PlatformTest {
         assertEquals(State.REPLANNING, mission().state);
         until("07:19");
         assertEquals(State.REPLANNING, mission().state);
-        until("07:21");
+        until("07:23");
         assertEquals(State.RUNNING, mission().state);
         assertEquals(TripState.INTERRUPTED, mission().trips.get(2).state);
         assertFalse(events.openAlerts().isEmpty());
@@ -85,12 +85,14 @@ class RouteDayTest extends PlatformTest {
         until("07:05");
         String broken = mission().trips.get(2).agentId;
         platform.fault(broken, true);
+        assertFalse(happened("reassigned")); // 2분 동안 관제 관리자의 처분을 기다린다
+        until("07:08");
         assertTrue(happened("reassigned"));
         assertEquals("PBV-03", mission().trips.get(2).agentId);
         until("13:00");
         assertEquals(State.COMPLETED, mission().state);
         assertEquals(14, count(TripState.COMPLETED));
-        assertTrue(events.openAlerts().isEmpty());
+        assertTrue(events.openAlerts().stream().allMatch(e -> e.type().equals("disposition")));
     }
 
     @Test

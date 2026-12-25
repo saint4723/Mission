@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
+import io.github.saint4723.mobilityops.engine.SeatBook;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
@@ -36,7 +37,7 @@ public class TrialWorld {
     public TrialWorld(ApplicationContext main, DataSource db) {
         Flyway.configure().dataSource(db).schemas(SCHEMA).load().migrate();
         context.setParent(main); // 여기에 없는 것은 관제의 것을 쓴다
-        context.register(TrialDatabase.class, PlatformService.class, MissionEngine.class, FleetRegistry.class, SimulatorLink.class, Travel.class, EventLog.class, PlatformStore.class,
+        context.register(TrialDatabase.class, PlatformService.class, MissionEngine.class, SeatBook.class, FleetRegistry.class, SimulatorLink.class, Travel.class, EventLog.class, PlatformStore.class,
                 RouteMissionPlanner.class, DeliveryPlanner.class, CallPlanner.class, RelayPlanner.class);
         context.refresh();
         get(PlatformService.class).clock(null, true); // 보는 사람이 없는데 돌지 않게, 돌려 달라고 할 때까지 멈춰 둔다

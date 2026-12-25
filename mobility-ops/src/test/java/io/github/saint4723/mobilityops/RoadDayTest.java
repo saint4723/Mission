@@ -106,7 +106,7 @@ class RoadDayTest extends PlatformTest {
     void aTripTakesAsLongAsTheEditorSays() {
         platform.reset(TUESDAY.withHour(6));
         Mission m = engine.missions().stream().filter(x -> "pbv-weekday-commute".equals(x.serviceId)).findFirst().orElseThrow();
-        List<Step> trip = m.tasks.stream().flatMap(t -> t.steps.stream()).filter(s -> s.trip() != null && s.trip() == 0 && s.type() != Step.Type.WAIT_UNTIL).toList();
+        List<Step> trip = m.tasks.stream().flatMap(t -> t.steps.stream()).filter(s -> s.trip() != null && s.trip() == 0 && s.type() != Step.Type.WAIT_UNTIL && s.type() != Step.Type.WAIT_DEPART).toList();
         Agent a = platform.config().agents().get("PBV-01");
         for (var want : Map.of(30.0, 2448L, 40.0, 2029L, 50.0, 1763L).entrySet()) {
             Agent v = new Agent(a.id(), a.type(), a.name(), a.capabilities(), a.passengerCapacity(), a.home(), a.homeX(), a.homeY(),

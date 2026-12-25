@@ -294,6 +294,10 @@ public final class TemplateExpander {
             }
             default -> via(out, List.of(Docs.map(stops.getFirst(), "location")), trip);
         }
+        // 마지막 정류장에서는 더 태우지 않으므로 출발 시각이 없다
+        int last = out.size() - 1;
+        while (out.get(last).stopId() == null) last--;
+        for (int i = out.size() - 1; i > last; i--) if (out.get(i).type() == Step.Type.WAIT_UNTIL || out.get(i).type() == Step.Type.WAIT_DEPART) out.remove(i);
         out.set(out.size() - 1, out.getLast().withMark(Step.Mark.TRIP_END));
         return out;
     }
@@ -307,13 +311,12 @@ public final class TemplateExpander {
         out.add(Step.move(Docs.num(loc.get("x")), Docs.num(loc.get("y")), Docs.str(stop, "name"), Docs.str(stop, "id"), zoneMaxKph, trip.index));
         List<Step> acts = new ArrayList<>();
         for (Map<String, Object> a : atStop) acts.addAll(action(a, trip, stop));
-        if (first) {
-            // 출발 시각까지 문을 열고 기다린 뒤 떠난다
-            int close = acts.size();
-            while (close > 0 && acts.get(close - 1).type() == Step.Type.CLOSE_DOOR) close--;
-            acts.add(close, Step.act(Step.Type.WAIT_UNTIL, null, trip.departure, trip.index));
-            acts.set(acts.size() - 1, acts.getLast().withMark(Step.Mark.DEPART));
-        }
+        // 출발 시각이 다 될 때까지 문을 열어 두고, 닫은 뒤 플랫폼의 명령으로 떠난다. 정류장마다의 시각은 RouteMissionPlanner가 채운다
+        int close = acts.size();
+        while (close > 0 && acts.get(close - 1).type() == Step.Type.CLOSE_DOOR) close--;
+        acts.add(close, Step.act(Step.Type.WAIT_UNTIL, null, trip.departure, trip.index));
+        Step go = Step.act(Step.Type.WAIT_DEPART, null, trip.departure, trip.index);
+        acts.add(first ? go.withMark(Step.Mark.DEPART) : go);
         out.addAll(acts);
     }
 

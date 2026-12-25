@@ -185,3 +185,21 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .line .actions { margin-top: 0; }
 .ops #incidents { max-height: 40vh; overflow-y: auto; }
 textarea { width: 100%; font: inherit; padding: 6px 10px; border: 1px solid #b9c0cb; border-radius: 6px; }
+.seats #form { margin-top: 20px; }
+.seats #mine h2 { margin-top: 10px; }
+.seats .request h2 { margin: 8px 0 0; }
+.seats #go1, .seats #go2 { display: flex; flex-direction: column; gap: 10px; }
+.trips { max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.seats .trips p { padding: 10px 14px; }
+.seats .request .trip { display: grid; grid-template-columns: auto 60px 1fr auto; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid #eceff3; cursor: pointer; font-variant-numeric: tabular-nums; }
+.seats .request .trip:first-child { border-top: 0; }
+.seats .request .trip:has(:checked) { background: #e8effa; }
+.ask.seats .request .trip > input, .ask.seats .request .check > input { width: auto; padding: 0; }
+.seats .request .check { justify-content: flex-start; }
+.days { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.seats .actions { flex-wrap: wrap; }
+.rides, .notices { list-style: none; margin: 0; padding: 0; }
+.rides li, .notices li { padding: 8px 0; border-top: 1px solid #eceff3; }
+.seats .code { font-size: 26px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+.run-actions td { padding-bottom: 8px; border-top: 0; }
+.run-actions .actions { margin-top: 0; }

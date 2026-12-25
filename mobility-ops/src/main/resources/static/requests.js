@@ -4,6 +4,16 @@ import { map } from './map.js';
 import { post } from './live.js';
 
 const FORMS = `
+<details id="seat" class="operate" hidden>
+  <summary>노선 좌석 예약 넣기</summary>
+  <form id="seatForm" class="request">
+    <label id="seatSvcRow">서비스 <select id="seatSvc"></select></label>
+    <label>예약 수 <input id="seatCount" type="number" min="1" max="50" value="5" required></label>
+    <div class="soft">앞으로 두 시간 안의 운행편에 아무 정류장이나 골라 넣습니다. 만석이면 대기에 오릅니다.</div>
+    <div id="seatError" class="ALERT" role="alert"></div>
+    <div class="actions"><button type="submit">무작위 예약</button></div>
+  </form>
+</details>
 <details id="call" class="operate" hidden>
   <summary>차량 호출 넣기</summary>
   <form id="callForm" class="request">
@@ -72,6 +82,9 @@ function options(id, list, label = (x) => x) {
 
 export function fillRequests(d) {
   services = d;
+  $('seat').hidden = !d.lines.length;
+  $('seatSvcRow').hidden = d.lines.length < 2;
+  options('seatSvc', d.lines);
   $('order').hidden = !d.deliveries.length;
   $('svcRow').hidden = d.deliveries.length < 2;
   options('svc', d.deliveries);
@@ -186,6 +199,11 @@ export function requestForms(box) {
     relayTo.set(null);
   };
   $('relayRandom').onclick = () => request('/relays/random', { serviceId: $('relaySvc').value }, 'relayError');
+
+  $('seatForm').onsubmit = (e) => {
+    e.preventDefault();
+    request('/bookings/random', { serviceId: $('seatSvc').value, count: Number($('seatCount').value) }, 'seatError');
+  };
 
   $('callSvc').onchange = fillCall;
   $('callForm').onsubmit = async (e) => {

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.Reservation;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 임무, 차량 상태, 시계를 저장하고 서버를 켤 때 되살린다. */
@@ -81,6 +82,21 @@ public class PlatformStore {
         db.update("""
                 insert into incident (run, no, closed, data) values (?, ?, ?, ?::jsonb)
                 on conflict (run, no) do update set closed = excluded.closed, data = excluded.data""", run, i.no, i.isClosed(), json.writeValueAsString(i));
+    }
+
+    /** since 뒤에 떠나는 운행편이 있는 좌석 예약 */
+    public List<Reservation> reservations(int run, Instant since) {
+        return db.query("select data from reservation where run = ? and last_at >= ? order by no", (r, i) -> json.readValue(r.getString(1), Reservation.class), run, Timestamp.from(since));
+    }
+
+    public int lastReservation(int run) {
+        return db.queryForObject("select coalesce(max(no), 0) from reservation where run = ?", Integer.class, run);
+    }
+
+    public void save(int run, Reservation v) {
+        db.update("""
+                insert into reservation (run, no, last_at, data) values (?, ?, ?, ?::jsonb)
+                on conflict (run, no) do update set last_at = excluded.last_at, data = excluded.data""", run, v.no, Timestamp.from(v.lastAt()), json.writeValueAsString(v));
     }
 
     /** 중지한 서비스와 중지한 때 */
