@@ -39,6 +39,7 @@ KIND_TO_SCHEMA = {
     "Route": "route.schema.json",
     "RelayHubSet": "relay-hubs.schema.json",
     "LockerSet": "lockers.schema.json",
+    "InfraSet": "infra.schema.json",
     "Fleet": "fleet.schema.json",
     "ServiceConfig": "service-config.schema.json",
     "Assignment": "assignment.schema.json",
@@ -374,6 +375,8 @@ def validate_file(path, schemas, registry, templates, routes=None):
         return check_relay_hubs(doc, routes)
     if doc["kind"] == "LockerSet":
         return check_lockers(doc)
+    if doc["kind"] == "InfraSet":
+        return _dup([u["id"] for u in doc["units"]], "이동형 인프라")
     if doc["kind"] == "Fleet":
         return service_rules.check_fleet(doc, SERVICES)
     if doc["kind"] == "ServiceConfig":
@@ -407,7 +410,7 @@ def main():
         return 1 if bad else 0
 
     files = [Path(p) for p in args.paths] or sorted(
-        [f for d in ("routes", "lockers", "relay-hubs", "templates", "examples", "odd", "fleet", "services", "assignments") for f in service_rules.data_files(ROOT, d)])
+        [f for d in ("routes", "lockers", "relay-hubs", "templates", "examples", "odd", "fleet", "services", "assignments", "infra") for f in service_rules.data_files(ROOT, d)])
     failed = 0
     for f in files:
         errs = validate_file(f, schemas, registry, templates, routes)

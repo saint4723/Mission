@@ -14,6 +14,8 @@ let drawnMap = null;
 let fitted = null;
 let drawn = null;
 const parcels = L.layerGroup().addTo(map);
+const units = L.layerGroup().addTo(map);
+let drawnUnits = null;
 
 /** 노선, 구역, 거점을 그린다. type이 있으면 그 종류의 서비스 것만 그린다. 설정이 바뀔 때만 다시 받고, 받은 것을 onData에 넘긴다 */
 export async function drawMap(version, missions, onData, type = null) {
@@ -141,4 +143,17 @@ export function drawCars(vehicles) {
     if (WORLD === '/api') m.tag.title = LINK[v.connection];
   }
   for (const [id, m] of cars) if (!seen.has(id)) (m.marker.remove(), cars.delete(id));
+}
+
+/** 이동형 인프라와 그 상태 */
+export function drawInfra(list) {
+  const key = JSON.stringify(list.map((u) => [u.id, u.name, u.at, u.linked, u.enabled, !!u.fault]));
+  if (key === drawnUnits) return;
+  drawnUnits = key;
+  units.clearLayers();
+  for (const u of list.filter((x) => x.enabled)) {
+    const state = u.fault ? '장애, 교통 정보 끊김' : u.linked ? '정상' : '연결 안 됨';
+    const color = u.fault ? '#b3261e' : u.linked ? '#1f6f43' : '#66707f';
+    L.circleMarker(u.at, { radius: 7, color, weight: 3, dashArray: u.linked ? null : '3 3', fillColor: u.fault ? color : '#fff', fillOpacity: 1 }).bindTooltip(el('span', { textContent: `이동형 인프라 ${u.name}: ${state}` })).addTo(units);
+  }
 }

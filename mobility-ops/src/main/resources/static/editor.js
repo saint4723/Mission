@@ -2,7 +2,7 @@
 import { WORLD, el, me, call } from './common.js';
 
 const DAYS = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
-const EDITABLE = /^(YAML\/)?(routes|odd|fleet|services|assignments|relay-hubs|lockers)\//;
+const EDITABLE = /^(YAML\/)?(routes|odd|fleet|services|assignments|relay-hubs|lockers|infra)\//;
 /** 에디터에서 고칠 것들을 다시 받아 그리는 함수 */
 let reload = null;
 const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); // 에디터는 서버가 있는 컴퓨터에서만 열린다
@@ -28,7 +28,7 @@ export function editButton(editor, file, title, label) {
   return el('button', { type: 'button', textContent: label, disabled: editor.state === 'STARTING', onclick: () => (on ? showEditor(editor, file) : startEditor({ file, title })) });
 }
 
-const FOLDER = { routes: '노선', odd: 'ODD 구역', fleet: '차량', services: '서비스', assignments: '배정표', 'relay-hubs': '중계거점', lockers: '무인보관함' };
+const FOLDER = { routes: '노선', odd: 'ODD 구역', fleet: '차량', services: '서비스', assignments: '배정표', 'relay-hubs': '중계거점', lockers: '무인보관함', infra: '이동형 인프라' };
 export const folderOf = (file) => FOLDER[file.split('/').at(-2)];
 
 export function editorLine(e) {

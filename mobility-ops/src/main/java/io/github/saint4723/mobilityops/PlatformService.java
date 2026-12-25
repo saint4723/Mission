@@ -28,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
+import io.github.saint4723.mobilityops.engine.InfraDesk;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.engine.SeatBook;
 import io.github.saint4723.mobilityops.event.EventLog;
@@ -39,6 +40,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.InfraFault;
 import io.github.saint4723.mobilityops.mission.LinkedOrders;
 import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
@@ -76,6 +78,7 @@ public class PlatformService {
     private final ConfigLoader loader;
     private final MissionEngine engine;
     private final SeatBook seats;
+    private final InfraDesk infra;
     private final RouteMissionPlanner planner;
     private final DeliveryPlanner deliveries;
     private final CallPlanner calls;
@@ -104,11 +107,12 @@ public class PlatformService {
     private long savedAtMs;
     private double owed; // 아직 시뮬레이션하지 않은 시간(초)
 
-    public PlatformService(ConfigLoader loader, MissionEngine engine, SeatBook seats, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
+    public PlatformService(ConfigLoader loader, MissionEngine engine, SeatBook seats, InfraDesk infra, RouteMissionPlanner planner, DeliveryPlanner deliveries, CallPlanner calls, RelayPlanner relays, FleetRegistry fleet, SimulatorLink sim,
                            EventLog events, PlatformStore store, TransactionTemplate tx, Travel travel, PlatformProperties props, TimeMode time) {
         this.loader = loader;
         this.engine = engine;
         this.seats = seats;
+        this.infra = infra;
         this.planner = planner;
         this.deliveries = deliveries;
         this.calls = calls;
@@ -141,6 +145,7 @@ public class PlatformService {
         List<VehicleState> last = store.vehicles();
         List<Mission> missions = store.missions(run, Instant.EPOCH);
         seats.open(store.reservations(run, now.minus(1, ChronoUnit.DAYS)), store.lastReservation(run));
+        infra.open(store.infraFaults(run), store.lastInfraFault(run));
         apply(loader.load(), last);
         restore(missions);
         planDay();
@@ -166,6 +171,7 @@ public class PlatformService {
         if (!resumed) tx.executeWithoutResult(s -> store.clearVehicles());
         List<Mission> missions = store.missions(run, now.minus(1, ChronoUnit.DAYS));
         seats.open(store.reservations(run, now.minus(1, ChronoUnit.DAYS)), store.lastReservation(run));
+        infra.open(store.infraFaults(run), store.lastInfraFault(run));
         apply(loader.load(), store.vehicles());
         restore(missions);
         engine.expire();
@@ -244,6 +250,7 @@ public class PlatformService {
             for (MissionEngine.Answer a : engine.simAnswers()) accept(a.missionId(), a.no(), null);
             for (MissionEngine.RunNotice n : engine.runNotices()) seats.notice(n.key(), n.onboard(), n.text());
             seats.tick(now, sim::has);
+            infra.tick(now);
             count();
         }
         save(false);
@@ -300,6 +307,7 @@ public class PlatformService {
         sim.retain(agents.stream().map(Agent::id).collect(Collectors.toSet()));
         for (Agent a : agents) if (!time.real() || props.virtual(a.id())) sim.place(a, last.stream().filter(s -> s.agentId().equals(a.id())).findFirst().orElse(null));
         sim.placeLockers(r.snapshot().lockers().keySet().stream().filter(id -> !time.real() || props.virtual(id)).collect(Collectors.toSet()));
+        sim.placeInfra(r.snapshot().infra().keySet().stream().filter(id -> !time.real() || props.virtual(id)).collect(Collectors.toSet()));
         sim.advance(0, now, fleet);
         travel.use(r.snapshot().roads());
         config = r.snapshot();
@@ -310,6 +318,7 @@ public class PlatformService {
         }
         engine.configure(config);
         seats.configure(config, now);
+        infra.configure(config);
         shops = shops(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
                 "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
@@ -446,6 +455,7 @@ public class PlatformService {
         owed = 0;
         engine.clear();
         seats.open(List.of(), 0);
+        infra.open(List.of(), 0);
         sim.clear();
         fleet.clearStates();
         events.open(run);
@@ -487,6 +497,36 @@ public class PlatformService {
             sim.advance(0, now, fleet);
         }
         save(true);
+    }
+
+    /** @param code 이동형 인프라를 고장 낼 때의 오류 코드. 고치면 null */
+    public synchronized void infraFault(String id, String code) {
+        virtualOnly();
+        sim.infraFault(id, code);
+        events.add(code != null ? "simFault" : "simRepair", EventLog.Level.INFO, null, null, id, id + (code != null ? " 고장 발생 (시뮬레이션)" : " 수리 완료 (시뮬레이션)"));
+        infra.tick(now);
+        save(true);
+    }
+
+    /** 이동형 인프라의 장애에 관제 관리자나 현장요원이 하는 조치 */
+    public synchronized void interveneInfra(int no, String action, String text) {
+        InfraFault f = infra.faults().stream().filter(x -> x.no == no).findFirst().orElse(null);
+        infra.intervene(no, action, text);
+        if (f != null && action.equals("done") && sim.infra(f.infraId) != null) sim.infraFault(f.infraId, null); // 가상 장치는 스스로 고쳐졌다고 알리지 못한다
+        save(true);
+    }
+
+    /** 이동형 인프라가 연결되어 있는지 */
+    public boolean infraLinked(String id) {
+        return sim.infra(id) != null;
+    }
+
+    public List<InfraFault> infraFaults() {
+        return infra.faults();
+    }
+
+    public InfraFault infraWork(String token) {
+        return infra.byWorker(token);
     }
 
     /** 고장 난 차량의 승객이 어떻게 할지 고른다. */
@@ -988,10 +1028,11 @@ public class PlatformService {
     private void save(boolean force) {
         etas.clear();
         long ms = System.currentTimeMillis();
-        if (!force && engine.dirty().isEmpty() && engine.incidents().dirty().isEmpty() && seats.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
+        if (!force && engine.dirty().isEmpty() && engine.incidents().dirty().isEmpty() && infra.dirty().isEmpty() && seats.dirty().isEmpty() && !events.dirty() && ms - savedAtMs < 1000) return;
         tx.executeWithoutResult(s -> {
             engine.dirty().forEach(store::save);
             engine.incidents().dirty().forEach(i -> store.save(run, i));
+            infra.dirty().forEach(f -> store.save(run, f));
             seats.dirty().forEach(v -> store.save(run, v));
             events.flush();
             store.saveVehicles(fleet.states());
@@ -999,6 +1040,7 @@ public class PlatformService {
         });
         engine.dirty().clear();
         engine.incidents().saved();
+        infra.saved();
         seats.dirty().clear();
         events.flushed();
         savedAtMs = ms;

@@ -3,7 +3,7 @@
 import { $, MODE, el, t, me, paint, openPage } from './common.js';
 import { watch, post } from './live.js';
 import { wireClock, showClock } from './clock.js';
-import { drawMap, drawCars, drawRequests } from './map.js';
+import { drawMap, drawCars, drawInfra, drawRequests } from './map.js';
 import { missionList, eventList } from './missions.js';
 import { incidentList, incidentKey } from './incidents.js';
 import { setPlaces, placesVersion } from './places.js';
@@ -118,6 +118,11 @@ const vehicle = (v) => el('div', { class: 'row line' },
     ...(!v.seats ? [] : v.hold ? [['unjam', '문 치우기', '문에 걸린 것을 치웁니다']] : [['jam', '문 걸림', '다음에 문을 닫을 때 무언가 걸립니다']])])
     .map(([k, textContent, title]) => el('button', { type: 'button', textContent, title, onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${k}`) }))));
 
+const infraUnit = (u) => el('div', { class: 'row line' },
+  el('span', {}, el('b', { textContent: u.name }), ' ', el('span', { class: 'state s-' + (u.fault ? 'FAULT' : 'IDLE'), textContent: u.fault ? '장애' : '정상' })),
+  el('span', { class: 'actions operate' }, ...(u.fault ? [['repair', '수리', '바로 고칩니다']] : [['fault', '기계 고장', '현장에서 고쳐야 풀립니다'], ['fault-software', 'SW 고장', '원격 재기동으로 풀립니다']])
+    .map(([k, textContent, title]) => el('button', { type: 'button', textContent, title, onclick: () => post(`/infra/${encodeURIComponent(u.id)}/${k}`) }))));
+
 async function start() {
   await openPage();
   requestForms($('requests'));
@@ -136,6 +141,9 @@ async function start() {
     showClock(s);
     paint('incidents', incidentKey(s), () => incidentList(s));
     paint('vehicles', s.vehicles.map((v) => [v.id, v.mode, v.hold]), () => s.vehicles.map(vehicle));
+    $('infraTitle').hidden = !s.infra.length;
+    paint('infra', s.infra, () => s.infra.map(infraUnit));
+    drawInfra(s.infra);
     paint('events', events.map((e) => e.seq), () => eventList(events));
     drawCars(s.vehicles);
     show();

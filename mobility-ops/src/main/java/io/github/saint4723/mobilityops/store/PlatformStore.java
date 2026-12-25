@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.InfraFault;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.Reservation;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,6 +92,21 @@ public class PlatformStore {
         db.update("""
                 insert into incident (run, no, closed, data) values (?, ?, ?, ?::jsonb)
                 on conflict (run, no) do update set closed = excluded.closed, data = excluded.data""", run, i.no, i.isClosed(), json.writeValueAsString(i));
+    }
+
+    /** 아직 끝나지 않은 이동형 인프라의 장애 */
+    public List<InfraFault> infraFaults(int run) {
+        return db.query("select data from infra_fault where run = ? and not closed order by no", (r, i) -> json.readValue(r.getString(1), InfraFault.class), run);
+    }
+
+    public int lastInfraFault(int run) {
+        return db.queryForObject("select coalesce(max(no), 0) from infra_fault where run = ?", Integer.class, run);
+    }
+
+    public void save(int run, InfraFault f) {
+        db.update("""
+                insert into infra_fault (run, no, closed, data) values (?, ?, ?, ?::jsonb)
+                on conflict (run, no) do update set closed = excluded.closed, data = excluded.data""", run, f.no, f.isClosed(), json.writeValueAsString(f));
     }
 
     /** since 뒤에 떠나는 운행편이 있는 좌석 예약 */

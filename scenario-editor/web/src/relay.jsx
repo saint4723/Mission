@@ -1,11 +1,11 @@
-// 중계거점(RelayHubSet)과 무인보관함(LockerSet) 편집.
+// 중계거점(RelayHubSet), 무인보관함(LockerSet), 이동형 인프라(InfraSet) 편집.
 // 거점과 보관함은 서로 이어지므로 모든 파일의 항목을 한 지도에 함께 보여 주고, 고친 내용은 그 항목이 든 파일에 쓴다.
 import { useState } from 'preact/hooks';
 import { MapView } from './map.jsx';
 import { Field, Text, Num, Select, Chips, Time, issuesAt, setOrDelete } from './form.jsx';
 import { edit, addDoc, notify, frameFor, mapIdOf, context, state } from './store.js';
 import { MapOrigin } from './common.jsx';
-import { newLockerSet, newRelayHubSet } from './newdocs.js';
+import { newInfraSet, newLockerSet, newRelayHubSet } from './newdocs.js';
 import { zoneAt } from './oddmatch.js';
 import { titleOf } from './kinds.js';
 import { METHOD_LABEL, unreadRelayFiles } from './rules.js';
@@ -16,6 +16,7 @@ import { OldRelayFiles } from './oldrelay.jsx';
 const KINDS = {
   hub: { kind: 'RelayHubSet', list: 'hubs', word: '중계거점', prefix: 'HUB', make: newRelayHubSet },
   locker: { kind: 'LockerSet', list: 'lockers', word: '무인보관함', prefix: 'LK', make: newLockerSet },
+  infra: { kind: 'InfraSet', list: 'units', word: '이동형 인프라', prefix: 'IF', make: newInfraSet },
 };
 const SIZES = ['S', 'M', 'L'];
 const TEMPS = [
@@ -87,7 +88,8 @@ export function RelayEditor({ onOpenSite }) {
   const [target, setTarget] = useState({}); // 새 항목을 넣을 파일: { hub: path, locker: path }
   const hubs = itemsOf('hub');
   const lockers = itemsOf('locker');
-  const all = [...hubs, ...lockers];
+  const units = itemsOf('infra');
+  const all = [...hubs, ...lockers, ...units];
   const cur = sel && all.find((x) => x.type === sel.type && x.item.id === sel.id);
   const mapId = mapIdOf(all.map((x) => x.item));
   const frame = frameFor(mapId);
@@ -110,7 +112,9 @@ export function RelayEditor({ onOpenSite }) {
     const location = frame.location(lat, lon);
     const walk = zoneAt(location, zoneList(), 'walk')?.id;
     const item =
-      type === 'hub'
+      type === 'infra'
+        ? { id, name: `새 이동형 인프라 ${n}`, location }
+        : type === 'hub'
         ? { id, name: `새 중계거점 ${n}`, location, roadZone: zoneAt(location, zoneList(), 'road')?.id || '', sidewalkZone: walk || '', methods: ['direct'], capacity: 1 }
         : // 로봇은 보관함 남쪽 4 m에 서서 북쪽(보관함)을 본다. 실제 위치는 지도에서 옮긴다
           { id, name: `새 무인보관함 ${n}`, location, stopPoint: { ...frame.location(lat - 4 / 111320, lon), theta: 1.57 }, handoverModes: ['solutionLed'], compartments: [{ size: 'S', count: 4 }, { size: 'M', count: 4 }], ...(walk ? { zone: walk } : {}) };
@@ -143,6 +147,7 @@ export function RelayEditor({ onOpenSite }) {
     ...hubs.map((x) => ({ key: `hub|${x.item.id}|location`, loc: asLatLon(x.item.location), label: String(x.item.name || x.item.id).replace(/\s*\(.*\)$/, ''), kind: x.item.enabled === false ? 'off' : 'hub', draggable: true, selected: isSel(x), title: `중계거점 ${x.item.id} · ${x.item.name}` })),
     ...lockers.map((x) => ({ key: `locker|${x.item.id}|location`, loc: asLatLon(x.item.location), label: x.item.id, kind: x.item.enabled === false ? 'off' : 'locker', draggable: true, selected: isSel(x), title: `무인보관함 ${x.item.id} · ${x.item.name}` })),
     ...(cur?.type === 'locker' && cur.item.stopPoint ? [{ key: `locker|${cur.item.id}|stopPoint`, loc: asLatLon(cur.item.stopPoint), label: '▲ 로봇', kind: 'robotstop', draggable: true, title: '배송로봇이 서는 지점' }] : []),
+    ...units.map((x) => ({ key: `infra|${x.item.id}|location`, loc: asLatLon(x.item.location), label: x.item.id, kind: x.item.enabled === false ? 'off' : 'infra', draggable: true, selected: isSel(x), title: `이동형 인프라 ${x.item.id} · ${x.item.name}` })),
   ];
   const lines = hubs.flatMap((x) => (x.item.lockers || []).map((id) => lockers.find((l) => l.item.id === id)).filter((l) => l?.item.location && x.item.location).map((l) => ({ locs: [asLatLon(x.item.location), asLatLon(l.item.location)], color: '#7c3aed', dash: '4 5', weight: 2 })));
   const curZones = cur ? [cur.item.roadZone, cur.item.sidewalkZone, cur.item.zone].map((z) => zones.get(z)).filter(Boolean) : [];
@@ -183,7 +188,7 @@ export function RelayEditor({ onOpenSite }) {
             ))}
           </div>
           <span class="muted">
-            중계거점 {hubs.length}곳 · 무인보관함 {lockers.length}곳
+            중계거점 {hubs.length}곳 · 무인보관함 {lockers.length}곳 · 이동형 인프라 {units.length}대
           </span>
         </div>
         <OldRelayFiles />
@@ -227,6 +232,8 @@ export function RelayEditor({ onOpenSite }) {
             </button>
             {cur.type === 'hub' ? (
               <HubForm x={cur} lockers={lockers} onOpen={(l) => pick(l, true)} onAddLocker={() => (setAdding({ type: 'locker', hub: cur.item.id }), setFocus({ key: Date.now(), loc: asLatLon(cur.item.location) }))} placing={!!adding?.hub} onRename={setSel} onMove={(to) => moveHub(cur, to)} onOpenSite={onOpenSite} />
+            ) : cur.type === 'infra' ? (
+              <InfraForm x={cur} onRename={setSel} />
             ) : (
               <LockerForm x={cur} onRename={setSel} />
             )}
@@ -240,6 +247,7 @@ export function RelayEditor({ onOpenSite }) {
           <>
             <List type="hub" items={hubs} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="배송로봇과 PBV가 화물을 넘기는 곳입니다. 연계 서비스에서 이 가운데 골라 씁니다." />
             <List type="locker" items={lockers} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="배송로봇과 고객이 물품을 넣고 꺼내는 보관함입니다. 고객에게 열려면 배송로봇 서비스의 첫 단계에서 고르고, 연계 배송에 쓰려면 중계거점에 이으세요." />
+            <List type="infra" items={units} onPick={(x) => pick(x, true)} target={target} setTarget={setTarget} note="구역의 교통 정보를 모으는 장치입니다. 장애가 나면 서비스 관제에서 다시 켜거나 현장요원을 보냅니다." />
           </>
         )}
       </div>
@@ -270,8 +278,8 @@ function List({ type, items, onPick, note, target, setTarget }) {
                   {x.item.id} · {x.item.name}
                 </b>
                 <span class="muted small">
-                  {type === 'hub' ? (x.item.methods || []).map((m) => METHOD_LABEL[m] || m).join(', ') : (x.item.compartments || []).map((c) => `${c.size} ${c.count}칸`).join(', ')}
-                  {` · 쓰는 곳 ${users.length}`}
+                  {type === 'infra' ? null : type === 'hub' ? (x.item.methods || []).map((m) => METHOD_LABEL[m] || m).join(', ') : (x.item.compartments || []).map((c) => `${c.size} ${c.count}칸`).join(', ')}
+                  {type !== 'infra' && ` · 쓰는 곳 ${users.length}`}
                 </span>
                 {x.item.enabled === false && <span class="v-warn">사용하지 않음</span>}
                 {bad.length > 0 && <span class="v-warn">확인 필요 {bad.length}건</span>}
@@ -438,6 +446,22 @@ function LockerForm({ x, onRename }) {
         <UsedBy users={usersOf('locker', l.id)} />
       </section>
     </>
+  );
+}
+
+function InfraForm({ x, onRename }) {
+  const u = x.item;
+  const set = (fn) => edit((d) => fn(d.units[x.i]), x.file.path);
+  const at = (...p) => issuesAt(x.file.issues, 'units', x.i, ...p);
+  return (
+    <section>
+      <h3>{u.name}</h3>
+      <ItemIssues issues={at()} shown={['id']} />
+      <div class="grid">
+        <Common x={x} set={set} at={at} onRename={onRename} />
+        <PositionFields label="설치 위치" loc={u.location} onChange={(v) => set((d) => (d.location = v))} />
+      </div>
+    </section>
   );
 }
 

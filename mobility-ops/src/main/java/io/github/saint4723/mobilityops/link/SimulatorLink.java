@@ -15,7 +15,8 @@ import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
 
 /** 가상 차량과 가상 무인보관함. 주문의 단계를 차례로 수행하며 상태를 보고한다. 시간은 advance로만 간다. */
 @Component
-public class SimulatorLink implements VehicleLink, LockerLink {
+public class SimulatorLink implements VehicleLink, LockerLink, InfraLink {
+    private final SimInfra infra = new SimInfra();
     private final SimLockers lockers = new SimLockers(id -> person(id));
     static final int DOOR_SEC = 5;
     /** 화물을 싣거나 옮기는 시간, 수령인이 인증하고 꺼내는 시간, 로봇이 PBV에 타거나 내리는 시간 */
@@ -165,12 +166,33 @@ public class SimulatorLink implements VehicleLink, LockerLink {
         lockers.place(ids);
     }
 
+    /** 가상으로 움직일 이동형 인프라를 놓는다. */
+    public void placeInfra(Set<String> ids) {
+        infra.place(ids);
+    }
+
+    /** @param code 고장 낼 때의 오류 코드. 고치면 null */
+    public void infraFault(String id, String code) {
+        infra.fault(id, code);
+    }
+
+    @Override
+    public InfraState infra(String id) {
+        return infra.infra(id);
+    }
+
+    @Override
+    public void command(String id, InfraCommand c) {
+        infra.command(id, c);
+    }
+
     private Person person(String missionId) {
         return people.getOrDefault(missionId, Person.NORMAL);
     }
 
     public void clear() {
         lockers.clear();
+        infra.clear();
         cargos.clear();
         vehicles.clear();
         people.clear();
@@ -289,6 +311,7 @@ public class SimulatorLink implements VehicleLink, LockerLink {
 
     public void advance(double sec, Instant now, StateListener out) {
         lockers.advance(sec);
+        infra.advance(sec, now);
         cargos.replaceAll((id, elapsed) -> elapsed + sec);
         for (Vehicle v : vehicles.values()) {
             run(v, sec, now);

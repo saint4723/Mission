@@ -87,7 +87,7 @@ class ApiControllerTest {
         var inData = send("PUT", "/api/files", "{\"path\":\"YAML/services/new-svc.yaml\",\"text\":\"# 시험\\n\"}");
         assertEquals(200, inData.statusCode(), inData.body());
         assertEquals("# 시험\n", Files.readString(repo.resolve("YAML/services/new-svc.yaml")));
-        for (String path : new String[] {"relay-hubs/new-hubs.yaml", "lockers/new-lockers.yaml", "YAML/relay-hubs/new-hubs.yaml", "YAML/lockers/new-lockers.yaml"}) {
+        for (String path : new String[] {"relay-hubs/new-hubs.yaml", "lockers/new-lockers.yaml", "YAML/relay-hubs/new-hubs.yaml", "YAML/lockers/new-lockers.yaml", "YAML/infra/new-infra.yaml"}) {
             var r = send("PUT", "/api/files", "{\"path\":\"" + path + "\",\"text\":\"# 시험\\n\"}");
             assertEquals(200, r.statusCode(), r.body());
             assertEquals("# 시험\n", Files.readString(repo.resolve(path)));

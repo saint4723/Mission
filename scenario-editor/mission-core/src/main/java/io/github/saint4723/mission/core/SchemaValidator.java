@@ -32,6 +32,7 @@ public final class SchemaValidator {
             "Route", "route.schema.json",
             "RelayHubSet", "relay-hubs.schema.json",
             "LockerSet", "lockers.schema.json",
+            "InfraSet", "infra.schema.json",
             "Fleet", "fleet.schema.json",
             "ServiceConfig", "service-config.schema.json",
             "OddZoneSet", "odd-zones.schema.json",
