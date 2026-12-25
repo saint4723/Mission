@@ -188,13 +188,19 @@ public class TrackController {
         Mission.Request r = m.request();
         boolean done = m.state.isFinal() || r.result != null;
         Mission.Task now = done ? null : m.tasks.stream().filter(t -> t.agentId != null && (t.state == Mission.TaskState.RUNNING || t.state == Mission.TaskState.ASSIGNED)).reduce((a, b) -> b).orElse(null);
-        VehicleState v = now == null ? null : fleet.state(now.agentId);
+        String on = done ? null : carrier(m);
+        VehicleState v = on != null ? fleet.state(on) : now == null ? null : fleet.state(now.agentId);
         boolean known = m.tasks.getFirst().agentId != null; // 맡을 차량이 정해지기 전의 예상은 믿을 수 없다
         return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : platform.eta(m), v == null ? null : v.agentId(),
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
                 events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
                 recipient || m.delivery == null || done ? null : m.delivery.recipientToken, choices(m), Stream.of("destination", "pickup", "via").filter(w -> (!recipient || w.equals("destination")) && MissionEngine.canChange(m, w)).toList(), m.call != null && m.call.onboard, recipient ? List.of() : orders(m),
                 recipient || !MissionEngine.canJoin(m) ? List.of() : platform.shops().stream().filter(s -> s.serviceId().equals(m.serviceId)).map(s -> new Shop(s.id(), s.name())).toList(), lockers(m));
+    }
+
+    /** 화물이나 화물을 실은 로봇을 싣고 있는 PBV. 없으면 null */
+    private static String carrier(Mission m) {
+        return m.relay == null ? null : m.relay.ridingIn != null ? m.relay.ridingIn : m.relay.ride == null ? null : m.relay.ride.agentId;
     }
 
     /** 이 배송이 이미 쓰는 보관함은 뺀다 */
@@ -285,6 +291,8 @@ public class TrackController {
         if (m.tasks.getFirst().agentId == null) return m.call != null && m.call.reservedAt != null ? "예약됨" : "차량을 기다리는 중";
         if (m.call != null) return m.call.endEarly ? "가까운 곳에 내려 드리는 중" : m.call.onboard ? "하차지로 가는 중" : m.call.stranded ? "대체 차량을 기다리는 중" : m.tasks.getFirst().state == Mission.TaskState.COMPLETED ? "탑승지에 도착함" : "탑승지로 오는 중";
         if (m.delivery.returning) return m.cancelled ? "취소되어 화물을 되가져가는 중" : "수령인이 없어 되가져가는 중";
+        if (m.relay != null && m.relay.ride != null && m.relay.ride.trouble != null) return "물품의 위치를 확인하는 중";
+        if (carrier(m) != null) return "PBV에 실려 이동 중";
         return m.delivery.loaded || m.relay != null && m.relay.heldAt != null ? "배송 중" : "화물을 받으러 가는 중";
     }
 

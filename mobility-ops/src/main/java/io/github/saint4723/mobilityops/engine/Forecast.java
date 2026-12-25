@@ -50,10 +50,11 @@ final class Forecast {
      * @param holding  차량 자리마다 지금 차지하고 있는 거점
      * @param taken    다른 임무의 차량이 환적 자리를 차지할 시간
      * @param capacity 거점의 환적 자리 수
+     * @param rides    노선 운행편이 하는 태스크마다 끝날 시각
      * @param margin   만날 상대보다 얼마나 일찍 도착하게 떠나는지
      */
     static Result of(Mission m, Map<Integer, Agent> team, Map<Integer, VehicleState> states, Map<Integer, String> holding, List<Bays.Visit> taken, ToIntFunction<String> capacity,
-                     Duration margin, Instant now, Travel travel) {
+                     Map<String, Instant> rides, Duration margin, Instant now, Travel travel) {
         List<Bays.Visit> visits = new ArrayList<>();
         Map<Integer, Car> cars = new HashMap<>();
         team.forEach((slot, a) -> cars.put(slot, new Car(a, states.get(slot), now)));
@@ -67,6 +68,10 @@ final class Forecast {
         Map<String, Instant> end = new HashMap<>();
         Map<String, Instant> ready = new HashMap<>();
         for (Task t : m.tasks) if (t.state.isFinal()) end.put(t.id, now);
+        rides.forEach((id, at) -> {
+            ready.put(id, later(at, now));
+            end.putIfAbsent(id, later(at, now));
+        });
         for (boolean more = true; more;) {
             more = false;
             for (Task t : m.tasks) {

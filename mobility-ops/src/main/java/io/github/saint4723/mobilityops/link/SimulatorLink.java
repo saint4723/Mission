@@ -32,8 +32,9 @@ public class SimulatorLink implements VehicleLink, LockerLink {
     /** 오류 코드. 소프트웨어 장애는 다시 켜면 풀리고, 기계 장애는 사람이 가서 고쳐야 한다 */
     public static final String SOFTWARE = "SW-01", HARDWARE = "HW-01";
 
-    /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것, SENDER_ABSENT는 보내는 사람이 나오지 않는 것 */
-    public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN, SENDER_ABSENT }
+    /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것, SENDER_ABSENT는 보내는 사람이 나오지 않는 것,
+     *  STAFF_ABSENT와 STAFF_FORGETS는 노선 운행편에 싣고 내리는 현장요원이 나오지 않거나 옮기지 않고 마쳤다고 알리는 것 */
+    public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN, SENDER_ABSENT, STAFF_ABSENT, STAFF_FORGETS }
 
     private static final class Vehicle {
         Agent agent;
@@ -70,6 +71,7 @@ public class SimulatorLink implements VehicleLink, LockerLink {
     }
 
     private final Map<String, Vehicle> vehicles = new LinkedHashMap<>();
+    private final Map<String, Double> cargos = new HashMap<>(); // 정류장에서 싣고 내리는 물품마다 지난 시간(초)
     private final Map<String, Person> people = new HashMap<>(); // 임무마다 접점에 나오는 사람
     private final PlatformProperties.Sim cfg;
     private final Travel travel;
@@ -138,6 +140,26 @@ public class SimulatorLink implements VehicleLink, LockerLink {
         lockers.forget(accessId);
     }
 
+    @Override
+    public void cargo(Cargo c) {
+        cargos.put(c.id(), 0.0);
+    }
+
+    @Override
+    public VehicleState.Contact cargoReport(String id) {
+        Double elapsed = cargos.get(id);
+        if (elapsed == null) return null;
+        int slash = id.indexOf('/');
+        Person p = person(id.substring(0, slash));
+        boolean declared = p != Person.STAFF_ABSENT && elapsed >= HANDS_SEC;
+        return new VehicleState.Contact(id.substring(slash + 1), true, 0, true, declared ? "현장요원 앱" : null, declared && p != Person.STAFF_FORGETS, false);
+    }
+
+    @Override
+    public void forgetCargo(String id) {
+        cargos.remove(id);
+    }
+
     /** 가상으로 움직일 무인보관함을 놓는다. */
     public void placeLockers(Set<String> ids) {
         lockers.place(ids);
@@ -149,6 +171,7 @@ public class SimulatorLink implements VehicleLink, LockerLink {
 
     public void clear() {
         lockers.clear();
+        cargos.clear();
         vehicles.clear();
         people.clear();
     }
@@ -266,6 +289,7 @@ public class SimulatorLink implements VehicleLink, LockerLink {
 
     public void advance(double sec, Instant now, StateListener out) {
         lockers.advance(sec);
+        cargos.replaceAll((id, elapsed) -> elapsed + sec);
         for (Vehicle v : vehicles.values()) {
             run(v, sec, now);
         }

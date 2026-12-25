@@ -138,6 +138,11 @@
         "template": {
           "$ref": "common.schema.json#/$defs/name",
           "description": "날마다 운행 임무를 만들 템플릿 (기본 pbv-fixed-route)"
+        },
+        "robotBoarding": {
+          "type": "boolean",
+          "default": false,
+          "description": "연계 배송의 배송로봇을 운행편에 태울 수 있는지. 운행편마다 한 대이고, 승객 공간과 나뉜 구획이 있는 차량(robot.carry)이어야 한다"
         }
       }
     },
@@ -400,6 +405,15 @@
           "type": "integer",
           "minimum": 1,
           "description": "수령인 대기 시간(분)"
+        },
+        "trunkRoutes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "간선으로 쓸 수 있는 PBV 노선 서비스 id. 그 노선이 서비스의 중계거점 두 곳(relay-hubs의 stop)에 서야 한다. 비우면 이 서비스에 배정한 PBV만 쓴다"
         }
       }
     }

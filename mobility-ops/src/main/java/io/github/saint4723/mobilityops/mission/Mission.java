@@ -270,6 +270,21 @@ public class Mission {
         public String heldAt; // 차량에 없을 때 화물이 있는 곳의 이름. 아직 싣지 않았으면 null
         public String ridingIn; // 화물을 실은 로봇이 타고 있는 PBV
         public Instant detourAt; // 막힌 거점을 피할 길을 다음에 찾아볼 때. 막히지 않았으면 null
+        public Ride ride; // 간선을 노선 운행편에 맡김. 이 임무에 배차한 PBV가 나르면 null
+    }
+
+    /** 간선을 고정노선 운행편에 맡긴 것. PBV는 시각표대로 다닐 뿐 이 화물을 기다리지 않는다 */
+    public static class Ride {
+        public List<String> services = new ArrayList<>(); // 간선으로 쓸 수 있는 노선 서비스
+        public String key, outKey; // 싣는 운행편과 내리는 운행편. 아직 정하지 않았으면 null
+        public String name; // 사람에게 보일 운행편의 이름
+        public int board, alight; // 싣고 내리는 정류장의 순서 (RouteMissionPlanner.Visit.no)
+        public Instant departs, arrives; // 시각표에서 싣는 정류장을 떠나고 내리는 정류장에 닿는 때
+        public int bay; // 물품이나 로봇이 들어가는 구획
+        public String agentId; // 지금 싣고 있는 PBV. 싣지 않았으면 null
+        public Instant checkAt; // 운행편에 맞출 수 있는지 다음에 따져 볼 때
+        public boolean told; // 실을 운행편이 없다고 알렸음
+        public String trouble; // 물품이 어디 있는지 사람이 확인해 정해야 하는 까닭. 아니면 null
     }
 
     public record HubStop(String id, String name, double x, double y) {}
@@ -291,6 +306,7 @@ public class Mission {
         public List<Step> steps = new ArrayList<>();
         public int progress; // 다음에 끝낼 단계
         public String agentId;
+        public boolean ride; // 노선 운행편이 하는 일. 차량을 정하거나 주문을 보내지 않는다
         public String orderId;
         public int orderSeq;
         public Instant startedAt;

@@ -832,6 +832,18 @@ public class PlatformService {
         change(id, what, to, null, operator);
     }
 
+    /** 노선 운행편에 실으려던 물품이 어디 있는지 확인한 운영자가 이어서 할 일을 정한다. */
+    public synchronized void settleRide(String id, String where) {
+        engine.settleRide(id, where);
+        save(true);
+    }
+
+    /** 노선 운행편에 싣고 내리는 현장요원이 마쳤다고 알린다. */
+    public synchronized void declareByStaff(String id) {
+        engine.declareByStaff(id);
+        save(true);
+    }
+
     /** 현장을 확인한 운영자가 보관함에서 풀리지 않은 인계를 끝낸다. */
     public synchronized void settleLocker(String id) {
         engine.settleLocker(id);

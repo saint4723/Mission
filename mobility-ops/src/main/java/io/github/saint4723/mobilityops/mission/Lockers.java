@@ -17,9 +17,9 @@ import io.github.saint4723.mobilityops.mission.Mission.Task;
 
 /** 무인보관함의 칸을 고르고, 배송의 싣는 곳이나 받는 곳을 문 앞과 보관함 사이에서 바꾼다. */
 public final class Lockers {
-    /** 사람이 보관함에서 하는 일의 접점: 보내는 분이 넣기, 받는 분이 꺼내기, 보내는 분이 돌려받기, 현장요원이 회수하기 */
-    public static final String DEPOSIT = "deposit", COLLECT = "collect", TAKE_BACK = "take-back", RECOVER = "recover";
-    public static final List<String> DESK = List.of(DEPOSIT, COLLECT, TAKE_BACK, RECOVER);
+    /** 사람이 보관함에서 하는 일의 접점: 보내는 분이 넣기, 받는 분이 꺼내기, 보내는 분이 돌려받기, 현장요원이 회수하기, 현장요원이 노선 운행편에 실으려고 꺼내기 */
+    public static final String DEPOSIT = "deposit", COLLECT = "collect", TAKE_BACK = "take-back", RECOVER = "recover", HUB_OUT = "hub-out";
+    public static final List<String> DESK = List.of(DEPOSIT, COLLECT, TAKE_BACK, RECOVER, HUB_OUT);
     /** 로봇과 보관함의 접점: 칸에서 꺼내 싣기, 칸에 넣기 */
     public static final String TO_ROBOT = "locker-load", FROM_ROBOT = "locker-drop";
     private static final List<String> SIZES = List.of("S", "M", "L");

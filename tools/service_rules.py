@@ -6,7 +6,8 @@ validate.py가 부른다. 브라우저 에디터(scenario-editor/web/src/rules.j
 - 서비스 설정: 운영 시간 from < to, ODD 구역이 있는지, 템플릿이 있는지
   PBV 노선 서비스: 노선이 있는지, 노선의 ODD 구역이 서비스 ODD에 들어 있는지, 차고지가 차량 등록의 차고지(depot)인지
   호출형 DRT: 정차 금지 구역 id 중복, 요청당 최대 인원을 태울 차량이 있는지  배송로봇: 배송 거점이 차량 등록의 거점(robotBase)인지
-  연계 배송: 중계거점이 relay-hubs/에 있는지, 환적 방식마다 그 방식을 쓸 수 있는 거점이 있는지
+  연계 배송: 중계거점이 relay-hubs/에 있는지, 환적 방식마다 그 방식을 쓸 수 있는 거점이 있는지,
+             간선으로 쓰는 노선 서비스가 중계거점 두 곳에 서는지
 - 파일끼리: 거점·차량·ODD 구역·중계거점·무인보관함 id가 다른 파일과 겹치는지 (저장소 전체를 검사할 때)
 - 할당: 기간, 차량·서비스가 있는지, 차량 종류가 서비스에 맞는지, 차량 ODD가 서비스 ODD를 덮는지
   (연계 배송은 도로와 보도를 나눠 맡으므로 서비스 구역 가운데 하나만 다녀도 된다),
@@ -236,6 +237,17 @@ def _check_relay(doc, registry):
         if len(hubs) < sum(n for _, n in METHOD_HUBS[m]) or any(sum(need in h["methods"] for h in hubs) < n for need, n in METHOD_HUBS[m]):
             want = ", ".join(f"{METHOD_LABEL[need]} 거점 {n}곳" for need, n in METHOD_HUBS[m])
             errs.append(f"relayDelivery.transferMethods: {METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 {want})")
+    for t in block.get("trunkRoutes") or []:
+        svc = registry["services"].get(t)
+        if svc is None or svc.get("serviceType") != "pbv-route":
+            errs.append(f"relayDelivery.trunkRoutes: 간선으로 쓸 노선 서비스가 없음 '{t}'")
+            continue
+        route = registry["routes"].get((svc.get("pbvRoute") or {}).get("route"))
+        if route is None:
+            continue  # 노선이 없는 것은 그 서비스에서 알려 준다
+        stops = {s["id"] for s in (route.get("stops") or []) + (route.get("returnStops") or [])}
+        if len({h.get("stop") for h in hubs} & stops) < 2:
+            errs.append(f"relayDelivery.trunkRoutes: '{t}'의 노선이 서비스의 중계거점 두 곳에 서지 않음 (중계거점의 정류장을 확인)")
     return errs
 
 

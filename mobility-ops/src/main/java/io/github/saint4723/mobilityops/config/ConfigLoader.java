@@ -10,6 +10,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -28,6 +29,7 @@ import io.github.saint4723.mission.core.Yaml11;
 import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.OddMatch;
+import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.TemplateExpander;
 import io.github.saint4723.mobilityops.road.RoadNetwork;
 
@@ -199,7 +201,7 @@ public class ConfigLoader {
 
             routes.forEach((id, r) -> zone(r, zones, Docs.str(r, "odd"), "노선 " + id));
             services.forEach((id, s) -> {
-                if ("relay-delivery".equals(s.get("serviceType"))) relayService(id, s, zones, hubs, templates);
+                if ("relay-delivery".equals(s.get("serviceType"))) relayService(id, s, services, routes, zones, hubs, templates);
                 else service(id, s, routes, zones, sites, templates);
                 ConfigSnapshot.strings(Docs.get(s, "robotDelivery", "lockers")).stream().filter(l -> !lockers.containsKey(l)).forEach(l -> error(s, "서비스 " + id, "없는 무인보관함 '" + l + "'"));
             });
@@ -366,11 +368,20 @@ public class ConfigLoader {
             if (depot != null && !sites.containsKey(depot)) error(s, where, "없는 차고지 '" + depot + "'");
         }
 
-        void relayService(String id, Map<String, Object> s, Map<String, Map<String, Object>> zones, Map<String, Map<String, Object>> hubs, Map<String, Map<String, Object>> templates) {
+        void relayService(String id, Map<String, Object> s, Map<String, Map<String, Object>> services, Map<String, Map<String, Object>> routes, Map<String, Map<String, Object>> zones,
+                          Map<String, Map<String, Object>> hubs, Map<String, Map<String, Object>> templates) {
             String where = "서비스 " + id;
             hours(s, where);
             ConfigSnapshot.strings(Docs.get(s, "odd", "zones")).forEach(z -> zone(s, zones, z, where));
             ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "relayHubs")).stream().filter(h -> !hubs.containsKey(h)).forEach(h -> error(s, where, "없는 중계거점 '" + h + "'"));
+            Set<String> stops = new HashSet<>();
+            ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "relayHubs")).stream().map(hubs::get).filter(h -> h != null && h.containsKey("stop")).forEach(h -> stops.add(Docs.str(h, "stop")));
+            for (String t : ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "trunkRoutes"))) {
+                Map<String, Object> trunk = services.get(t);
+                Map<String, Object> route = trunk == null ? null : routes.get(Docs.str(trunk, "pbvRoute", "route"));
+                if (trunk == null || !"pbv-route".equals(trunk.get("serviceType"))) error(s, where, "간선으로 쓸 노선 서비스가 없음 '" + t + "'");
+                else if (route != null && RelayPlanner.stopsOf(route).stream().filter(stops::contains).count() < 2) error(s, where, "'" + t + "'의 노선이 서비스의 중계거점 두 곳에 서지 않음 (중계거점의 정류장을 확인)");
+            }
             for (String m : ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "transferMethods"))) {
                 List<Map<String, Object>> found = templates.values().stream().filter(t -> m.equals(Docs.str(t, "metadata", "transferMethod"))).toList();
                 if (found.isEmpty()) error(s, where, "환적 방식 " + m + "의 템플릿이 없음");
