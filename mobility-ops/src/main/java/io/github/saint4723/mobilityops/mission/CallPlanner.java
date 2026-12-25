@@ -141,6 +141,15 @@ public class CallPlanner {
         }
     }
 
+    /** 이 서비스의 차량이 설 수 있는, p에서 가장 가까운 곳 */
+    public static Point stop(ConfigSnapshot cfg, String serviceId, Point p) {
+        Map<String, Object> svc = service(cfg, serviceId);
+        require(Area.contains(Docs.maps(svc, "area"), p.x(), p.y()), "서비스 구역 밖입니다");
+        Point at = stoppable(svc, p);
+        require(at != null, "가까이에 정차할 수 있는 곳이 없습니다");
+        return at;
+    }
+
     /** 시험용 무작위 호출 */
     public Request random(ConfigSnapshot cfg, String serviceId) {
         Map<String, Object> svc = service(cfg, serviceId);

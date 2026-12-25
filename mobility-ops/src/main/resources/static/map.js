@@ -78,10 +78,30 @@ export async function drawMap(version, missions, onData, type = null) {
 /** 요청 한 건이 지나갈 길을 화면에 맞춘다 */
 export const showLine = (m) => map.fitBounds(L.latLngBounds(m.line).pad(0.25), { maxZoom: 16 });
 
+let choosing = null; // 지도에서 자리를 고르기를 기다리는 것
+/** 지도를 한 번 눌러 자리를 고른다. 다시 부르거나 Esc를 누르면 앞의 것은 null로 끝난다 */
+export function choosePoint() {
+  choosing?.(null);
+  map.getContainer().classList.add('picking');
+  return new Promise((done) => {
+    const end = (at) => {
+      map.off('click', click);
+      removeEventListener('keydown', esc);
+      map.getContainer().classList.remove('picking');
+      choosing = null;
+      done(at);
+    };
+    const click = (e) => end({ lat: e.latlng.lat, lon: e.latlng.lng }), esc = (e) => e.key === 'Escape' && end(null);
+    choosing = end;
+    map.on('click', click);
+    addEventListener('keydown', esc);
+  });
+}
+
 /** 진행 중인 배송과 호출의 출발지와 목적지 */
 export function drawRequests(missions) {
   const list = missions.filter((m) => (m.delivery || m.call) && !FINAL.includes(m.state) && !(m.delivery || m.call).result);
-  const key = list.map((m) => m.id + (m.call?.boardedAt ? '+' : '') + (m.relay?.hubs.join() ?? '')).join();
+  const key = list.map((m) => m.id + (m.call?.boardedAt ? '+' : '') + (m.delivery || m.call).pickup + (m.delivery || m.call).destination + (m.relay?.hubs.join() ?? '')).join();
   if (key === drawn) return;
   drawn = key;
   parcels.clearLayers();

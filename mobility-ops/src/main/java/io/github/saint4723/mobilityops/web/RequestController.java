@@ -31,6 +31,7 @@ import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
+import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -61,7 +62,13 @@ public class RequestController {
 
     public record Deliveries(List<Service> services, double maxWeightKg, Set<String> sizes, Set<String> temperatures, Set<String> handoverMethods) {}
 
-    public record Info(Instant now, double speed, boolean paused, List<Place> places, Calls calls, Deliveries deliveries) {}
+    /** 주문을 받는 가맹점. closed: 지금 받지 않는 이유 */
+    public record Shop(String service, String id, String name, double[] at, String closed) {}
+
+    /** services: 가맹점이 있는 배송로봇 서비스 */
+    public record Orders(List<Service> services, List<Shop> shops, Set<String> handoverMethods) {}
+
+    public record Info(Instant now, double speed, boolean paused, List<Place> places, Calls calls, Deliveries deliveries, Orders orders) {}
 
     @GetMapping
     public Info info() {
@@ -69,6 +76,9 @@ public class RequestController {
             ConfigSnapshot c = platform.config();
             List<Service> calls = new ArrayList<>(), deliveries = new ArrayList<>();
             Set<String> sizes = new LinkedHashSet<>(), temperatures = new LinkedHashSet<>(), methods = new LinkedHashSet<>();
+            List<Service> selling = new ArrayList<>();
+            List<Shop> shops = new ArrayList<>();
+            Set<String> orderMethods = new LinkedHashSet<>();
             int passengers = 0, booking = 0;
             double weight = 0;
             List<Map<String, Object>> all = c == null ? List.of() : List.copyOf(c.services().values());
@@ -80,14 +90,21 @@ public class RequestController {
                 }
                 Map<String, Object> b = deliveryBlock(s);
                 if (b == null) continue;
-                deliveries.add(service(c, s));
+                Service made = service(c, s);
+                deliveries.add(made);
+                List<PlatformService.Shop> own = platform.shops().stream().filter(x -> x.serviceId().equals(Docs.str(s, "metadata", "id"))).toList();
+                if (!own.isEmpty()) {
+                    selling.add(made);
+                    orderMethods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
+                    own.forEach(x -> shops.add(new Shop(x.serviceId(), x.id(), x.name(), latLon(Map.of("x", x.x(), "y", x.y())), made.closed())));
+                }
                 weight = Math.max(weight, Docs.num(b.get("maxWeightKg")));
                 sizes.addAll(ConfigSnapshot.strings(b.get("sizes")));
                 temperatures.addAll(DeliveryPlanner.temperatures(b));
                 methods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
             }
             return new Info(platform.now(), platform.speed(), platform.paused(), c == null ? List.of() : places(c),
-                    new Calls(calls, passengers, booking), new Deliveries(deliveries, weight, sizes, temperatures, methods));
+                    new Calls(calls, passengers, booking), new Deliveries(deliveries, weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
         });
     }
 
@@ -127,8 +144,8 @@ public class RequestController {
         return new double[] {p.lat(), p.lon()};
     }
 
-    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각) */
-    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime) {}
+    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각). hold: 보낼 차량이 없으면 날 때까지 기다림 */
+    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean hold) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> call(@RequestBody CallRequest r, HttpServletRequest from) {
@@ -136,7 +153,17 @@ public class RequestController {
         if (r.pickup() == null) throw new IllegalArgumentException("타는 곳을 골라 주세요");
         if (r.dropoff() == null) throw new IllegalArgumentException("내리는 곳을 골라 주세요");
         Point a = point(r.pickup()), b = point(r.dropoff());
-        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()))));
+        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()), Boolean.TRUE.equals(r.hold()))));
+    }
+
+    public record OrderRequest(String service, String store, String items, ApiController.LatLon destination, String handoverMethod) {}
+
+    /** 가맹점에 주문한다 */
+    @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> order(@RequestBody OrderRequest r, HttpServletRequest from) {
+        if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
+        if (r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
+        return token(platform.order(new DeliveryPlanner.Order(r.service(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), false)));
     }
 
     public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}
@@ -160,15 +187,18 @@ public class RequestController {
                         .filter(s -> Area.contains(Docs.maps(s, "area"), a.x(), a.y()) && Area.contains(Docs.maps(s, "area"), b.x(), b.y())).toList());
         if (able.isEmpty()) throw new IllegalArgumentException("두 곳을 함께 맡는 서비스가 없습니다. 지도에 점선으로 그린 구역 한 곳 안에서 골라 주세요");
         Map<String, String> why = new LinkedHashMap<>();
+        boolean later = false;
         for (Map<String, Object> s : able) {
             try {
                 return ask.apply(Docs.str(s, "metadata", "id"));
             } catch (IllegalArgumentException e) {
+                later |= e instanceof NoVehicle;
                 why.put(Docs.str(s, "metadata", "title"), Rejected.forCustomer(e));
             }
         }
         Set<String> reasons = new LinkedHashSet<>(why.values());
-        throw new IllegalArgumentException(reasons.size() == 1 ? reasons.iterator().next() : String.join("\n", why.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList()));
+        String all = reasons.size() == 1 ? reasons.iterator().next() : String.join("\n", why.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList());
+        throw later ? new NoVehicle(all) : new IllegalArgumentException(all);
     }
 
     private ResponseEntity<Map<String, String>> token(String missionId) {
@@ -186,7 +216,7 @@ public class RequestController {
 
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, String> bad(IllegalArgumentException e) {
-        return Map.of("error", String.valueOf(e.getMessage()));
+    public Map<String, Object> bad(IllegalArgumentException e) {
+        return Map.of("error", String.valueOf(e.getMessage()), "canHold", e instanceof NoVehicle);
     }
 }

@@ -281,12 +281,12 @@ class HandoverTest extends PlatformTest {
     }
 
     @Test
-    void cancellingWhileBoardingIsTooLateOnceTheyAreIn() {
+    void cancellingWhileBoardingLetsThemOffNearby() {
         Mission m = find(platform.call(new CallPlanner.Request("drt-sejong-north", new Point(1500, 900), new Point(400, 700), 2, null)));
         until(m.contacts.get("boarding"), Phase.OPEN);
         platform.cancelByCustomer(m.id);
         finish(m);
-        assertEquals(Result.DELIVERED, m.call.result);
-        assertEquals(1, count(m, "cancelRefused", EventLog.Level.INFO));
+        assertEquals(Result.ALIGHTED, m.call.result);
+        assertEquals(0, count(m, "cancelRefused", EventLog.Level.INFO));
     }
 }

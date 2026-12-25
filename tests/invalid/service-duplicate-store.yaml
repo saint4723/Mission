@@ -1,0 +1,23 @@
+# 실패해야 함: 가맹점 id가 겹침
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-store-service
+  title: 실패 시험
+serviceType: robot-delivery
+hours:
+  - days: [mon]
+    from: "10:00"
+    to: "18:00"
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+robotDelivery:
+  hubs: [base-naseong]
+  maxWeightKg: 20
+  sizes: [S]
+  handoverMethods: [pin]
+  stores:
+    - { id: S01, name: 분식집, location: { mapId: demo-map, x: 10, y: 10 } }
+    - { id: S01, name: 카페, location: { mapId: demo-map, x: 20, y: 10 }, cookMin: 5 }

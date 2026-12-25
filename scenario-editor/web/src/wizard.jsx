@@ -67,7 +67,7 @@ function stepOf(path) {
   if (a === 'pbvRoute') return b === 'route' ? 0 : b === 'headwayMin' ? 1 : b === 'template' ? 4 : 2;
   if (a === 'drt') return b === 'noStopZones' ? 0 : b === 'template' ? 4 : 2;
   if (a === 'relayDelivery') return b === 'relayHubs' ? 0 : 2;
-  if (a === 'robotDelivery') return b === 'hubs' ? 0 : b === 'template' ? 4 : 2;
+  if (a === 'robotDelivery') return b === 'hubs' || b === 'stores' ? 0 : b === 'template' ? 4 : 2;
   return 4;
 }
 
@@ -285,7 +285,7 @@ function StepBody({ f, step, onOpenRoute, onOpenRelay, onOpenSite, onShowFile, s
         </Field>
         {t === 'pbv-route' && <PbvRouteStep f={f} onOpenRoute={onOpenRoute} />}
         {t === 'drt' && <DrtAreaStep f={f} draw={draw} />}
-        {t === 'robot-delivery' && <RobotAreaStep f={f} onOpenSite={onOpenSite} />}
+        {t === 'robot-delivery' && <RobotAreaStep f={f} draw={draw} onOpenSite={onOpenSite} />}
         {t === 'relay-delivery' && <RelayAreaStep f={f} onOpenRelay={onOpenRelay} />}
         <h3 class="sub">서비스 ODD</h3>
         <ServiceOddHint f={f} />
@@ -467,10 +467,11 @@ function DrtAreaStep({ f, draw }) {
   );
 }
 
-function RobotAreaStep({ f, onOpenSite }) {
+function RobotAreaStep({ f, draw, onOpenSite }) {
   const doc = f.doc;
   const up = (fn) => edit(fn, f.path);
   const bases = [...context().registry.sites.values()].filter((s) => s.kind === 'robotBase');
+  const stores = doc.robotDelivery.stores || [];
   return (
     <>
       <p class="muted small">왼쪽 지도에서 ‘운행 구역 그리기’로 배송 구역을 그립니다. 로봇 거점을 누르면 배송 거점으로 쓰거나 뺍니다.</p>
@@ -480,6 +481,42 @@ function RobotAreaStep({ f, onOpenSite }) {
       {issuesAt(f.issues, 'robotDelivery', 'hubs').map((i) => (
         <div class="err">{i.msg}</div>
       ))}
+      <h3 class="sub">가맹점</h3>
+      <p class="muted small">고객이 주문할 수 있는 가게입니다. 주문이 들어오면 가맹점이 받아들인 뒤에 로봇이 갑니다. 가게 주문을 받지 않으면 비워 두세요.</p>
+      {issuesAt(f.issues, 'robotDelivery', 'stores').map((i) => (
+        <div class="err">{i.msg}</div>
+      ))}
+      {stores.length > 0 && (
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>이름</th>
+              <th>조리 시간(분)</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {stores.map((s, i) => (
+              <tr key={s.id}>
+                <td>
+                  <Text value={s.name} onChange={(v) => up((d) => (d.robotDelivery.stores[i].name = v))} />
+                </td>
+                <td>
+                  <Num integer min={0} max={180} value={s.cookMin ?? 15} onChange={(v) => up((d) => (d.robotDelivery.stores[i].cookMin = v))} />
+                </td>
+                <td class="row-btns">
+                  <button class="icon danger" aria-label={`${s.name} 삭제`} onClick={() => up((d) => (d.robotDelivery.stores.splice(i, 1), !d.robotDelivery.stores.length && delete d.robotDelivery.stores))}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button class={draw.mode === 'store' ? 'on' : ''} onClick={() => draw.setMode(draw.mode === 'store' ? null : 'store')}>
+        {draw.mode === 'store' ? '왼쪽 지도에서 가게 위치를 누르세요 (취소)' : '+ 가맹점 추가'}
+      </button>
     </>
   );
 }
@@ -854,7 +891,7 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   } else {
     const d = doc.robotDelivery;
-    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
   }
   rows.push(['ODD', odd ? `${odd.zones.map((z) => ctx.registry.zones.get(z)?.name || z).join(', ')}${odd.timeOfDay ? ` · ${odd.timeOfDay.map((x) => TIME_LABEL[x]).join('·')}` : ''}${odd.weather ? ` · ${odd.weather.map((x) => WEATHER_LABEL[x]).join('·')}` : ''}` : '없음']);
   rows.push([info.agentWord, st.agents.join(', ') || '미할당']);

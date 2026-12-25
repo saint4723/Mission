@@ -106,7 +106,7 @@ public final class TemplateExpander {
     }
 
     /** 접점의 이름. 배송은 PICKUP, DESTINATION, RETURN과 중계거점의 일마다 하나, 호출은 BOARDING, ALIGHTING */
-    public static final String PICKUP = "pickup", DESTINATION = "destination", RETURN = "return", BOARDING = "boarding", ALIGHTING = "alighting", TRANSFER = "transfer";
+    public static final String PICKUP = "pickup", DESTINATION = "destination", RETURN = "return", BOARDING = "boarding", ALIGHTING = "alighting", TRANSFER = "transfer", VIA = "via-", JOIN = "pickup-";
 
     /** 사람이 화물을 넘기거나 타고 내리는 단계마다 접점을 정한다. 문을 여닫는 것은 접점에 들어간다. */
     private void contacts(Mission m) {
@@ -131,7 +131,7 @@ public final class TemplateExpander {
                     default -> null;
                 };
                 if (key == null) continue;
-                m.contacts.put(key, key.equals(PICKUP) ? Mission.Contact.of("보내는 분", false, "pin") : key.equals(DESTINATION) ? Mission.Contact.of("받는 분", false, m.delivery.handoverMethod)
+                m.contacts.put(key, key.equals(PICKUP) ? m.delivery.order != null ? Mission.Contact.of(m.delivery.order.name, true, "pin") : Mission.Contact.of("보내는 분", false, "pin") : key.equals(DESTINATION) ? Mission.Contact.of("받는 분", false, m.delivery.handoverMethod)
                         : Mission.Contact.of("현장요원", true, "pin"));
                 t.steps.set(i, t.steps.get(i).contact(key));
             }

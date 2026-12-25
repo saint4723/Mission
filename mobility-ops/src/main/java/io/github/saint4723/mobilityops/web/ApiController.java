@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
@@ -30,6 +32,7 @@ import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
+import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.SimulatorLink;
@@ -81,7 +84,7 @@ public class ApiController {
 
     /** requestedAt: 요청을 받은 때. 노선 임무이면 null */
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt, Instant requestedAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts, List<String> changes) {}
 
     /** 사람과 만나 화물을 넘기거나 태우는 곳. code: 현장요원이나 거점 직원이 쓸 코드. 고객의 코드는 보이지 않는다 */
     public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, Instant waitUntil, String code) {}
@@ -91,11 +94,14 @@ public class ApiController {
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
-                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt) {}
+                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt, boolean onHold, boolean endEarly) {}
 
     /** eta: 전달을 마칠 것으로 보이는 시각 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
-                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt) {}
+                               Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders) {}
+
+    /** 가맹점에 낸 주문. no로 가리킨다 */
+    public record OrderView(int no, String store, String items, Mission.StoreOrder.OrderState state, int cookMin, Instant readyAt, String reason, boolean loaded) {}
 
     @GetMapping("/snapshot")
     public Map<String, Object> snapshot(@RequestParam(defaultValue = "0") long after) {
@@ -147,7 +153,10 @@ public class ApiController {
     public enum ServiceState { RUNNING, STOPPING, STOPPED, CLOSED, NO_VEHICLE, NO_LINK }
 
     /** agents: 지금 배정된 차량. going: 하고 있는 회차나 요청 수. trips, done: 노선의 오늘 회차 수와 마친 수. next: 다음 출발. lateMin: 가장 늦은 회차나 요청이 늦은 시간(분), 늦지 않으면 0 */
-    public record ServiceView(String id, String title, String type, ServiceState state, String note, List<String> agents, long going, long trips, long done, Instant next, long lateMin) {}
+    public record ServiceView(String id, String title, String type, ServiceState state, String note, List<String> agents, long going, long trips, long done, Instant next, long lateMin, List<Shop> shops) {}
+
+    /** token: 가맹점 화면의 열쇠. 조회만 하는 사람에게는 null */
+    public record Shop(String name, String token) {}
 
     private List<ServiceView> services() {
         ConfigSnapshot c = platform.config();
@@ -164,7 +173,8 @@ public class ApiController {
             ServiceState state = stopped != null ? going > 0 ? ServiceState.STOPPING : ServiceState.STOPPED : going > 0 ? ServiceState.RUNNING
                     : closed != null ? ServiceState.CLOSED : agents.isEmpty() ? ServiceState.NO_VEHICLE : platform.unlinked(id) ? ServiceState.NO_LINK : ServiceState.RUNNING;
             out.add(new ServiceView(id, String.valueOf(Docs.str(s, "metadata", "title")), Docs.str(s, "serviceType"), state, state == ServiceState.CLOSED ? closed : null, agents, going,
-                    trips.size(), trips.stream().filter(t -> t.state == Mission.TripState.COMPLETED).count(), next, lateMin(mine, trips)));
+                    trips.size(), trips.stream().filter(t -> t.state == Mission.TripState.COMPLETED).count(), next, lateMin(mine, trips),
+                    platform.shops().stream().filter(x -> x.serviceId().equals(id)).map(x -> new Shop(x.name(), viewer() ? null : x.token())).toList()));
         });
         return out;
     }
@@ -216,7 +226,7 @@ public class ApiController {
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
-                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList());
+                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList(), Stream.of("destination", "pickup", "via").filter(w -> (m.call != null || w.equals("destination")) && MissionEngine.canChange(m, w)).toList());
     }
 
     /** 보기만 하는 계정에는 문을 열 수 있는 코드도, 코드가 나오는 고객 화면의 열쇠도 주지 않는다 */
@@ -228,7 +238,15 @@ public class ApiController {
     private DeliveryView view(Mission m, Mission.Delivery d) {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
-                d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt);
+                d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt, orders(d));
+    }
+
+    private static List<OrderView> orders(Mission.Delivery d) {
+        List<Mission.StoreOrder> all = d.orders();
+        return IntStream.range(0, all.size()).mapToObj(i -> {
+            Mission.StoreOrder o = all.get(i);
+            return new OrderView(i, o.name, o.items, o.state, o.cookMin, o.readyAt, o.reason, o.loaded);
+        }).toList();
     }
 
     /** 요청의 출발지에서 목적지까지 지나갈 길. 노선 임무이면 null */
@@ -266,7 +284,7 @@ public class ApiController {
     private CallView view(Mission m, Mission.Call c) {
         if (c == null) return null;
         return new CallView(latLon(c.pickupX, c.pickupY), latLon(c.destX, c.destY), c.passengers, c.reservedAt != null, c.deadline, m.state.isFinal() ? null : platform.eta(m),
-                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt);
+                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt, c.onHold, c.endEarly);
     }
 
     /** 지도에 그릴 노선, 구역, 거점. 설정이 바뀔 때만 다시 부른다. */
@@ -306,7 +324,8 @@ public class ApiController {
             Map<String, Object> b = Docs.map(s, "robotDelivery");
             deliveries.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
                     "hubs", ConfigSnapshot.strings(b.get("hubs")).stream().map(h -> Map.of("id", h, "name", c.sites().get(h).get("name"))).toList(),
-                    "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods")));
+                    "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods"),
+                    "stores", Docs.maps(b, "stores").stream().map(x -> Map.of("id", x.get("id"), "name", x.get("name"), "at", latLon(Docs.map(x, "location")))).toList()));
         });
         List<Object> calls = new ArrayList<>(); // 호출을 받을 서비스
         c.services().forEach((id, s) -> {
@@ -374,6 +393,25 @@ public class ApiController {
                 r.temperature(), r.handoverMethod(), r.deadlineMin(), Boolean.TRUE.equals(r.noRecipient()))));
     }
 
+    /** accepts: 가맹점이 저절로 받아들이는 것을 시험할 때만 true */
+    public record StoreRequest(String serviceId, String store, String items, LatLon destination, String handoverMethod, Boolean accepts) {}
+
+    @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> order(@RequestBody StoreRequest r) {
+        return Map.of("missionId", platform.order(new DeliveryPlanner.Order(r.serviceId(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), Boolean.TRUE.equals(r.accepts()))));
+    }
+
+    /** cookMin: 조리 시간(분), reason: 받지 않는 까닭 */
+    public record StoreAnswer(Integer cookMin, String reason) {}
+
+    /** 전화로 들은 가맹점의 답을 운영자가 대신 넣는다 */
+    @PostMapping(path = "/missions/{id}/orders/{no}/{answer}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void answer(@PathVariable String id, @PathVariable int no, @PathVariable String answer, @RequestBody StoreAnswer q) {
+        if (answer.equals("accept")) platform.acceptOrder(id, no, q.cookMin());
+        else if (answer.equals("reject")) platform.rejectOrder(id, no, q.reason());
+        else throw new IllegalArgumentException("없는 답입니다: " + answer);
+    }
+
     public record RandomRequest(String serviceId) {}
 
     @PostMapping(path = "/deliveries/random", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -396,12 +434,21 @@ public class ApiController {
         return Map.of("missionId", platform.randomRelay(r.serviceId()));
     }
 
-    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00 */
-    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger) {}
+    /** what: destination, pickup, via */
+    public record ChangeRequest(String what, LatLon at) {}
+
+    /** 운영자가 진행 중인 요청의 접점을 바꾼다 */
+    @PostMapping(path = "/missions/{id}/change", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void change(@PathVariable String id, @RequestBody ChangeRequest r) {
+        platform.change(id, r.what(), point(r.at()), true);
+    }
+
+    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00. hold: 보낼 차량이 없으면 날 때까지 기다림 */
+    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger, Boolean hold) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> call(@RequestBody CallRequest r) {
-        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger()))));
+        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger())), Boolean.TRUE.equals(r.hold())));
     }
 
     @PostMapping(path = "/calls/random", consumes = MediaType.APPLICATION_JSON_VALUE)

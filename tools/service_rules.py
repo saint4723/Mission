@@ -214,6 +214,7 @@ def check_service(doc, registry, templates):
                 errs.append(f"robotDelivery.hubs: fleet/에 없는 거점 '{h}'")
             elif site.get("kind") != "robotBase":
                 errs.append(f"robotDelivery.hubs: '{h}'는 로봇 거점(robotBase)이 아님")
+        errs += _dup([s["id"] for s in block.get("stores") or []], "가맹점")
     tpl = block.get("template", DEFAULT_TEMPLATE[st])
     if tpl not in names:
         errs.append(f"{BLOCK[st]}.template: templates/에 없는 템플릿 '{tpl}'")

@@ -78,7 +78,7 @@ summary { cursor: pointer; font-weight: 600; }
 .track #status { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
 .track #when { margin: 4px 0 16px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .track #map { height: 320px; border: 1px solid var(--line); border-radius: 8px; }
-.track #codes { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.track #codes { list-style: none; margin: 12px 0 16px; padding: 0; display: grid; gap: 8px; }
 .track #codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
 .track #codes .code { font-size: 28px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 .track #codes img { width: 160px; image-rendering: pixelated; }
@@ -86,7 +86,13 @@ summary { cursor: pointer; font-weight: 600; }
 .track #messages li { padding: 8px 0; border-top: 1px solid #eceff3; }
 .track #messages time { margin-right: 10px; color: var(--soft); font-variant-numeric: tabular-nums; }
 .track h2 { font-size: 16px; margin: 0 0 8px; }
-.ask .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.track #shops { margin: 12px 0; }
+.track #shops textarea, .ask textarea { width: 100%; font: inherit; }
+.store .card { padding: 12px 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.store .items { white-space: pre-line; margin: 6px 0; font-size: 18px; }
+.store .code { font-size: 28px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+.store .actions input { width: 80px; }
+.ask .tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .ask .tabs button { padding: 12px; font-size: 16px; }
 .ask .tabs [aria-pressed=true] { border-color: var(--blue); color: var(--blue); font-weight: 700; box-shadow: inset 0 0 0 1px var(--blue); }
 .ask p { margin: 4px 0; }
