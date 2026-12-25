@@ -1,7 +1,7 @@
 // 작업 공간: 열린 파일 목록, 편집, 실행 취소, 검증 결과. 화면은 subscribe로 바뀜을 받는다.
 import { parseYaml, toText } from './yamlio.js';
 import { createValidator, buildContext } from './validate.js';
-import { sharedIds } from './rules.js';
+import { sharedIds, unreadRelayFiles } from './rules.js';
 import { suggestPath, setDataPrefixFrom } from './kinds.js';
 import { DEFAULT_ORIGIN, originFromSample, locationsIn, makeFrame } from './geo.js';
 
@@ -40,7 +40,8 @@ export const activeFile = () => state.files.find((f) => f.path === state.active)
 export const isDirty = (f) => f.isNew || f.text !== f.savedText;
 
 function revalidate() {
-  ctx = buildContext(state.files);
+  const unread = unreadRelayFiles(state.files);
+  ctx = buildContext(state.files.filter((f) => !unread.has(f)));
   const shared = sharedIds(state.files.filter((f) => !f.errors.length));
   for (const f of state.files) {
     f.issues = f.errors.length ? f.errors.map((msg) => ({ path: [], msg })) : validator ? [...validator.validate(f.doc, ctx), ...(shared.get(f.path) || [])] : [];

@@ -8,7 +8,10 @@ import { MapOrigin } from './common.jsx';
 import { newLockerSet, newRelayHubSet } from './newdocs.js';
 import { zoneAt } from './oddmatch.js';
 import { titleOf } from './kinds.js';
-import { METHOD_LABEL } from './rules.js';
+import { METHOD_LABEL, unreadRelayFiles } from './rules.js';
+import { siteFileOf, distanceText } from './sites.jsx';
+import { basesNear, shiftBases } from './follow.js';
+import { OldRelayFiles } from './oldrelay.jsx';
 
 const KINDS = {
   hub: { kind: 'RelayHubSet', list: 'hubs', word: '중계거점', prefix: 'HUB', make: newRelayHubSet },
@@ -29,10 +32,12 @@ const deg = (r) => Math.round((r * 180) / Math.PI);
 const rad = (d) => Math.round(((d * Math.PI) / 180) * 100) / 100;
 
 // 모든 파일의 항목을 { type, file, i, item }으로 편다
-const itemsOf = (type) =>
-  state.files
-    .filter((f) => f.doc?.kind === KINDS[type].kind && !f.errors.length)
+const itemsOf = (type) => {
+  const unread = unreadRelayFiles(state.files); // 플랫폼이 읽지 않는 파일은 고쳐도 소용없어 보이지 않는다
+  return state.files
+    .filter((f) => !unread.has(f) && f.doc?.kind === KINDS[type].kind && !f.errors.length)
     .flatMap((file) => (Array.isArray(file.doc[KINDS[type].list]) ? file.doc[KINDS[type].list] : []).map((item, i) => ({ type, file, i, item })).filter((x) => x.item && typeof x.item === 'object'));
+};
 
 const latLngOf = (loc) => frameFor(loc?.mapId || 'demo-map').latLngOf(loc);
 const asLatLon = (loc) => {
@@ -72,7 +77,8 @@ function renameItem({ type, file, i, item }, id) {
   }
 }
 
-export function RelayEditor() {
+export function RelayEditor({ onOpenSite }) {
+  const [follow, setFollow] = useState(null); // 옮긴 중계거점: { id, from 처음 위치, bases 그 옆에 있던 로봇 거점 id }
   const [sel, setSel] = useState(null); // { type, id }
   const [adding, setAdding] = useState(null); // { type, hub? } hub는 새 보관함을 이을 중계거점 id
   const [focus, setFocus] = useState(null);
@@ -106,7 +112,8 @@ export function RelayEditor() {
         ? { id, name: `새 중계거점 ${n}`, location, roadZone: zoneAt(location, zoneList(), 'road')?.id || '', sidewalkZone: walk || '', methods: ['direct'], capacity: 1 }
         : // 로봇은 보관함 남쪽 4 m에 서서 북쪽(보관함)을 본다. 실제 위치는 지도에서 옮긴다
           { id, name: `새 무인보관함 ${n}`, location, stopPoint: { ...frame.location(lat - 4 / 111320, lon), theta: 1.57 }, handoverModes: ['solutionLed'], compartments: [{ size: 'S', count: 4 }, { size: 'M', count: 4 }], ...(walk ? { zone: walk } : {}) };
-    const files = state.files.filter((f) => f.doc?.kind === k.kind && !f.errors.length);
+    const unread = unreadRelayFiles(state.files);
+    const files = state.files.filter((f) => f.doc?.kind === k.kind && !f.errors.length && !unread.has(f));
     const file = files.find((f) => f.path === target[type]) || files[0];
     if (file) edit((d) => (d[k.list] ||= []).push(item), file.path);
     else {
@@ -140,7 +147,25 @@ export function RelayEditor() {
   const drag = (key, lat, lon) => {
     const [type, id, field] = key.split('|');
     const x = all.find((y) => y.type === type && y.item.id === id);
-    if (x) edit((d) => (d[KINDS[type].list][x.i][field] = moved(x.item[field], lat, lon)), x.file.path);
+    if (!x) return;
+    const to = moved(x.item[field], lat, lon);
+    if (type === 'hub') moveHub(x, to);
+    else edit((d) => (d[KINDS[type].list][x.i][field] = to), x.file.path);
+  };
+  // 중계거점을 옮기고, 옆에 있던 로봇 거점도 옮길지 묻는다. 답하기 전에 또 옮기면 처음 위치부터의 거리로 센다
+  const moveHub = (x, to) => {
+    if (follow?.id !== x.item.id) {
+      const bases = basesNear(x.item.location).map((s) => s.id);
+      setFollow(bases.length ? { id: x.item.id, from: structuredClone(x.item.location), bases } : null);
+    }
+    edit((d) => (d.hubs[x.i].location = to), x.file.path);
+  };
+  const followHub = follow && hubs.find((x) => x.item.id === follow.id);
+  const followBases = followHub ? follow.bases.map((id) => context().registry.sites.get(id)).filter(Boolean) : [];
+  const followNow = () => {
+    const paths = shiftBases(follow.bases, follow.from, followHub.item.location);
+    setFollow(null);
+    notify(`${followBases.map((s) => s.name || s.id).join(', ')}도 옮겼습니다. ‘저장’을 눌러야 ${paths.join(', ')}에 반영됩니다.`, 'ok');
   };
 
   return (
@@ -159,6 +184,20 @@ export function RelayEditor() {
             중계거점 {hubs.length}곳 · 무인보관함 {lockers.length}곳
           </span>
         </div>
+        <OldRelayFiles />
+        {followBases.length > 0 && (
+          <div class="merge-box" role="status">
+            <span>
+              ‘{followHub.item.name || follow.id}’을 옮겼습니다. 옆에 있던 {followBases.map((s) => `‘${s.name || s.id}’`).join(', ')}도 같은 거리만큼 옮길까요?
+            </span>
+            <button class="small accent" onClick={followNow}>
+              함께 옮기기
+            </button>
+            <button class="small" onClick={() => setFollow(null)}>
+              로봇 거점은 그대로 두기
+            </button>
+          </div>
+        )}
         <MapView
           frame={frame}
           fitKey="relay"
@@ -185,7 +224,7 @@ export function RelayEditor() {
               ← 목록으로
             </button>
             {cur.type === 'hub' ? (
-              <HubForm x={cur} lockers={lockers} onOpen={(l) => pick(l, true)} onAddLocker={() => (setAdding({ type: 'locker', hub: cur.item.id }), setFocus({ key: Date.now(), loc: asLatLon(cur.item.location) }))} placing={!!adding?.hub} onRename={setSel} />
+              <HubForm x={cur} lockers={lockers} onOpen={(l) => pick(l, true)} onAddLocker={() => (setAdding({ type: 'locker', hub: cur.item.id }), setFocus({ key: Date.now(), loc: asLatLon(cur.item.location) }))} placing={!!adding?.hub} onRename={setSel} onMove={(to) => moveHub(cur, to)} onOpenSite={onOpenSite} />
             ) : (
               <LockerForm x={cur} onRename={setSel} />
             )}
@@ -208,7 +247,8 @@ export function RelayEditor() {
 
 function List({ type, items, onPick, note, target, setTarget }) {
   const k = KINDS[type];
-  const files = state.files.filter((f) => f.doc?.kind === k.kind);
+  const unread = unreadRelayFiles(state.files);
+  const files = state.files.filter((f) => f.doc?.kind === k.kind && !unread.has(f));
   const usable = files.filter((f) => !f.errors.length);
   return (
     <section>
@@ -248,7 +288,7 @@ function List({ type, items, onPick, note, target, setTarget }) {
   );
 }
 
-function HubForm({ x, lockers, onOpen, onAddLocker, placing, onRename }) {
+function HubForm({ x, lockers, onOpen, onAddLocker, placing, onRename, onMove, onOpenSite }) {
   const h = x.item;
   const set = (fn) => edit((d) => fn(d.hubs[x.i]), x.file.path);
   const at = (...p) => issuesAt(x.file.issues, 'hubs', x.i, ...p);
@@ -270,7 +310,8 @@ function HubForm({ x, lockers, onOpen, onAddLocker, placing, onRename }) {
         <ItemIssues issues={at()} shown={['stop', 'methods', 'staffHours', 'operatingHours', 'lockers', 'id']} />
         <div class="grid">
           <Common x={x} set={set} at={at} onRename={onRename} />
-          <PositionFields label="PBV가 서는 위치" loc={h.location} onChange={(v) => set((d) => (d.location = v))} />
+          <PositionFields label="PBV가 서는 위치" loc={h.location} onChange={onMove} />
+          <NearestBase loc={h.location} onOpenSite={onOpenSite} />
           <ZoneField label="PBV가 들어오는 차도 구역" value={h.roadZone} loc={h.location} kind="road" onChange={(v) => set((d) => (d.roadZone = v))} />
           <ZoneField label="로봇이 들어오는 보도 구역" value={h.sidewalkZone} loc={h.location} kind="walk" onChange={(v) => set((d) => (d.sidewalkZone = v))} />
         </div>
@@ -452,6 +493,28 @@ function PositionFields({ label, loc, onChange }) {
         <Num step="any" value={r7(lon)} onChange={(v) => onChange(moved(loc, lat, v))} />
       </Field>
     </>
+  );
+}
+
+// 배송로봇이 출발하는 로봇 거점은 중계거점과 따로 있다. 얼마나 떨어졌는지 보여 주고 고치러 가게 한다
+function NearestBase({ loc, onOpenSite }) {
+  const near = loc && basesNear(loc, Infinity)[0];
+  if (!near) return null;
+  return (
+    <div class="field">
+      <span class="lbl">가장 가까운 로봇 거점</span>
+      <div class="btn-row">
+        <span>
+          {near.name || near.id} · {distanceText(metersBetween(loc, near.location))}
+        </span>
+        {siteFileOf(near.id) && (
+          <button class="small" onClick={() => onOpenSite(near.id)}>
+            로봇 거점 위치 고치기
+          </button>
+        )}
+      </div>
+      <span class="hint">배송로봇이 출발하는 곳입니다. 배송로봇 서비스에는 이 위치가 쓰입니다</span>
+    </div>
   );
 }
 

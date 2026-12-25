@@ -87,12 +87,12 @@ class ApiControllerTest {
         var inData = send("PUT", "/api/files", "{\"path\":\"YAML/services/new-svc.yaml\",\"text\":\"# 시험\\n\"}");
         assertEquals(200, inData.statusCode(), inData.body());
         assertEquals("# 시험\n", Files.readString(repo.resolve("YAML/services/new-svc.yaml")));
-        for (String path : new String[] {"relay-hubs/new-hubs.yaml", "lockers/new-lockers.yaml"}) {
+        for (String path : new String[] {"relay-hubs/new-hubs.yaml", "lockers/new-lockers.yaml", "YAML/relay-hubs/new-hubs.yaml", "YAML/lockers/new-lockers.yaml"}) {
             var r = send("PUT", "/api/files", "{\"path\":\"" + path + "\",\"text\":\"# 시험\\n\"}");
             assertEquals(200, r.statusCode(), r.body());
             assertEquals("# 시험\n", Files.readString(repo.resolve(path)));
         }
-        for (String bad : new String[] {"../evil.yaml", "templates/x.yaml", "services/../../x.yaml", "spec/schema/a.json", "YAML/templates/x.yaml", "YAML/lockers/x.yaml", "YAML/../x.yaml"}) {
+        for (String bad : new String[] {"../evil.yaml", "templates/x.yaml", "services/../../x.yaml", "spec/schema/a.json", "YAML/templates/x.yaml", "YAML/../x.yaml"}) {
             var r = send("PUT", "/api/files", "{\"path\":\"" + bad + "\",\"text\":\"x\"}");
             assertEquals(400, r.statusCode(), bad);
         }

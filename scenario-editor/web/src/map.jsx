@@ -55,7 +55,7 @@ export function MapView({ frame, fitKey, points = [], lines = [], polygons = [],
         html: `<span>${escapeHtml(p.label ?? '')}</span>`,
         iconSize: null,
       });
-      const mk = L.marker(ll(p.loc), { icon, draggable: !!p.draggable, title: p.title || '', keyboard: false, riseOnHover: true }).addTo(g);
+      const mk = L.marker(ll(p.loc), { icon, draggable: !!p.draggable, title: p.title || '', keyboard: false, riseOnHover: true, zIndexOffset: p.selected ? 1000 : 0 }).addTo(g);
       mk.on('click', (e) => {
         L.DomEvent.stopPropagation(e);
         if (cb.current.placing && cb.current.onMapClick) {

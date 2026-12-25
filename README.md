@@ -10,13 +10,13 @@
 | 태스크 | 템플릿의 `tasks` 항목. 실행 엔진이 분해·할당 | 실행 엔진 | 템플릿 안 |
 | 액션 | 태스크의 `actions`. VDA 5050 order로 변환 | 상호운용성 계층 | 템플릿 안 |
 | 노선 (Route) | 정류장 순서, 정차 시간, 경유 지점 | 운영자, 지도 담당 | `routes/` |
-| 중계거점 목록 (RelayHubSet) | 위치, 가능한 환적 방식, 현장요원 근무 시간, 연결된 무인보관함, 거점 보관 가능 여부, 접근 ODD, 동시 환적 수, 운영 시간, 최대 화물 크기 | 운영자, 지도 담당 | `relay-hubs/` |
-| 무인보관함 목록 (LockerSet) | 칸 크기, 인계 방식(솔루션 주도 / DR 주도), 정지 지점 | 운영자, 지도 담당 | `lockers/` |
+| 중계거점 목록 (RelayHubSet) | 위치, 가능한 환적 방식, 현장요원 근무 시간, 연결된 무인보관함, 거점 보관 가능 여부, 접근 ODD, 동시 환적 수, 운영 시간, 최대 화물 크기 | 운영자, 지도 담당 | `YAML/relay-hubs/` |
+| 무인보관함 목록 (LockerSet) | 칸 크기, 인계 방식(솔루션 주도 / DR 주도), 정지 지점 | 운영자, 지도 담당 | `YAML/lockers/` |
 | ODD 구역 (OddZoneSet) | 구역별 지도 다각형, 도로 종류, 제한 속도, 허용 시간대·날씨, 보도 폭·경사 | 운영자, 안전 담당 | `odd/` |
 | 서비스 설정 (ServiceConfig) | PBV 노선 서비스(노선·시간표·배차 간격), 호출형 DRT(합승 없는 문 앞 운행), 배송로봇 배송, 연계 배송(중계거점·환적 방식)의 운영 조건과 필요한 ODD | 서비스 운영자 | `services/` |
 | 차량 등록 (Fleet), 할당 (Assignment) | 차량·로봇과 운행 가능한 ODD, 기간·요일·시간대별 서비스 배정 | 운영자 | `fleet/`, `assignments/` |
 
-`routes/`, `odd/`, `fleet/`, `services/`, `assignments/`는 서비스 에디터의 저장 폴더인 `YAML/` 아래에 있습니다(예: `YAML/routes/`). 검사 도구는 저장소 최상위의 같은 이름 폴더도 함께 읽습니다.
+`routes/`, `odd/`, `fleet/`, `services/`, `assignments/`, `relay-hubs/`, `lockers/`는 서비스 에디터의 저장 폴더인 `YAML/` 아래에 있습니다(예: `YAML/routes/`). 검사 도구는 저장소 최상위의 같은 이름 폴더도 함께 읽습니다.
 
 문법은 JSON Schema(`spec/schema/`)로 정의하고 `tools/validate.py`로 검증합니다.
 
@@ -61,7 +61,7 @@
 | `robotBoarding` | 로봇 탑승: 배송로봇이 물품을 실은 채 PBV에 타고 내림 | — |
 | `direct` | 직접 환적: PBV와 배송로봇이 사람 없이 주고받음 | — |
 
-- 중계거점마다 쓸 수 있는 방식을 `methods`에 적습니다. 무인보관함은 `lockers/`에 따로 두고 거점의 `lockers`로 연결합니다.
+- 중계거점마다 쓸 수 있는 방식을 `methods`에 적습니다. 무인보관함은 `YAML/lockers/`에 따로 두고 거점의 `lockers`로 연결합니다.
 - 중계 템플릿은 `metadata.transferMethod`에 자기 환적 방식을 적고, 중계거점을 고르는 `relayHubRef` 입력을 둡니다. 거점마다 방식이 다르면 입력에 `transferMethod`를 따로 적습니다(무인보관함 경유의 도착지 거점은 `staffManual`).
   주문이 고른 거점이 그 방식을 지원하지 않거나, 고른 무인보관함이 그 거점에 연결되어 있지 않으면 검증에서 걸립니다.
 

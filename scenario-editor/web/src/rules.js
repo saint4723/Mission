@@ -46,13 +46,26 @@ export const SHARED = {
   LockerSet: [['lockers', '무인보관함']],
 };
 
+const yamlFirst = (f) => (f.path.startsWith('YAML/') ? 0 : 1);
+// 플랫폼이 읽지 않는 중계거점·보관함 파일: 종류와 문서 id가 같은 파일이 앞에(YAML/ 먼저) 있다. 돌려주는 값: 읽지 않는 파일 → 대신 읽는 파일
+export function unreadRelayFiles(files) {
+  const first = new Map();
+  const out = new Map();
+  for (const f of [...files].sort((a, b) => yamlFirst(a) - yamlFirst(b) || (a.path < b.path ? -1 : 1))) {
+    if (!['RelayHubSet', 'LockerSet'].includes(f.doc?.kind) || f.errors?.length) continue;
+    const k = `${f.doc.kind}/${f.doc.metadata?.id}`;
+    if (first.has(k)) out.set(f, first.get(k));
+    else first.set(k, f);
+  }
+  return out;
+}
+
 // 다른 파일과 겹치는 id. files: [{ path, doc }]. 돌려주는 값: 경로 → [{ path, msg, shared: { key, id, other } }]
 // 문서 id가 같은 파일은 플랫폼이 앞의 것(YAML/ 먼저)만 읽으므로 뒤의 것은 보지 않는다
 export function sharedIds(files) {
-  const first = (f) => (f.path.startsWith('YAML/') ? 0 : 1);
   const seen = new Set();
   const where = new Map(); // 종류/목록/id → [{ file, i }]
-  for (const f of [...files].sort((a, b) => first(a) - first(b) || (a.path < b.path ? -1 : 1))) {
+  for (const f of [...files].sort((a, b) => yamlFirst(a) - yamlFirst(b) || (a.path < b.path ? -1 : 1))) {
     const lists = SHARED[f.doc?.kind];
     if (!lists) continue;
     const doc = `${f.doc.kind}/${f.doc.metadata?.id}`;

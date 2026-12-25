@@ -1,8 +1,8 @@
 // 에디터가 다루는 문서 종류, 저장 폴더, 새 문서 틀
-// 설정 파일(노선·ODD·차량·서비스·할당)은 저장소 최상위와 YAML/ 아래 두 곳에서 모두 읽는다.
-// templates, examples, relay-hubs 등은 최상위에만 있다. 에디터 안의 경로는 실제 저장소 경로(YAML/services/x.yaml 등)다.
+// 설정 파일(노선·ODD·차량·서비스·할당·중계거점·보관함)은 저장소 최상위와 YAML/ 아래 두 곳에서 모두 읽는다.
+// templates, examples는 최상위에만 있다. 에디터 안의 경로는 실제 저장소 경로(YAML/services/x.yaml 등)다.
 export const DATA_DIR = 'YAML';
-export const CONFIG_FOLDERS = ['routes', 'odd', 'fleet', 'services', 'assignments'];
+export const CONFIG_FOLDERS = ['routes', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers'];
 const TOP_FOLDERS = ['routes', 'examples', 'templates', 'odd', 'fleet', 'services', 'assignments', 'relay-hubs', 'lockers'];
 export const FOLDERS = [...TOP_FOLDERS, ...CONFIG_FOLDERS.map((f) => `${DATA_DIR}/${f}`)];
 
@@ -78,9 +78,9 @@ export function suggestPath(doc) {
     case 'OddZoneSet':
       return `${dataPrefix}odd/${safe(m.id)}.yaml`;
     case 'RelayHubSet':
-      return `relay-hubs/${safe(m.id)}.yaml`;
+      return `${dataPrefix}relay-hubs/${safe(m.id)}.yaml`;
     case 'LockerSet':
-      return `lockers/${safe(m.id)}.yaml`;
+      return `${dataPrefix}lockers/${safe(m.id)}.yaml`;
     case 'MissionSpec':
       return `examples/${safe(doc.template?.name || 'order')}.${safe(m.id)}.yaml`;
     case 'MissionTemplate':
