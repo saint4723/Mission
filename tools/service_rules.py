@@ -60,7 +60,11 @@ def _docs(root, folder, kind):
 
 def load_registry(root):
     """저장소 전체의 ODD 구역·노선·거점·차량·서비스 설정 (참조 확인용)."""
-    sites, agents, services, zones, routes, hubs = {}, {}, {}, {}, {}, {}
+    sites, agents, services, zones, routes, hubs, lockers = {}, {}, {}, {}, {}, {}, {}
+    for doc in _docs(root, "lockers", "LockerSet"):
+        for lk in doc.get("lockers") or []:
+            if isinstance(lk, dict) and lk.get("id"):
+                lockers[lk["id"]] = lk
     for doc in _docs(root, "relay-hubs", "RelayHubSet"):
         for h in doc.get("hubs") or []:
             if isinstance(h, dict) and h.get("id"):
@@ -84,7 +88,7 @@ def load_registry(root):
         sid = (doc.get("metadata") or {}).get("id")
         if sid:
             services[sid] = doc
-    return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes, "relayHubs": hubs}
+    return {"sites": sites, "agents": agents, "services": services, "zones": zones, "routes": routes, "relayHubs": hubs, "lockers": lockers}
 
 
 # 여러 파일에 나누어 적어도 저장소 전체에서 하나뿐이어야 하는 id: (폴더, 문서 종류, 목록 이름, 부르는 말)
@@ -215,6 +219,7 @@ def check_service(doc, registry, templates):
             elif site.get("kind") != "robotBase":
                 errs.append(f"robotDelivery.hubs: '{h}'는 로봇 거점(robotBase)이 아님")
         errs += _dup([s["id"] for s in block.get("stores") or []], "가맹점")
+        errs += [f"robotDelivery.lockers: lockers/에 없는 무인보관함 '{lk}'" for lk in block.get("lockers") or [] if lk not in registry["lockers"]]
     tpl = block.get("template", DEFAULT_TEMPLATE[st])
     if tpl not in names:
         errs.append(f"{BLOCK[st]}.template: templates/에 없는 템플릿 '{tpl}'")

@@ -201,6 +201,7 @@ public class ConfigLoader {
             services.forEach((id, s) -> {
                 if ("relay-delivery".equals(s.get("serviceType"))) relayService(id, s, zones, hubs, templates);
                 else service(id, s, routes, zones, sites, templates);
+                ConfigSnapshot.strings(Docs.get(s, "robotDelivery", "lockers")).stream().filter(l -> !lockers.containsKey(l)).forEach(l -> error(s, "서비스 " + id, "없는 무인보관함 '" + l + "'"));
             });
             assignments.forEach((id, a) -> assignment(id, a, services, agents));
             services.forEach((id, s) -> unassigned(id, s, assignments));

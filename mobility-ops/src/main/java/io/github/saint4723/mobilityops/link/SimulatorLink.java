@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
@@ -12,9 +13,10 @@ import io.github.saint4723.mobilityops.PlatformProperties;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.road.RoadNetwork.Route;
 
-/** 가상 차량. 주문의 단계를 차례로 수행하며 상태를 보고한다. 시간은 advance로만 간다. */
+/** 가상 차량과 가상 무인보관함. 주문의 단계를 차례로 수행하며 상태를 보고한다. 시간은 advance로만 간다. */
 @Component
-public class SimulatorLink implements VehicleLink {
+public class SimulatorLink implements VehicleLink, LockerLink {
+    private final SimLockers lockers = new SimLockers(id -> person(id));
     static final int DOOR_SEC = 5;
     /** 화물을 싣거나 옮기는 시간, 수령인이 인증하고 꺼내는 시간, 로봇이 PBV에 타거나 내리는 시간 */
     static final int CARGO_SEC = 60;
@@ -111,7 +113,42 @@ public class SimulatorLink implements VehicleLink {
         return vehicles.containsKey(agentId);
     }
 
+    @Override
+    public boolean linked(String lockerId) {
+        return lockers.linked(lockerId);
+    }
+
+    @Override
+    public void expect(Access a) {
+        lockers.expect(a);
+    }
+
+    @Override
+    public void command(String accessId, LockerLink.Command c) {
+        lockers.command(accessId, c);
+    }
+
+    @Override
+    public VehicleState.Contact report(String accessId) {
+        return lockers.report(accessId);
+    }
+
+    @Override
+    public void forget(String accessId) {
+        lockers.forget(accessId);
+    }
+
+    /** 가상으로 움직일 무인보관함을 놓는다. */
+    public void placeLockers(Set<String> ids) {
+        lockers.place(ids);
+    }
+
+    private Person person(String missionId) {
+        return people.getOrDefault(missionId, Person.NORMAL);
+    }
+
     public void clear() {
+        lockers.clear();
         vehicles.clear();
         people.clear();
     }
@@ -171,7 +208,7 @@ public class SimulatorLink implements VehicleLink {
     public void waitUntil(String agentId, Instant until) {}
 
     @Override
-    public void command(String agentId, Command c) {
+    public void command(String agentId, VehicleLink.Command c) {
         Vehicle v = vehicles.get(agentId);
         if (v == null) return;
         switch (c) {
@@ -190,6 +227,12 @@ public class SimulatorLink implements VehicleLink {
             case TO_DEMAND -> v.form = VehicleState.Form.DEMAND;
             case OPEN -> {
                 if (v.meeting != null && v.meeting.openAt < 0) v.meeting.openAt = v.elapsed + DOOR_SEC;
+            }
+            case TRANSFER -> {
+                if (v.meeting == null || v.meeting.openAt >= 0) return;
+                v.meeting.openAt = v.elapsed + DOOR_SEC;
+                v.meeting.closing = true;
+                v.meeting.closeAt = v.meeting.openAt + HANDS_SEC + DOOR_SEC;
             }
             case STOP -> {
                 v.held = true;
@@ -222,6 +265,7 @@ public class SimulatorLink implements VehicleLink {
     }
 
     public void advance(double sec, Instant now, StateListener out) {
+        lockers.advance(sec);
         for (Vehicle v : vehicles.values()) {
             run(v, sec, now);
         }
@@ -303,7 +347,7 @@ public class SimulatorLink implements VehicleLink {
 
     /** 지금 단계의 접점에 나오는 사람 */
     private Person person(Vehicle v) {
-        Person p = people.getOrDefault(v.order.orderId().split("/")[0], Person.NORMAL);
+        Person p = person(v.order.orderId().split("/")[0]);
         return switch (v.order.steps().get(v.step).type()) {
             case HANDOVER, WAIT_PASSENGERS -> p == Person.SENDER_ABSENT ? Person.NORMAL : p;
             case LET_OFF -> p == Person.ABSENT && v.meeting != null && v.meeting.key.startsWith("via-") ? p : Person.NORMAL; // 경유지에서 문을 열지 않음

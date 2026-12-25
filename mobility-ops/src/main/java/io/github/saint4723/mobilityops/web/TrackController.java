@@ -1,11 +1,14 @@
 package io.github.saint4723.mobilityops.web;
 
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -26,7 +29,9 @@ import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
+import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
 import io.github.saint4723.mobilityops.mission.TemplateExpander;
 
 /** 고객이 자기 요청 하나만 보는 화면의 API. 짐작할 수 없는 열쇠(token)를 아는 사람만 볼 수 있고, 할 수 있는 일은 취소와, 가고 있거나 다 옮겼다고 알리는 것뿐이다. 받는 사람은 따로 받은 열쇠로 자기 코드만 본다. */
@@ -45,9 +50,9 @@ public class TrackController {
     public record Message(Instant at, String text) {}
 
     /** cancellable: 고객이 지금 취소할 수 있는지. due: 배송은 기한, 호출은 탑승 예정 시각. eta: 도착 예상. vehicle: 이 요청을 맡아 움직이는 차량이 있을 때만.
-     *  changes: 지금 바꿀 수 있는 것 (destination, pickup, via). choices: 고장 난 차량의 승객이 지금 고를 수 있는 것. codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
+     *  changes: 지금 바꿀 수 있는 것 (destination, pickup, via). lockers: 바꿀 때 고를 수 있는 빈 칸이 있는 무인보관함, 받는 곳에서 가까운 순서. choices: 고장 난 차량의 승객이 지금 고를 수 있는 것. codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
     public record Track(String title, boolean call, String status, boolean done, boolean cancellable, Instant now, Instant due, Instant eta, String vehicle, double[] vehicleAt, double[] pickup,
-                        double[] destination, List<Message> messages, List<Code> codes, String recipient, List<Mission.Choice> choices, List<String> changes, boolean riding, List<Order> orders, List<Shop> shops) {}
+                        double[] destination, List<Message> messages, List<Code> codes, String recipient, List<Mission.Choice> choices, List<String> changes, boolean riding, List<Order> orders, List<Shop> shops, List<Lockers.Offer> lockers) {}
 
     /** 가게에 낸 주문. moved: 따로 배달로 바뀐 주문의 고객 화면 열쇠. cancellable: 이 주문만 취소할 수 있는지 */
     public record Order(int no, String store, String items, Mission.StoreOrder.OrderState state, boolean loaded, String moved, boolean cancellable) {}
@@ -109,17 +114,18 @@ public class TrackController {
         return answer(token, d, platform::openByCustomer);
     }
 
-    /** what: destination, pickup, via */
-    public record Change(String what, Double lat, Double lon) {}
+    /** what: destination, pickup, via. locker: 자리 대신 고른 무인보관함 */
+    public record Change(String what, Double lat, Double lon, String locker) {}
 
     /** 내릴 곳이나 받는 곳, 탈 곳을 바꾸거나 경유지를 더한다. 받는 사람은 받는 곳만 바꿀 수 있다 */
     @PostMapping(path = "/api/track/{token}/change", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> change(@PathVariable String token, @RequestBody Change q) {
-        String id = q.what() == null || q.lat() == null || q.lon() == null ? null : platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && (token.equals(m.request().token) || forRecipient(m, token))).map(m -> m.id).findFirst().orElse(null));
+        boolean box = q.locker() != null;
+        String id = q.what() == null || !box && (q.lat() == null || q.lon() == null) ? null : platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && (token.equals(m.request().token) || forRecipient(m, token) && "destination".equals(q.what()))).map(m -> m.id).findFirst().orElse(null));
         if (id == null) return ResponseEntity.notFound().build();
-        double[] xy = ConfigSnapshot.FRAME.toXY(q.lat(), q.lon());
+        double[] xy = box ? null : ConfigSnapshot.FRAME.toXY(q.lat(), q.lon());
         try {
-            platform.change(id, q.what(), new DeliveryPlanner.Point(xy[0], xy[1]), false);
+            platform.change(id, q.what(), box ? null : new DeliveryPlanner.Point(xy[0], xy[1]), q.locker(), false);
             return ResponseEntity.ok(Map.of());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
@@ -155,12 +161,15 @@ public class TrackController {
         if (m.state.isFinal()) return List.of();
         List<Code> out = new ArrayList<>();
         m.contacts.forEach((key, c) -> {
-            boolean mine = key.equals(TemplateExpander.DESTINATION);
-            if ("app".equals(c.method) && c.phase == Mission.Contact.Phase.WAITING || c.staff || recipient && !mine || c.phase.compareTo(Mission.Contact.Phase.CONFIRMED) >= 0 || !key.equals(TemplateExpander.RETURN) && m.delivery != null && m.delivery.returning || m.call != null && key.equals(TemplateExpander.ALIGHTING) && !m.call.onboard) return;
+            boolean mine = key.equals(TemplateExpander.DESTINATION) || key.equals(Lockers.COLLECT);
+            if ("app".equals(c.method) && c.phase == Mission.Contact.Phase.WAITING || c.staff || recipient && !mine || c.phase.compareTo(Mission.Contact.Phase.CONFIRMED) >= 0 || !key.equals(TemplateExpander.RETURN) && !key.equals(Lockers.TAKE_BACK) && m.delivery != null && m.delivery.returning || m.call != null && key.equals(TemplateExpander.ALIGHTING) && !m.call.onboard) return;
             String[] text = switch (key) {
                 case TemplateExpander.PICKUP -> new String[] {"화물을 실을 때", "다 실었습니다"};
                 case TemplateExpander.DESTINATION -> new String[] {"화물을 받을 때", "다 꺼냈습니다"};
                 case TemplateExpander.RETURN -> new String[] {"돌아온 화물을 받을 때", "다 꺼냈습니다"};
+                case Lockers.DEPOSIT -> new String[] {m.delivery.from.place() + "에 넣을 때", "다 넣었습니다"};
+                case Lockers.COLLECT -> new String[] {m.delivery.to.place() + "에서 꺼낼 때 (" + until(m.delivery.to.keepUntil) + "까지)", "다 꺼냈습니다"};
+                case Lockers.TAKE_BACK -> new String[] {m.delivery.stored() == null ? "되찾을 때" : m.delivery.stored().place() + "에서 되찾을 때 (" + until(m.delivery.stored().keepUntil) + "까지)", "다 꺼냈습니다"};
                 case TemplateExpander.BOARDING -> new String[] {"탈 때", "모두 탔습니다"};
                 case TemplateExpander.ALIGHTING -> new String[] {"내릴 때", "모두 내렸습니다"};
                 case String s when s.startsWith(TemplateExpander.VIA) -> new String[] {"경유지에서", "다 타고 내렸습니다"};
@@ -169,6 +178,10 @@ public class TrackController {
             out.add(new Code(key, text[0], "qr".equals(c.method), c.code, c.phase == Mission.Contact.Phase.OPEN, text[1], c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.phase == Mission.Contact.Phase.ARRIVED && c.comingAt == null && !"app".equals(c.method), "app".equals(c.method) && c.phase == Mission.Contact.Phase.ARRIVED && !c.approved));
         });
         return out;
+    }
+
+    private static String until(Instant t) {
+        return DateTimeFormatter.ofPattern("M월 d일 HH:mm").format(t.atZone(RouteMissionPlanner.KST));
     }
 
     private Track view(Mission m, boolean recipient) {
@@ -180,8 +193,16 @@ public class TrackController {
         return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : platform.eta(m), v == null ? null : v.agentId(),
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
                 events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
-                recipient || m.delivery == null || done ? null : m.delivery.recipientToken, choices(m), Stream.of("destination", "pickup", "via").filter(w -> (m.call != null || w.equals("destination")) && MissionEngine.canChange(m, w)).toList(), m.call != null && m.call.onboard, recipient ? List.of() : orders(m),
-                recipient || !MissionEngine.canJoin(m) ? List.of() : platform.shops().stream().filter(s -> s.serviceId().equals(m.serviceId)).map(s -> new Shop(s.id(), s.name())).toList());
+                recipient || m.delivery == null || done ? null : m.delivery.recipientToken, choices(m), Stream.of("destination", "pickup", "via").filter(w -> (!recipient || w.equals("destination")) && MissionEngine.canChange(m, w)).toList(), m.call != null && m.call.onboard, recipient ? List.of() : orders(m),
+                recipient || !MissionEngine.canJoin(m) ? List.of() : platform.shops().stream().filter(s -> s.serviceId().equals(m.serviceId)).map(s -> new Shop(s.id(), s.name())).toList(), lockers(m));
+    }
+
+    /** 이 배송이 이미 쓰는 보관함은 뺀다 */
+    private List<Lockers.Offer> lockers(Mission m) {
+        Mission.Delivery d = m.delivery;
+        if (d == null || m.relay != null || !MissionEngine.canChange(m, "destination") && !MissionEngine.canChange(m, "pickup")) return List.of();
+        Set<String> own = d.cells().stream().map(c -> c.locker).collect(Collectors.toSet());
+        return platform.lockerOffers(m.serviceId, d.size, d.temperature, d.destX, d.destY).stream().filter(o -> !own.contains(o.id())).toList();
     }
 
     private static List<Order> orders(Mission m) {
@@ -242,7 +263,7 @@ public class TrackController {
         if (r.result != null) {
             return switch (r.result) {
                 case DELIVERED -> m.call != null ? "운행 완료" : "전달 완료";
-                case RETURNED -> "수령인이 없어 되가져감";
+                case RETURNED -> m.delivery.back != null || m.contacts.containsKey(Lockers.TAKE_BACK) ? "보내는 분이 되찾아 감" : "수령인이 없어 되가져감";
                 case NO_SHOW -> m.call != null ? "타지 않아 끝남" : "화물을 받지 못해 끝남";
                 case RECOVERED -> "현장에서 화물을 회수함";
                 case ALIGHTED -> "중간에 내림";
@@ -250,6 +271,11 @@ public class TrackController {
             };
         }
         if (m.held) return "잠시 멈춤";
+        if (m.contacts.containsKey(Lockers.RECOVER)) return "현장요원이 보관함에서 회수하는 중";
+        if (m.contacts.containsKey(Lockers.TAKE_BACK)) return "보관함에서 되찾아 가 주세요";
+        if (m.contacts.containsKey(Lockers.COLLECT)) return "보관함에 도착함. 꺼내 가 주세요";
+        if (m.contacts.containsKey(Lockers.DEPOSIT) && m.contacts.get(Lockers.DEPOSIT).phase != Mission.Contact.Phase.DONE) return "보관함에 넣기를 기다리는 중";
+        if (m.delivery != null && m.relay == null && m.delivery.from != null && m.delivery.from.full && m.tasks.getFirst().agentId == null) return "보관함에 맡김. 로봇을 기다리는 중";
         if (m.disposeFor != null) return "차량이 고장 나 조치하는 중";
         if (m.call != null && m.call.stranded && m.call.choice != Mission.Choice.REASSIGN) return m.call.choice == null ? "차량이 고장 남" : "고치기를 기다리는 중";
         if (m.state == Mission.State.REPLANNING) return "대신할 차량을 찾는 중";

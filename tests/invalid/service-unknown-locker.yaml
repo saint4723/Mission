@@ -1,0 +1,21 @@
+# 실패해야 함: 없는 무인보관함을 씀
+apiVersion: mission.platform/v1alpha1
+kind: ServiceConfig
+metadata:
+  id: bad-locker-service
+  title: 실패 시험
+serviceType: robot-delivery
+hours:
+  - days: [mon]
+    from: "10:00"
+    to: "18:00"
+area:
+  - { mapId: demo-map, x: 0, y: 0 }
+  - { mapId: demo-map, x: 100, y: 0 }
+  - { mapId: demo-map, x: 100, y: 100 }
+robotDelivery:
+  hubs: [base-naseong]
+  maxWeightKg: 20
+  sizes: [S]
+  handoverMethods: [pin]
+  lockers: [LK-NOWHERE]

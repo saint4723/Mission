@@ -306,6 +306,21 @@
             }
           }
         },
+        "lockers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/registryId"
+          },
+          "description": "보내는 분이 맡기고 받는 분이 찾는 무인보관함 (lockers/의 id). 없으면 문 앞 배송만 한다"
+        },
+        "lockerKeepHours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 168,
+          "default": 24,
+          "description": "무인보관함에 물품을 두는 시간. 지나면 현장요원이 회수한다"
+        },
         "template": {
           "$ref": "common.schema.json#/$defs/name",
           "description": "주문마다 임무를 만들 템플릿 (기본 robot-parcel-delivery)"

@@ -100,7 +100,7 @@ function drawChoices(choices) {
 
 /** 가는 도중에 바꾼다. 단추를 누르고 지도에서 새 자리를 고른다 */
 const CHANGE = { pickup: '탈 곳 바꾸기', destination: '내릴 곳 바꾸기', via: '경유지 더하기' };
-const nameOf = (what) => (what === 'destination' && !$('changes').dataset.call ? '받는 곳 바꾸기' : CHANGE[what]);
+const nameOf = (what) => ($('changes').dataset.call ? CHANGE[what] : what === 'destination' ? '받는 곳 바꾸기' : '보내는 곳 바꾸기');
 let changeable = null;
 function drawChanges(changes, call) {
   if (picking && !changes.includes(picking)) pick(null);
@@ -118,8 +118,25 @@ function drawChanges(changes, call) {
   }));
 }
 
+/** 지도 대신 고를 수 있는 무인보관함. 받는 곳에서 가까운 순서로 온다 */
+let lockers = '';
+function drawLockers(list) {
+  const now = JSON.stringify(list.map((l) => [l.id, l.name, l.free]));
+  if (now === lockers) return;
+  lockers = now;
+  $('locker').replaceChildren(new Option('무인보관함에서 고르기', ''), ...list.map((l) => new Option(`${l.name} (빈 칸 ${l.free})`, l.id)));
+}
+$('locker').onchange = async () => {
+  const what = picking, box = $('locker').value, name = $('locker').selectedOptions[0].textContent;
+  if (!what || !box) return;
+  pick(null);
+  if (confirm(`${name}: ${nameOf(what)}를 여기로 할까요?`)) await send('change', { what, locker: box }, $('locker'));
+};
+
 function pick(what) {
   picking = what;
+  $('locker').value = '';
+  $('lockerRow').hidden = !what || $('locker').options.length < 2;
   for (const b of $('changes').children) b.setAttribute('aria-pressed', String(b.dataset.what === what));
   $('picking').hidden = !what;
   $('picking').textContent = what ? `${nameOf(what)}: 지도에서 새 자리를 누르세요. 그만두려면 단추를 다시 누르세요.` : '';
@@ -183,6 +200,7 @@ async function load() {
   draw(t);
   drawCodes(t.codes);
   drawChoices(t.choices);
+  drawLockers(t.lockers);
   drawChanges(t.changes, t.call);
   drawOrders(t);
   $('share').hidden = !t.recipient;

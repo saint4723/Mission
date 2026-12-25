@@ -35,7 +35,8 @@ const FORMS = `
     <label id="svcRow">서비스 <select id="svc"></select></label>
     <label>픽업 <select id="hub"></select></label>
     <div id="orderRow" hidden><label>주문 내용 <input id="items" maxlength="300" value="시험 주문"></label><label class="check"><input id="accepts" type="checkbox" checked> 가맹점이 20초 뒤에 저절로 받아들임</label></div>
-    <div class="row"><span>수령지 <span id="destText" class="soft"></span></span><button id="pickDest" type="button"></button></div>
+    <label id="toLockerRow">받는 곳 <select id="toLocker"></select></label>
+    <div id="destRow" class="row"><span>수령지 <span id="destText" class="soft"></span></span><button id="pickDest" type="button"></button></div>
     <div class="pair">
       <label>무게(kg) <input id="weight" type="number" min="0.1" step="0.1" value="2" required></label>
       <label>기한(분) <input id="deadline" type="number" min="1" max="1440" value="60" required></label>
@@ -112,7 +113,10 @@ function fillRelay() {
 function fillDelivery() {
   const s = services.deliveries.find((x) => x.id === $('svc').value);
   if (!s) return;
-  options('hub', [...s.hubs, ...s.stores.map((x) => ({ id: 'store:' + x.id, name: `가맹점: ${x.name}` }))]);
+  options('hub', [...s.hubs, ...s.stores.map((x) => ({ id: 'store:' + x.id, name: `가맹점: ${x.name}` })), ...s.lockers.map((x) => ({ id: 'locker:' + x.id, name: `무인보관함: ${x.name}` }))]);
+  options('toLocker', [{ id: '', name: '문 앞 (지도에서 고름)' }, ...s.lockers]);
+  $('toLockerRow').hidden = !s.lockers.length;
+  $('toLocker').onchange?.();
   $('hub').onchange?.();
   options('size', s.sizes);
   options('temperature', s.temperatures, (x) => TEMPERATURE[x]);
@@ -175,11 +179,13 @@ export function requestForms(box) {
 
   $('svc').onchange = fillDelivery;
   $('hub').onchange = () => { $('orderRow').hidden = !$('hub').value.startsWith('store:'); };
+  $('toLocker').onchange = () => { $('destRow').hidden = !!$('toLocker').value; };
   $('delivery').onsubmit = async (e) => {
     e.preventDefault();
+    const box = $('hub').value.startsWith('locker:') ? $('hub').value.slice(7) : null, toLocker = $('toLocker').value || null, destination = toLocker ? null : dest.point();
     const shop = $('hub').value.startsWith('store:') ? $('hub').value.slice(6) : null;
-    const ok = shop ? await request('/orders', { serviceId: $('svc').value, store: shop, items: $('items').value, destination: dest.point(), handoverMethod: $('method').value, accepts: $('accepts').checked }, 'orderError') : await request('/deliveries', {
-      serviceId: $('svc').value, hub: $('hub').value, destination: dest.point(), weightKg: Number($('weight').value), size: $('size').value,
+    const ok = shop ? await request('/orders', { serviceId: $('svc').value, store: shop, items: $('items').value, destination, toLocker, handoverMethod: $('method').value, accepts: $('accepts').checked }, 'orderError') : await request('/deliveries', {
+      serviceId: $('svc').value, hub: box ? null : $('hub').value, fromLocker: box, toLocker, destination, weightKg: Number($('weight').value), size: $('size').value,
       temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value), noRecipient: $('noRecipient').checked,
     }, 'orderError');
     if (ok) dest.set(null);

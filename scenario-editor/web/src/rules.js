@@ -100,6 +100,7 @@ export function buildRegistry(docs) {
   const agents = new Map();
   const services = new Map();
   const relayHubs = new Map();
+  const lockers = new Map();
   for (const { doc } of docs) {
     if (!doc || typeof doc !== 'object') continue;
     if (doc.kind === 'Fleet') {
@@ -108,10 +109,11 @@ export function buildRegistry(docs) {
     }
     if (doc.kind === 'ServiceConfig' && doc.metadata?.id) services.set(doc.metadata.id, doc);
     if (doc.kind === 'RelayHubSet') for (const h of doc.hubs || []) if (h && h.id) relayHubs.set(h.id, h);
+    if (doc.kind === 'LockerSet') for (const l of doc.lockers || []) if (l && l.id) lockers.set(l.id, l);
     if (doc.kind === 'OddZoneSet') for (const z of doc.zones || []) if (z && z.id) zones.set(z.id, z);
     if (doc.kind === 'Route' && doc.metadata?.id) routes.set(doc.metadata.id, doc);
   }
-  return { sites, agents, services, zones, routes, relayHubs };
+  return { sites, agents, services, zones, routes, relayHubs, lockers };
 }
 
 const zoneRefs = (odd, registry, path) => ((odd && odd.zones) || []).filter((z) => !registry.zones.has(z)).map((z) => e(path, `odd/에 없는 ODD 구역 '${z}'`));
@@ -194,6 +196,7 @@ export function checkService(doc, registry, templateNames) {
       else if (site.kind !== 'robotBase') errs.push(e(['robotDelivery', 'hubs'], `'${h}'는 로봇 거점(robotBase)이 아님`));
     }
     errs.push(...dup(block.stores, '가맹점', ['robotDelivery', 'stores']));
+    for (const l of block.lockers || []) if (!registry.lockers.has(l)) errs.push(e(['robotDelivery', 'lockers'], `무인보관함 목록에 없는 보관함 '${l}'`));
   }
   const tpl = block.template || DEFAULT_TEMPLATE[st];
   if (!templateNames.has(tpl)) errs.push(e([BLOCK[st], 'template'], `templates/에 없는 템플릿 '${tpl}'`));

@@ -126,12 +126,12 @@ public final class TemplateExpander {
             for (int i = 0; i < t.steps.size(); i++) {
                 String key = switch (t.steps.get(i).type()) {
                     case LOAD -> m.contacts.containsKey(PICKUP) ? t.staffHours.isEmpty() ? null : "hub-" + t.id : PICKUP; // 무인보관함은 사람을 확인하지 않는다
-                    case DROP -> t.staffHours.isEmpty() ? null : "hub-" + t.id;
+                    case DROP -> t.staffHours.isEmpty() ? Lockers.FROM_ROBOT : "hub-" + t.id;
                     case HANDOVER -> DESTINATION;
                     default -> null;
                 };
                 if (key == null) continue;
-                m.contacts.put(key, key.equals(PICKUP) ? m.delivery.order != null ? Mission.Contact.of(m.delivery.order.name, true, "pin") : Mission.Contact.of("보내는 분", false, "pin") : key.equals(DESTINATION) ? Mission.Contact.of("받는 분", false, m.delivery.handoverMethod)
+                m.contacts.put(key, key.equals(Lockers.FROM_ROBOT) ? Mission.Contact.device() : key.equals(PICKUP) ? m.delivery.order != null ? Mission.Contact.of(m.delivery.order.name, true, "pin") : Mission.Contact.of("보내는 분", false, "pin") : key.equals(DESTINATION) ? Mission.Contact.of("받는 분", false, m.delivery.handoverMethod)
                         : Mission.Contact.of("현장요원", true, "pin"));
                 t.steps.set(i, t.steps.get(i).contact(key));
             }

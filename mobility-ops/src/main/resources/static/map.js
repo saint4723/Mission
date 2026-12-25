@@ -49,6 +49,7 @@ export async function drawMap(version, missions, onData, type = null) {
   for (const s of d.deliveries) {
     zones.push({ area: s.area, text: `${s.title} · 배송 구역`, color: '#1d6b3a' });
     L.polygon(s.area, { color: '#1d6b3a', weight: 1.5, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(base);
+    for (const l of s.lockers) L.circleMarker(l.at, { radius: 7, color: '#1d6b3a', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`무인보관함: ${l.name}`)).addTo(base);
     all.push(...s.area);
   }
   for (const s of d.calls) {
@@ -77,6 +78,12 @@ export async function drawMap(version, missions, onData, type = null) {
 
 /** 요청 한 건이 지나갈 길을 화면에 맞춘다 */
 export const showLine = (m) => map.fitBounds(L.latLngBounds(m.line).pad(0.25), { maxZoom: 16 });
+
+/** 지도에서 누른 자리에 그려진, 이 서비스의 무인보관함. 없으면 null */
+export function lockerAt(serviceId, at) {
+  const p = map.latLngToContainerPoint([at.lat, at.lon]);
+  return data?.deliveries.find((s) => s.id === serviceId)?.lockers.find((l) => map.latLngToContainerPoint(l.at).distanceTo(p) <= 12) ?? null;
+}
 
 let choosing = null; // 지도에서 자리를 고르기를 기다리는 것
 /** 지도를 한 번 눌러 자리를 고른다. 다시 부르거나 Esc를 누르면 앞의 것은 null로 끝난다 */
