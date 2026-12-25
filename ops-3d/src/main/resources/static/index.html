@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D 관제</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/lib/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map" aria-label="3D 지도"></div>
+  <aside aria-label="운행 상태">
+    <header>
+      <h1>3D 관제</h1>
+      <nav id="view" aria-label="볼 운행"></nav>
+    </header>
+    <div class="clock"><span id="date"></span> <b id="time"></b> <span id="speed" class="soft"></span></div>
+    <div id="kinds" class="buttons" role="group" aria-label="볼 서비스 종류"></div>
+    <div id="alerts" aria-live="polite"></div>
+    <h2 id="count">차량·로봇</h2>
+    <div id="vehicles"></div>
+  </aside>
+  <section id="detail" aria-label="고른 차량" hidden></section>
+  <div id="camera" class="buttons" role="group" aria-label="보는 각도">
+    <button id="tilt" type="button">위에서 보기</button>
+    <button id="whole" type="button">전체 보기</button>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
