@@ -71,6 +71,21 @@ class CustomerRequestTest extends PlatformTest {
         assertTrue(b.get("/api/track/" + m.request().token).body().contains("운행 완료"));
     }
 
+    /** 탈 곳을 고르면 설 수 있는 승차점을 추천한다. 부른 뒤에는 자기 화면의 열쇠로만 묻는다 */
+    @Test
+    void recommendsStopPoints() {
+        var p = ConfigSnapshot.FRAME.toLatLon(1500, 900);
+        String q = "?lat=" + p.lat() + "&lon=" + p.lon();
+        var out = b.get("/api/request/points" + q);
+        assertEquals(200, out.statusCode(), out.body());
+        assertTrue(out.body().contains("walkMin"), out.body());
+        var far = ConfigSnapshot.FRAME.toLatLon(9000, 9000);
+        assertEquals(400, b.get("/api/request/points?lat=" + far.lat() + "&lon=" + far.lon()).statusCode());
+        Mission m = made(ask("/api/request/calls", call(at(1500, 900), at(400, 700), 2)));
+        assertEquals(200, b.get("/api/track/" + m.request().token + "/points" + q).statusCode());
+        assertEquals(404, b.get("/api/track/none/points" + q).statusCode());
+    }
+
     @Test
     void theParcelGoesToTheServiceThatCanCarryIt() {
         Mission near = made(ask("/api/request/deliveries", parcel(at(300, 300), at(600, 400), 1)));

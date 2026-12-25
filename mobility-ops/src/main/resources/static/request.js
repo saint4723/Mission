@@ -1,5 +1,6 @@
 // 고객 요청 화면. 차량을 부르거나 물건을 보내고, 이 브라우저에서 넣은 요청의 상황을 모아 보여 준다.
 import { zoneLabels } from './zones.js';
+import { recommend, drawPoints, pointButtons } from './points.js';
 
 const $ = (id) => document.getElementById(id);
 const TEMPERATURE = { ambient: '상온', chilled: '냉장', frozen: '냉동' };
@@ -21,6 +22,8 @@ let info, kind = ['#delivery', '#order'].includes(location.hash) ? location.hash
 let next = 'from'; // 지도를 누르면 정해질 자리
 const spot = { from: null, to: null };
 const pins = {};
+/** 고른 자리마다 추천받은 승차점. 차량을 부를 때만 쓴다. at: 어느 자리에서 물은 것인지, list: 아직 모르면 null */
+const points = { from: null, to: null };
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -33,6 +36,7 @@ function el(tag, props = {}, ...kids) {
 const map = L.map('map', { zoomSnap: 0.5 }).setView([36.4801, 127.289], 14);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
 const areas = L.layerGroup().addTo(map);
+const pointLayer = L.layerGroup().addTo(map);
 const nameZones = zoneLabels(map);
 map.on('click', (e) => put(kind === 'order' ? 'to' : next, [e.latlng.lat, e.latlng.lng]));
 
@@ -67,8 +71,39 @@ function drawSpots() {
     pins[key] = L.marker(at, { icon: L.divIcon({ html: tag, className: '', iconSize: [0, 0] }), draggable: !(kind === 'order' && key === 'from'), keyboard: false }).addTo(map);
     pins[key].on('dragend', (e) => put(key, [e.target.getLatLng().lat, e.target.getLatLng().lng]));
   }
+  drawChoices();
   if (kind === 'order') next = 'to';
   $('hint').textContent = `지도를 눌러 ${k[next]}을 ${spot[next] ? '바꾸거나 표시를 끌어 옮기세요' : '정하세요'}.` + (kind !== 'call' && info.deliveries.lockers.length ? ' 문 앞 대신 무인보관함에서 맡기고 찾으려면 목록에서 고르세요.' : '');
+}
+
+/** 차량을 부를 때, 고른 자리에서 걸어갈 수 있는 승차점을 추천받아 고르게 한다 */
+function drawChoices() {
+  pointLayer.clearLayers();
+  for (const key of ['from', 'to']) {
+    const at = kind === 'call' ? spot[key] : null, box = $(key + 'Points');
+    box.hidden = !at;
+    if (!at) continue;
+    if (points[key]?.at !== at) findPoints(key, at);
+    const p = points[key], choose = (i) => {
+      p.chosen = i;
+      drawChoices();
+      map.fitBounds(L.latLngBounds([at, ...p.list.map((x) => x.at)]).pad(0.4), { maxZoom: 17 }); // 고른 자리 둘레를 보여 준다
+    };
+    box.setAttribute('aria-label', key === 'from' ? '탈 승차점' : '내릴 승차점');
+    box.replaceChildren(el('span', { textContent: key === 'from' ? '탈 승차점' : '내릴 승차점' }),
+      ...(p.list ? pointButtons(p.list, p.chosen, choose) : [el('span', { className: p.error ? 'WARN' : 'soft', textContent: p.error ?? '찾는 중' })]));
+    if (p.list) drawPoints(pointLayer, p.list, p.chosen, choose);
+  }
+}
+
+async function findPoints(key, at) {
+  const mine = points[key] = { at, list: null, chosen: 0 };
+  try {
+    mine.list = await recommend('/api/request/points', at);
+  } catch (x) {
+    mine.error = x instanceof TypeError ? '서버와 연결할 수 없습니다' : x.message;
+  }
+  if (points[key] === mine) drawChoices();
 }
 
 function drawAreas() {
@@ -161,7 +196,10 @@ $('hold').onclick = () => $('form').reportValidity() && ask(true);
 
 /** 요청을 보낸다. hold: 보낼 차량이 없으면 날 때까지 기다린다 */
 async function ask(hold) {
-  const at = (key) => spot[key] && { lat: spot[key][0], lon: spot[key][1] };
+  const at = (key) => {
+    const p = kind === 'call' && points[key]?.at === spot[key] ? points[key] : null, where = p?.list?.[p.chosen].at ?? spot[key];
+    return where && { lat: where[0], lon: where[1] };
+  };
   const shop = kind === 'order' && spot.from ? info.orders.shops[placeAt('from', spot.from)] : null;
   const body = kind === 'order' ? { service: shop?.service, store: shop?.id, items: $('items').value, destination: at('to'), toLocker: lockerOf('to'), handoverMethod: $('orderMethod').value } : kind === 'call'
     ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold, guardian: $('guardianOn').checked }

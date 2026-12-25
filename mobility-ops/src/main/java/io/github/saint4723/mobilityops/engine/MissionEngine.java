@@ -541,7 +541,7 @@ public class MissionEngine {
         }
         if (to == null) throw new IllegalArgumentException("바꿀 곳을 골라 주세요");
         DeliveryPlanner.Point p = to;
-        if (m.call != null) p = CallPlanner.stop(config, m.serviceId, to);
+        if (m.call != null) p = CallPlanner.spot(config, m.serviceId, to);
         else if (!Area.contains(Docs.maps(config.services().get(m.serviceId), "area"), to.x(), to.y())) throw new IllegalArgumentException("서비스 구역 밖입니다");
         else p = DeliveryPlanner.stop(config, m.serviceId, to);
         boolean door = m.delivery != null && (what.equals("pickup") ? m.delivery.from : m.delivery.to) != null; // 보관함에서 문 앞으로

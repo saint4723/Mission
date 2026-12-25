@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -47,7 +48,10 @@ import jakarta.servlet.http.HttpServletRequest;
 @RequestMapping("/api/request")
 public class RequestController {
     private final PlatformService platform;
+    /** 추천은 고르는 동안 여러 번 묻지만, 걷는 길을 구하느라 일이 많아 따로 막는다 */
+    private static final int POINTS_PER_MINUTE = 60;
     private final RequestGuard guard;
+    private final RequestGuard pointGuard = new RequestGuard(POINTS_PER_MINUTE);
 
     public RequestController(PlatformService platform, RequestGuard guard) {
         this.platform = platform;
@@ -149,6 +153,26 @@ public class RequestController {
     private static double[] latLon(Map<String, Object> loc) {
         GeoFrame.LatLon p = ConfigSnapshot.FRAME.latLonOf(loc);
         return new double[] {p.lat(), p.lon()};
+    }
+
+    /** 추천하는 승차점. walkM, walkMin: 고른 곳에서 걷는 거리(m)와 시간(분) */
+    public record StopPoint(double[] at, String name, int walkM, int walkMin) {
+        static StopPoint of(CallPlanner.StopPoint p) {
+            GeoFrame.LatLon at = ConfigSnapshot.FRAME.toLatLon(p.at().x(), p.at().y());
+            return new StopPoint(new double[] {at.lat(), at.lon()}, p.name(), p.walkM(), p.walkMin());
+        }
+    }
+
+    /** 타거나 내리려는 곳에서 걸어갈 수 있는 승차점을 가까운 순서로 */
+    @GetMapping("/points")
+    public ResponseEntity<?> points(@RequestParam double lat, @RequestParam double lon, HttpServletRequest from) {
+        if (!pointGuard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
+        Point p = point(new ApiController.LatLon(lat, lon));
+        ConfigSnapshot c = platform.read(platform::config);
+        String id = c == null ? null : c.services().entrySet().stream().filter(s -> "drt".equals(s.getValue().get("serviceType")) && Area.contains(Docs.maps(s.getValue(), "area"), p.x(), p.y()))
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+        if (id == null) throw new IllegalArgumentException("차량을 부를 수 있는 구역 밖입니다");
+        return ResponseEntity.ok(CallPlanner.recommend(c, id, p).stream().map(StopPoint::of).toList());
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각). hold: 보낼 차량이 없으면 날 때까지 기다림. guardian: 보호자에게 보여 줄 화면을 만듦 */

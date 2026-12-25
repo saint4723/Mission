@@ -177,7 +177,7 @@ function callCard(m, services) {
     c.onHold && !final ? el('div', { class: 'WARN', textContent: '보낼 차량이 없어 고객이 기다리는 중' }) : null,
     c.endEarly && !final ? el('div', { class: 'soft', textContent: '취소해 가까운 곳에 내려 주는 중' }) : null,
     c.stranded && !final ? el('div', { class: 'WARN', textContent: '승객이 고장 난 차량에서 기다리는 중' }) : null,
-    moved && !final ? el('div', { class: 'soft', textContent: `정차 금지 구역이라 ${moved} 옮김` }) : null,
+    moved && !final ? el('div', { class: 'soft', textContent: `설 수 있는 승차점으로 ${moved} 옮김` }) : null,
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     final || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
     contactList(m),

@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,14 @@ public final class RoadNetwork {
 
         double length() {
             return along[along.length - 1];
+        }
+
+        /** 시작 점에서 길을 따라 d만큼 간 곳 */
+        double[] at(double d) {
+            int i = 1;
+            while (i < along.length - 1 && along[i] < d) i++;
+            double size = along[i] - along[i - 1], k = size == 0 ? 0 : (d - along[i - 1]) / size;
+            return new double[] {x[i - 1] + (x[i] - x[i - 1]) * k, y[i - 1] + (y[i] - y[i - 1]) * k};
         }
 
         /** 이 방향으로 갈 수 있는 속도. 갈 수 없으면 0 */
@@ -153,6 +162,28 @@ public final class RoadNetwork {
     /** 이 모드로 다닐 수 있는 가장 가까운 길까지의 거리(m). FAR 안에 없으면 무한대 */
     public double offRoad(Mode m, double x, double y) {
         return access(m, x, y).stream().mapToDouble(Access::off).min().orElse(Double.POSITIVE_INFINITY);
+    }
+
+    /** 승객이 타고 내리게 설 수 있는 길의 제한 속도. 이보다 빠른 도로에는 세우지 않는다 (km/h) */
+    private static final double STOP_KPH = 60;
+    /** 갈림길에서 이만큼 떨어진 곳에 세운다 (m) */
+    private static final double CORNER = 15;
+    private static final double SAMPLE = 20;
+
+    /** (x, y)에서 직선으로 radius 안에 있는, 차량이 설 만한 차도 위의 자리들. 가까운 순서이다 */
+    public List<double[]> curbs(double x, double y, double radius) {
+        List<double[]> out = new ArrayList<>();
+        for (Access a : around(Mode.CAR, x, y, (int) Math.ceil(radius / CELL))) {
+            Edge e = edges[a.edge()];
+            if (a.off() > radius || Math.max(e.ahead, e.back) > STOP_KPH || e.length() < 2 * CORNER) continue;
+            double near = Math.clamp(a.along(), CORNER, e.length() - CORNER);
+            for (int k = (int) Math.ceil((CORNER - near) / SAMPLE); near + k * SAMPLE <= e.length() - CORNER; k++) {
+                double[] at = e.at(near + k * SAMPLE);
+                if (Math.hypot(at[0] - x, at[1] - y) <= radius) out.add(at);
+            }
+        }
+        out.sort(Comparator.comparingDouble(p -> Math.hypot(p[0] - x, p[1] - y)));
+        return out;
     }
 
     /** (x, y)에서 (tx, ty)로 가는 길. 어느 한쪽이라도 길에서 멀면 null */
@@ -261,10 +292,8 @@ public final class RoadNetwork {
                 int i = a <= b ? k : n - 1 - k;
                 if (e.along[i] > Math.min(a, b) && e.along[i] < Math.max(a, b)) to(e.x[i], e.y[i], v);
             }
-            int i = 1;
-            while (i < n - 1 && e.along[i] < b) i++;
-            double size = e.along[i] - e.along[i - 1], k = size == 0 ? 0 : (b - e.along[i - 1]) / size;
-            to(e.x[i - 1] + (e.x[i] - e.x[i - 1]) * k, e.y[i - 1] + (e.y[i] - e.y[i - 1]) * k, v);
+            double[] end = e.at(b);
+            to(end[0], end[1], v);
         }
 
         Route route() {

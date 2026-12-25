@@ -19,11 +19,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.github.saint4723.mission.core.GeoFrame;
 import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
+import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
@@ -112,6 +114,19 @@ public class TrackController {
     @PostMapping(path = "/api/track/{token}/open", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> open(@PathVariable String token, @RequestBody Declaration d) {
         return answer(token, d, platform::openByCustomer);
+    }
+
+    /** 부른 차량의 타거나 내릴 곳을 바꿀 때 고를 수 있는 승차점 */
+    @GetMapping("/api/track/{token}/points")
+    public ResponseEntity<?> points(@PathVariable String token, @RequestParam double lat, @RequestParam double lon) {
+        String service = platform.read(() -> platform.missions().stream().filter(m -> m.call != null && !m.state.isFinal() && token.equals(m.request().token)).map(m -> m.serviceId).findFirst().orElse(null));
+        if (service == null) return ResponseEntity.notFound().build();
+        double[] xy = ConfigSnapshot.FRAME.toXY(lat, lon);
+        try {
+            return ResponseEntity.ok(CallPlanner.recommend(platform.read(platform::config), service, new DeliveryPlanner.Point(xy[0], xy[1])).stream().map(RequestController.StopPoint::of).toList());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
     }
 
     /** what: destination, pickup, via. locker: 자리 대신 고른 무인보관함 */
