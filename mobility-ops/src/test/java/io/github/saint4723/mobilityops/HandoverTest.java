@@ -202,4 +202,91 @@ class HandoverTest extends PlatformTest {
         assertEquals(Result.DELIVERED, m.call.result, log());
         assertEquals(2, count(m, "authenticated", EventLog.Level.INFO) - 1);
     }
+
+    // ---------- 대기 초과와 취소 ----------
+
+    @Test
+    void someoneOnTheWayGetsMoreTimeOnce() {
+        Mission m = deliver("pin", true);
+        Contact dest = m.contacts.get("destination");
+        until(dest, Phase.ARRIVED);
+        var first = dest.waitUntil;
+        assertEquals(first, dest.arrivedAt.plusSeconds(600));
+        assertTrue(track(m.delivery.recipientToken).codes().getFirst().canCome());
+        assertEquals(200, tracks.coming(m.delivery.recipientToken, new TrackController.Declaration("destination")).getStatusCode().value());
+        assertFalse(track(m.delivery.recipientToken).codes().getFirst().canCome());
+        platform.advance(610);
+        assertEquals(first.plusSeconds(300), dest.waitUntil, log());
+        assertFalse(m.delivery.noShow);
+        platform.advance(300);
+        assertTrue(m.delivery.noShow, log());
+        finish(m);
+        assertEquals(Result.RETURNED, m.delivery.result);
+        assertEquals(Mission.State.COMPLETED, m.state);
+    }
+
+    @Test
+    void theOperatorCanMakeItWaitLonger() {
+        Mission m = deliver("pin", true);
+        assertThrows(IllegalArgumentException.class, () -> platform.extendWait(m.id));
+        Contact dest = m.contacts.get("destination");
+        until(dest, Phase.ARRIVED);
+        var first = dest.waitUntil;
+        platform.extendWait(m.id);
+        platform.extendWait(m.id);
+        assertEquals(first.plusSeconds(600), dest.waitUntil);
+        platform.restartForTest();
+        assertEquals(first.plusSeconds(600), find(m.id).contacts.get("destination").waitUntil);
+    }
+
+    @Test
+    void nobodyToLoadEndsTheMission() {
+        Mission m = deliver("pin", false);
+        platform.person(m.id, Person.SENDER_ABSENT);
+        finish(m);
+        assertEquals(Result.NO_SHOW, m.delivery.result, log());
+        assertEquals(Mission.State.COMPLETED, m.state);
+        assertFalse(m.delivery.loaded);
+        assertEquals("화물을 받지 못해 끝남", track(m.request().token).status());
+        assertEquals(1, count(m, "senderNoShow", EventLog.Level.WARN));
+        assertFalse(engine.busy("DR-01"));
+    }
+
+    @Test
+    void cancellingWhileLoadingWaitsAndThenBringsItBack() {
+        Mission m = deliver("pin", false);
+        until(m.contacts.get("pickup"), Phase.OPEN);
+        platform.cancelByCustomer(m.id);
+        assertNull(m.delivery.result);
+        assertFalse(track(m.request().token).cancellable());
+        until(m.contacts.get("pickup"), Phase.DONE);
+        platform.advance(2);
+        assertTrue(m.cancelled, log());
+        finish(m);
+        assertEquals(Mission.State.CANCELLED, m.state);
+        assertEquals(Result.RETURNED, m.delivery.result);
+        assertTrue(events.after(0).stream().anyMatch(e -> e.type().equals("customerCancel") && e.message().contains("화물을 실은 뒤")), log());
+    }
+
+    @Test
+    void cancellingDuringTheLastHandoverIsTooLate() {
+        Mission m = deliver("pin", false);
+        until(m.contacts.get("destination"), Phase.OPEN);
+        platform.cancelByCustomer(m.id);
+        finish(m);
+        assertEquals(Result.DELIVERED, m.delivery.result);
+        assertEquals(Mission.State.COMPLETED, m.state);
+        assertEquals(1, count(m, "cancelRefused", EventLog.Level.INFO));
+        assertTrue(track(m.request().token).messages().stream().anyMatch(x -> x.text().contains("취소하지 못했습니다")));
+    }
+
+    @Test
+    void cancellingWhileBoardingIsTooLateOnceTheyAreIn() {
+        Mission m = find(platform.call(new CallPlanner.Request("drt-sejong-north", new Point(1500, 900), new Point(400, 700), 2, null)));
+        until(m.contacts.get("boarding"), Phase.OPEN);
+        platform.cancelByCustomer(m.id);
+        finish(m);
+        assertEquals(Result.DELIVERED, m.call.result);
+        assertEquals(1, count(m, "cancelRefused", EventLog.Level.INFO));
+    }
 }

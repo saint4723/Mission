@@ -86,7 +86,7 @@ public class ApiController {
                               List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts) {}
 
     /** 사람과 만나 화물을 넘기거나 태우는 곳. code: 현장요원이나 거점 직원이 쓸 코드. 고객의 코드는 보이지 않는다 */
-    public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, String code) {}
+    public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, Instant waitUntil, String code) {}
 
     /** at: 화물이 차량이 아니라 중계거점이나 보관함에 있을 때 그 이름. ridingIn: 화물을 실은 로봇이 타고 있는 PBV */
     public record RelayView(String method, String methodName, List<String> hubs, List<String> agents, String holder, String at, String ridingIn) {}
@@ -158,7 +158,7 @@ public class ApiController {
         }
         for (Mission m : missions) {
             Mission.Request r = m.request();
-            if (r == null || m.state.isFinal() || r.result != null || m.call != null && m.call.boardedAt != null || m.delivery != null && m.delivery.noShow) continue;
+            if (r == null || m.state.isFinal() || r.result != null || m.call != null && m.call.boardedAt != null || m.delivery != null && m.delivery.returning) continue;
             Instant arrived = m.call == null ? null : m.call.arrivedAt; // 차량이 와서 승객을 기다리는 중이면 도착한 때로 본다
             Instant at = arrived != null ? arrived : engine.eta(m);
             sec = Math.max(sec, Duration.between(r.deadline, at == null ? now : at).toSeconds());
@@ -196,7 +196,7 @@ public class ApiController {
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
-                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList());
+                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList());
     }
 
     /** 보기만 하는 계정에는 문을 열 수 있는 코드도, 코드가 나오는 고객 화면의 열쇠도 주지 않는다 */
@@ -420,6 +420,8 @@ public class ApiController {
             case "hold" -> platform.hold(id);
             case "resume" -> platform.resume(id);
             case "cancel" -> platform.cancel(id);
+            case "extend" -> platform.extendWait(id);
+            case "sender-absent" -> platform.person(id, SimulatorLink.Person.SENDER_ABSENT);
             case "forgets" -> platform.person(id, SimulatorLink.Person.FORGETS);
             case "leaves-open" -> platform.person(id, SimulatorLink.Person.LEAVES_OPEN);
             default -> throw new IllegalArgumentException("없는 명령: " + action);

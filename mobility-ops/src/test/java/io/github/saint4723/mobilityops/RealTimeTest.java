@@ -142,7 +142,7 @@ class RealTimeTest extends PlatformTest {
         platform.startService("robot-naseong");
         go("10:01"); // DR-01은 가상으로 연결되어 있어 요청을 받을 수 있다
         assertEquals(ServiceState.RUNNING, view("robot-naseong").state());
-        fleet.onState(new VehicleState("DR-02", 0, 0, 0, 80, VehicleState.Mode.IDLE, false, null, 0, null, platform.now(), null));
+        fleet.onState(new VehicleState("DR-02", 0, 0, 0, 80, VehicleState.Mode.IDLE, false, null, 0, platform.now(), null));
         assertEquals(Connection.REAL, platform.connection("DR-02"));
         go("10:02");
         assertEquals(Connection.DISCONNECTED, platform.connection("DR-02"));

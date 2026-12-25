@@ -44,7 +44,7 @@ public class Mission {
         public boolean released; // 서비스를 중지해 내려놓은 회차. 다시 시작하면 새 임무가 맡는다
     }
 
-    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이 나타나지 않은 것 */
+    /** 요청의 결과. DELIVERED는 화물을 전달했거나 승객이 내린 것, NO_SHOW는 승객이나 보내는 사람이 나타나지 않은 것 */
     public enum Result { DELIVERED, RETURNED, FAILED, NO_SHOW }
 
     /** 요청 한 건으로 만든 임무(배송, 호출)에 공통인 것 */
@@ -84,6 +84,10 @@ public class Mission {
         public Instant arrivedAt, openedAt, declaredAt, confirmedAt, doneAt;
         public Instant closingAt; // 닫으라고 명령한 때
         public String declaredBy; // 마쳤다고 알린 방법
+        public Instant waitUntil; // 이때까지 사람이 나오지 않으면 더 기다릴지 정한다
+        public int waitMin; // 늘린 것까지 기다리는 시간(분)
+        public int extended; // 늘린 횟수
+        public Instant comingAt; // 가고 있다고 답한 때
         public Boolean observed; // 장치가 감지했는지. 감지할 장치가 없으면 null
         public int wrong; // 틀린 코드를 받은 횟수
         public boolean told; // 지금 상태에서 풀어야 할 문제를 사람에게 알렸음
@@ -110,6 +114,14 @@ public class Mission {
             observed = null;
             wrong = 0;
         }
+
+        /** 다른 차량이 처음부터 다시 한다. 기다리는 시간도 새로 센다 */
+        public void anew() {
+            phase = Phase.WAITING;
+            waitUntil = comingAt = null;
+            waitMin = extended = 0;
+            restart();
+        }
     }
 
     /** 호출형 운행. 한 팀만 태운다 */
@@ -135,7 +147,8 @@ public class Mission {
         public String temperature;
         public String handoverMethod;
         public boolean loaded; // 화물이 로봇에 실려 있음
-        public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
+        public boolean noShow; // 수령인이 나오지 않았음
+        public boolean returning; // 수령인이 없거나 취소해 화물을 되돌리는 중이거나 되돌렸음
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
         public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
         public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
@@ -204,6 +217,8 @@ public class Mission {
     public State state = State.CREATED;
     public boolean held; // 운영자가 보류함
     public boolean cancelling; // 운영자가 취소하는 중이거나 취소했음
+    public String cancelBy; // 취소를 받았지만 인계 중이라 끝나기를 기다림 (operator, customer). 아니면 null
+    public boolean cancelled; // 화물을 실은 뒤에 취소해, 화물을 돌려주고 취소로 끝낸다
     public boolean withdrawn; // 시작하기 전에 설정이 바뀌어 새 임무로 대신함. 화면에는 보이지 않는다
     public boolean released; // 서비스를 중지해 떠난 회차까지만 운행함
     public String warning; // 계획 단계에서 발견한 문제 (차량 부족 등)

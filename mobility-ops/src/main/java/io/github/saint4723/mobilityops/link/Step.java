@@ -13,11 +13,11 @@ import java.time.Instant;
 public record Step(Type type, Double x, Double y, String label, String stopId, Double maxSpeedKph, Integer seconds, Instant until,
                    Integer trip, Mark mark, boolean home, String with, String contact) {
     /**
-     * LOAD는 직원이 화물을 싣고 확인할 때까지, HANDOVER는 수령인이 인증하고 꺼낼 때까지(최대 seconds초) 기다린다.
+     * LOAD는 직원이 화물을 싣고 확인할 때까지, HANDOVER는 수령인이 인증하고 꺼낼 때까지 기다린다.
      * UNLOAD는 반송한 화물을 직원이 꺼내는 것이다. DROP은 중계거점의 현장요원이나 무인보관함에 넘기는 것이다.
      * GIVE와 RECEIVE는 두 차량이 직접 주고받는 것, BOARD와 ALIGHT는 로봇이 PBV에 타고 내리는 것,
      * WAIT_BOARDED와 WAIT_ALIGHTED는 그동안 PBV가 문을 열고 기다리는 것이다.
-     * WAIT_PASSENGERS는 승객이 모두 탈 때까지 기다리는 것이다. 도착한 때와 until 가운데 늦은 때부터 seconds초가 지나도 타지 않으면 그만 기다린다.
+     * WAIT_PASSENGERS는 승객이 모두 탈 때까지 기다리는 것이다. 접점에서는 도착한 때와 until 가운데 늦은 때부터 seconds초가 지나면 플랫폼이 더 기다릴지 정한다.
      * LET_OFF는 승객이 모두 내릴 때까지 기다리는 것이다. contact가 있는 단계는 문을 여닫는 것까지 포함한다.
      */
     public enum Type {

@@ -99,7 +99,6 @@ class RelayTest extends PlatformTest {
         var p = fleet.state(pbv);
         assertEquals(p.x(), r.x(), 0.01);
         assertTrue(r.x() > 510, "PBV와 함께 움직임");
-        assertThrows(IllegalArgumentException.class, () -> platform.cancel(m.id));
         platform.close(); // 타고 가는 중에 서버가 꺼졌다 켜짐
         engine.clear();
         platform.restartForTest();
@@ -252,9 +251,40 @@ class RelayTest extends PlatformTest {
     }
 
     @Test
+    void cancelWaitsUntilTheRobotLeavesThePbv() {
+        Mission m = order(parcel("robotBoarding"));
+        while (m.relay.ridingIn == null) platform.advance(1);
+        platform.cancel(m.id);
+        assertFalse(m.state.isFinal());
+        assertThrows(IllegalArgumentException.class, () -> platform.cancel(m.id));
+        while (m.relay.ridingIn != null) platform.advance(1);
+        platform.advance(2);
+        assertTrue(m.cancelled, log());
+        until("13:30");
+        assertEquals(State.CANCELLED, m.state, log());
+        assertEquals(Result.RETURNED, m.delivery.result, log());
+        allHome();
+    }
+
+    @Test
+    void cancelInThePbvBringsTheParcelBack() {
+        Mission m = order(parcel("direct"));
+        while (m.relay.holder == null) platform.advance(1);
+        platform.advance(60);
+        String pbv = m.relay.holder;
+        platform.cancel(m.id);
+        until("12:30");
+        assertEquals(Result.RETURNED, m.delivery.result, log());
+        assertEquals(State.CANCELLED, m.state);
+        assertTrue(pbv.startsWith("PBV"));
+        allHome();
+    }
+
+    @Test
     void cancelReportsWhereTheParcelIs() {
         Mission m = order(parcel("staffManual"));
         while (m.relay.heldAt == null) platform.advance(1);
+        platform.advance(30); // 적재함을 닫을 때까지
         platform.cancel(m.id);
         assertEquals(State.CANCELLED, m.state);
         assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("서쪽 중계거점에 남아 있어")), log());

@@ -239,7 +239,7 @@ public final class TemplateExpander {
                         ? stop.getOrDefault("dwellSec", route.getOrDefault("defaultDwellSec", 30)) : eval(sec);
                 yield List.of(Step.act(Step.Type.DWELL, intOf(v), null, no));
             }
-            case "load" -> List.of(Step.act(Step.Type.LOAD, null, null, no));
+            case "load" -> List.of(Step.act(Step.Type.LOAD, waitSec(a), null, no));
             case "handover" -> List.of(Step.act("give".equals(Docs.str(a, "params", "role")) ? Step.Type.GIVE : Step.Type.RECEIVE, null, null, no));
             case "board" -> List.of(Step.act(Step.Type.BOARD, null, null, no));
             case "alight" -> List.of(Step.act(Step.Type.ALIGHT, null, null, no).at(Docs.num(meetingAt.get("x")), Docs.num(meetingAt.get("y"))));
@@ -249,11 +249,17 @@ public final class TemplateExpander {
                 default -> throw new IllegalArgumentException("지원하지 않는 waitFor: " + Docs.str(a, "params", "event"));
             }, null, null, no));
             // 넘길 곳(to)이 있으면 현장요원이나 보관함에, 없으면 수령인에게 건넨다
-            case "unload" -> Docs.get(a, "params", "to") != null ? List.of(Step.act(Step.Type.DROP, null, null, no))
+            case "unload" -> Docs.get(a, "params", "to") != null ? List.of(Step.act(Step.Type.DROP, waitSec(a), null, no))
                     : List.of(Step.act(Step.Type.HANDOVER, intOf(eval(Docs.get(a, "params", "waitMin"))) * 60, null, no));
             case "followRoute" -> trip(a, trip);
             default -> throw new IllegalArgumentException("지원하지 않는 액션: " + a.get("action"));
         };
+    }
+
+    /** 사람을 기다리는 시간(초). 정하지 않았으면 null */
+    private Integer waitSec(Map<String, Object> a) {
+        Object min = Docs.get(a, "params", "timeoutMin");
+        return min == null ? null : intOf(eval(min)) * 60;
     }
 
     /** 노선 한 회차. round-trip은 종점에서 돌아와 기점에서, loop는 첫 정류장으로 돌아와 끝난다. one-way는 빈 차로 기점에 돌아온다. */

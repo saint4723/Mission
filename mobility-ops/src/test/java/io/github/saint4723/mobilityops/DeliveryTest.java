@@ -187,13 +187,14 @@ class DeliveryTest extends PlatformTest {
     }
 
     @Test
-    void cancelSendsTheRobotHome() {
+    void cancelBringsTheParcelBack() {
         Mission m = order(parcel(2, null, 60, false));
         until("11:06");
+        assertTrue(m.delivery.loaded);
         platform.cancel(m.id);
-        assertEquals(State.CANCELLED, m.state);
-        assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("거점에서 내려야")));
         until("11:20");
+        assertEquals(State.CANCELLED, m.state);
+        assertEquals(Result.RETURNED, m.delivery.result);
         home(robot(m));
     }
 
