@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node test/rules.test.mjs && node --test test/crew.test.mjs"
+    "test": "node test/rules.test.mjs && node --test test/crew.test.mjs test/relay.test.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

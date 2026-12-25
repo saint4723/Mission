@@ -197,7 +197,7 @@ export function App() {
               <SharedIds file={f} />
             ))}
             <div class="screen-body">
-              <RelayEditor />
+              <RelayEditor onOpenSite={openSite} />
             </div>
           </div>
         )}
