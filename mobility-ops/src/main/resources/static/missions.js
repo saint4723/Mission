@@ -60,7 +60,7 @@ function deliveryCard(m, services) {
   const d = m.delivery;
   const now = m.tasks.find((x) => x.state === 'RUNNING' || x.state === 'ASSIGNED') || m.tasks.find((x) => x.state === 'WAITING');
   const agent = m.tasks[0].agentId;
-  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && !['FAILED', 'RECOVERED'].includes(d.result);
   const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && agent ? `, 도착 예상 ${t(d.eta)}` : '';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: m.title }),
@@ -92,7 +92,7 @@ function relayCard(m, services) {
     const next = mine.find((x) => x.state === 'WAITING');
     return `${a}: ${now ? now.title : next ? `다음 일 기다림 (${next.title})` : '맡은 일을 마침'}`;
   });
-  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && d.result !== 'FAILED';
+  const late = (d.result ? d.finishedAt : d.eta) > d.deadline && !['FAILED', 'RECOVERED'].includes(d.result);
   const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && m.relay.agents.length ? `, 도착 예상 ${t(d.eta)}` : '';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: m.title }),
@@ -120,7 +120,7 @@ function callCard(m, services) {
   const when = c.boardedAt ? `${t(c.boardedAt)} 탑승` + (c.result === 'DELIVERED' ? `, ${t(c.finishedAt)} 하차` : c.eta ? `, 하차 예상 ${t(c.eta)}` : '')
     : `${c.reserved ? '예약 ' : '탑승 예정 '}${t(c.deadline)}` + (c.eta ? `, 도착 예상 ${t(c.eta)}` : '');
   const state = !final ? (agent ? STATE[m.state] : c.reserved && m.state === 'PLANNED' ? '예약됨' : m.state === 'PLANNED' ? '차량 기다림' : STATE[m.state])
-    : c.result === 'NO_SHOW' ? '미탑승' : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
+    : c.result === 'NO_SHOW' ? '미탑승' : c.result === 'ALIGHTED' ? '중간에 하차' : m.state === 'COMPLETED' ? '운행 완료' : m.state === 'CANCELLED' ? '취소' : '운행 실패';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: `${m.title} (${c.passengers}명)` }), el('span', { class: 'state s-' + m.state, textContent: state })),
     ...flow(m, services),
@@ -139,7 +139,7 @@ const requestCard = (m, services) => (m.call ? callCard(m, services) : m.relay ?
 function stateOf(m) {
   const r = m.call || m.delivery;
   if (m.state === 'CANCELLED') return ['CANCELLED', STATE.CANCELLED];
-  if (r.result) return r.result === 'NO_SHOW' ? ['HELD', m.call ? '미탑승' : RESULT.NO_SHOW] : [RESULT_STATE[r.result], m.call ? (r.result === 'DELIVERED' ? '운행 완료' : '운행 실패') : RESULT[r.result]];
+  if (r.result) return r.result === 'NO_SHOW' ? ['HELD', m.call ? '미탑승' : RESULT.NO_SHOW] : [RESULT_STATE[r.result], m.call ? ({ DELIVERED: '운행 완료', ALIGHTED: '중간에 하차' }[r.result] ?? '운행 실패') : RESULT[r.result]];
   if (FINAL.includes(m.state)) return [m.state, STATE[m.state]];
   if (m.state !== 'PLANNED' && m.state !== 'CREATED') return [m.state, STATE[m.state]];
   return ['PLANNED', m.call?.reserved ? `${t(m.call.deadline)} 예약` : m.tasks.some((x) => x.agentId) ? STATE.PLANNED : '차량 기다림'];

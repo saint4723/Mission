@@ -25,6 +25,11 @@ public class SimulatorLink implements VehicleLink {
     /** 옮기는 것을 잊은 사람이 알림을 받고 옮기기까지, 덜 닫힌 문을 다시 닫기까지 걸리는 시간 */
     static final int FORGOT_SEC = 300, AJAR_SEC = 240;
 
+    /** 원격으로 다시 켜는 데 걸리는 시간 */
+    static final int RESTART_SEC = 30;
+    /** 오류 코드. 소프트웨어 장애는 다시 켜면 풀리고, 기계 장애는 사람이 가서 고쳐야 한다 */
+    public static final String SOFTWARE = "SW-01", HARDWARE = "HW-01";
+
     /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것, SENDER_ABSENT는 보내는 사람이 나오지 않는 것 */
     public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN, SENDER_ABSENT }
 
@@ -39,6 +44,10 @@ public class SimulatorLink implements VehicleLink {
         String ridingIn; // 타고 있는 PBV
         Route route; // 지금 단계에서 가는 길
         int leg; // 다음에 닿을 점
+        String code, diagnosis; // 장애의 오류 코드와 진단 정보
+        double restarting; // 다시 켜는 데 남은 시간(초)
+        Boolean restarted;
+        boolean manual;
         Meeting meeting; // 지금 단계의 접점. 접점이 없는 단계이면 null
     }
 
@@ -74,6 +83,11 @@ public class SimulatorLink implements VehicleLink {
             if (last != null) {
                 v.battery = last.batteryPct();
                 v.faulted = last.faulted();
+                if (last.maintenance() != null) {
+                    v.code = last.maintenance().code();
+                    v.diagnosis = last.maintenance().diagnosis();
+                    v.manual = last.maintenance().manual();
+                }
                 v.held = last.mode() == VehicleState.Mode.HELD;
                 v.lastOrderId = last.orderId();
                 v.step = last.stepIndex();
@@ -140,7 +154,10 @@ public class SimulatorLink implements VehicleLink {
         if (v == null) return;
         switch (c) {
             case HOLD -> v.held = true;
-            case RESUME -> v.held = false;
+            case RESUME -> {
+                v.held = false;
+                v.diagnosis = null;
+            }
             case CANCEL_ORDER -> {
                 v.order = null;
                 v.meeting = null;
@@ -149,6 +166,16 @@ public class SimulatorLink implements VehicleLink {
             case OPEN -> {
                 if (v.meeting != null && v.meeting.openAt < 0) v.meeting.openAt = v.elapsed + DOOR_SEC;
             }
+            case STOP -> {
+                v.held = true;
+                v.diagnosis = v.code == null ? "이상 없음" : v.code.startsWith("SW") ? "주행 소프트웨어 응답 없음, 구동부 정상" : "구동부 이상";
+            }
+            case RESTART -> {
+                v.restarting = RESTART_SEC;
+                v.restarted = null;
+            }
+            case ALLOW_MANUAL -> v.manual = true;
+            case END_MANUAL -> v.manual = false;
             case CLOSE -> {
                 if (v.meeting == null || v.meeting.closing) return;
                 v.meeting.closing = true;
@@ -157,11 +184,16 @@ public class SimulatorLink implements VehicleLink {
         }
     }
 
-    public void fault(String agentId, boolean on) {
+    /** @param code 고장 낼 때의 오류 코드. 고치면 null */
+    public void fault(String agentId, String code) {
         Vehicle v = vehicles.get(agentId);
         if (v == null) throw new IllegalArgumentException("없는 차량: " + agentId);
-        v.faulted = on;
-        if (!on) v.held = false;
+        v.faulted = code != null;
+        v.code = code;
+        v.diagnosis = null;
+        v.restarted = null;
+        v.restarting = 0;
+        if (code == null) v.held = false;
     }
 
     public void advance(double sec, Instant now, StateListener out) {
@@ -180,6 +212,16 @@ public class SimulatorLink implements VehicleLink {
 
     private void run(Vehicle v, double sec, Instant now) {
         v.speedKph = 0;
+        if (v.restarting > 0) {
+            v.restarting -= sec;
+            if (v.restarting > 0) return;
+            v.restarted = v.code == null || v.code.startsWith("SW");
+            if (v.restarted) {
+                v.faulted = false;
+                v.code = v.diagnosis = null;
+            }
+            return;
+        }
         if (v.faulted || v.held) return;
         if (v.order == null) {
             if (Math.hypot(v.x - v.agent.homeX(), v.y - v.agent.homeY()) < 1) {
@@ -304,6 +346,7 @@ public class SimulatorLink implements VehicleLink {
     private VehicleState state(Vehicle v, Instant now) {
         VehicleState.Mode m = v.faulted ? VehicleState.Mode.FAULT : v.held ? VehicleState.Mode.HELD
                 : v.order == null ? VehicleState.Mode.IDLE : v.speedKph > 0 ? VehicleState.Mode.MOVING : VehicleState.Mode.AT_STOP;
-        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, now, v.ridingIn, contact(v));
+        return new VehicleState(v.agent.id(), v.x, v.y, v.speedKph, v.battery, m, v.faulted, v.lastOrderId, v.step, now, v.ridingIn, contact(v),
+                v.code == null && v.diagnosis == null && v.restarted == null && !v.manual ? null : new VehicleState.Maintenance(v.code, v.diagnosis, v.restarted, v.manual, false));
     }
 }

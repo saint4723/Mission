@@ -5,6 +5,7 @@ import { watch, post } from './live.js';
 import { wireClock, showClock } from './clock.js';
 import { drawMap, drawCars, drawRequests } from './map.js';
 import { missionList, eventList } from './missions.js';
+import { incidentList, incidentKey } from './incidents.js';
 import { setPlaces, placesVersion } from './places.js';
 import { requestForms, fillRequests } from './requests.js';
 import { editButton, editorLine, folderOf, watchScenarios } from './editor.js';
@@ -113,7 +114,8 @@ function show() {
 
 const vehicle = (v) => el('div', { class: 'row line' },
   el('span', {}, el('b', { textContent: v.id }), ' ', el('span', { class: 'state s-' + v.mode, textContent: MODE[v.mode] })),
-  el('button', { type: 'button', class: 'operate', textContent: v.mode === 'FAULT' ? '수리' : '고장 내기', onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${v.mode === 'FAULT' ? 'repair' : 'fault'}`) }));
+  el('span', { class: 'actions operate' }, ...(v.mode === 'FAULT' ? [['repair', '수리', '바로 고칩니다']] : [['fault', '기계 고장', '현장에서 고쳐야 풀립니다'], ['fault-software', 'SW 고장', '원격 재기동으로 풀립니다']])
+    .map(([k, textContent, title]) => el('button', { type: 'button', textContent, title, onclick: () => post(`/vehicles/${encodeURIComponent(v.id)}/${k}`) }))));
 
 async function start() {
   await openPage();
@@ -131,6 +133,7 @@ async function start() {
   watch((s, events) => {
     live = s;
     showClock(s);
+    paint('incidents', incidentKey(s), () => incidentList(s));
     paint('vehicles', s.vehicles.map((v) => [v.id, v.mode]), () => s.vehicles.map(vehicle));
     paint('events', events.map((e) => e.seq), () => eventList(events));
     drawCars(s.vehicles);

@@ -123,13 +123,17 @@ class DeliveryTest extends PlatformTest {
         Mission m = order(parcel(2, null, 60, false));
         until("11:05");
         platform.fault(robot(m), true);
-        assertEquals(State.FAILED, m.state);
-        assertEquals(Result.FAILED, m.delivery.result);
+        assertEquals(State.REPLANNING, m.state); // 어떻게 할지 정할 때까지 기다린다
+        assertNull(m.delivery.result);
         assertFalse(happened("reassigned"));
         assertTrue(events.openAlerts().stream().anyMatch(a -> a.message().contains("회수")));
-        platform.fault(robot(m), false);
+        field(robot(m), "collect", "taken");
+        assertEquals(Result.RECOVERED, m.delivery.result);
+        assertEquals(State.FAILED, m.state);
+        platform.intervene(engine.incidents().open().getFirst().no, "done", "바퀴를 갈았음");
         until("11:20");
         home(robot(m));
+        assertTrue(engine.incidents().open().isEmpty());
     }
 
     @Test
@@ -140,6 +144,8 @@ class DeliveryTest extends PlatformTest {
             until("11:%02d".formatted(min));
             String broken = robot(m);
             platform.fault(broken, true);
+            until("12:20");
+            if (m.disposeFor != null) field(broken, "collect", "taken", "done");
             until("12:30");
             assertTrue(m.state.isFinal(), min + "분에 고장: " + m.state);
             assertNotNull(m.delivery.result, min + "분에 고장");

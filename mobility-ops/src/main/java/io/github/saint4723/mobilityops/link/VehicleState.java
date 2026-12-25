@@ -8,14 +8,26 @@ import java.time.Instant;
  * @param orderId   수행 중이거나 마지막으로 끝낸 주문
  * @param stepIndex 다음에 끝낼 단계 번호. 단계 수와 같으면 주문을 마친 것이다
  * @param ridingIn  이 로봇이 타고 있는 PBV. 타지 않았으면 null
+ * @param maintenance 장애와 원격 조치의 상태
  * @param contact   사람을 확인하는 단계를 하는 중이면 그 진행. 아니면 null
  */
 public record VehicleState(String agentId, double x, double y, double speedKph, double batteryPct, Mode mode, boolean faulted,
-                           String orderId, int stepIndex, Instant at, String ridingIn, Contact contact) {
+                           String orderId, int stepIndex, Instant at, String ridingIn, Contact contact, Maintenance maintenance) {
     /** 접점을 쓰지 않는 상태 */
     public VehicleState(String agentId, double x, double y, double speedKph, double batteryPct, Mode mode, boolean faulted, String orderId, int stepIndex, Instant at, String ridingIn) {
-        this(agentId, x, y, speedKph, batteryPct, mode, faulted, orderId, stepIndex, at, ridingIn, null);
+        this(agentId, x, y, speedKph, batteryPct, mode, faulted, orderId, stepIndex, at, ridingIn, null, null);
     }
+
+    /**
+     * 장애와 관제의 원격 조치에 대한 답. 아무 일도 없으면 null
+     *
+     * @param code      장애의 오류 코드
+     * @param diagnosis 원격 정지(STOP)한 뒤의 내부 진단 정보
+     * @param restarted 원격 재기동(RESTART)이 끝났으면 성공했는지, 하지 않았거나 하는 중이면 null
+     * @param manual    현장요원이 현장 조작부로 다룰 수 있는 상태인지
+     * @param unlocked  명령 없이 문이나 적재함의 잠금이 풀렸는지
+     */
+    public record Maintenance(String code, String diagnosis, Boolean restarted, boolean manual, boolean unlocked) {}
 
     /**
      * 지금 단계의 접점에서 벌어진 일. 단계가 끝나면 없어진다.
