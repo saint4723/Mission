@@ -17,6 +17,7 @@ import io.github.saint4723.mobilityops.config.ConfigLoader;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
+import io.github.saint4723.mobilityops.mission.Mission.StoreOrder;
 
 /** 배송 요청 한 건을 서비스 조건에 비추어 확인하고 배송로봇 임무로 만든다. 받을 수 없는 요청은 이유를 담아 거절한다. */
 @Component
@@ -24,6 +25,9 @@ public class DeliveryPlanner {
     /** 서비스 설정에 최소 배터리 항목이 없어 예시 주문(examples/)과 같은 값을 쓴다 */
     private static final int MIN_BATTERY_PCT = 30;
     private static final int MAX_DEADLINE_MIN = 24 * 60;
+    /** 고객은 음식의 무게를 모르므로 주문 하나를 이만큼으로 본다 */
+    private static final double ORDER_KG = 2;
+    private static final int ORDER_DEADLINE_MIN = 90, COOK_MIN = 15;
 
     public record Point(double x, double y) {}
 
@@ -34,7 +38,49 @@ public class DeliveryPlanner {
     public record Request(String serviceId, String hub, Point pickup, Point destination, Double weightKg, String size, String temperature,
                           String handoverMethod, Integer deadlineMin, boolean noRecipient) {}
 
+    /**
+     * 가맹점에 내는 주문
+     *
+     * @param simAccepts 가맹점이 저절로 받아들이는 것을 시험한다 (시뮬레이션)
+     */
+    public record Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts) {}
+
+    /** 가맹점 주문 한 건을 배달 임무로 만든다. 가맹점이 받아들일 때까지 로봇을 보내지 않는다. */
+    public Mission plan(ConfigSnapshot cfg, Order q, Instant now, int run, int no) {
+        StoreOrder o = storeOrder(cfg, q, now);
+        Map<String, Object> block = Docs.map(service(cfg, q.serviceId()), "robotDelivery");
+        List<String> sizes = ConfigSnapshot.strings(block.get("sizes"));
+        Request r = new Request(q.serviceId(), null, new Point(o.x, o.y), q.destination(), o.weightKg, List.of("S", "M", "L").stream().filter(sizes::contains).findFirst().orElseThrow(),
+                temperatures(block).getFirst(), q.handoverMethod(), ORDER_DEADLINE_MIN, false);
+        return plan(cfg, r, o, now, run, no);
+    }
+
+    /** 가맹점에 낼 주문. 받을 수 없으면 거절한다 */
+    public StoreOrder storeOrder(ConfigSnapshot cfg, Order q, Instant now) {
+        Map<String, Object> svc = service(cfg, q.serviceId());
+        Map<String, Object> store = Docs.maps(Docs.map(svc, "robotDelivery"), "stores").stream().filter(s -> s.get("id").equals(q.store())).findFirst().orElse(null);
+        require(store != null, "주문할 가게를 골라 주세요");
+        String items = q.items() == null ? "" : q.items().strip();
+        require(!items.isEmpty() && items.length() <= 300, "주문 내용을 300자 안으로 적어 주세요");
+        StoreOrder o = new StoreOrder();
+        o.store = q.store();
+        o.name = Docs.str(store, "name");
+        o.x = Docs.num(Docs.get(store, "location", "x"));
+        o.y = Docs.num(Docs.get(store, "location", "y"));
+        o.items = items;
+        o.weightKg = Math.min(ORDER_KG, Docs.num(Docs.get(svc, "robotDelivery", "maxWeightKg")));
+        o.askedAt = now;
+        o.cookMin = store.get("cookMin") instanceof Number n ? n.intValue() : COOK_MIN;
+        o.contact = TemplateExpander.PICKUP;
+        o.simAccepts = q.simAccepts();
+        return o;
+    }
+
     public Mission plan(ConfigSnapshot cfg, Request q, Instant now, int run, int no) {
+        return plan(cfg, q, null, now, run, no);
+    }
+
+    private Mission plan(ConfigSnapshot cfg, Request q, StoreOrder order, Instant now, int run, int no) {
         Map<String, Object> svc = service(cfg, q.serviceId());
         Map<String, Object> block = Docs.map(svc, "robotDelivery");
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
@@ -58,7 +104,7 @@ public class DeliveryPlanner {
         if (q.pickup() != null) {
             d.pickupX = q.pickup().x();
             d.pickupY = q.pickup().y();
-            d.pickupName = "픽업지";
+            d.pickupName = order == null ? "픽업지" : order.name;
         } else {
             require(q.hub() != null && ConfigSnapshot.strings(block.get("hubs")).contains(q.hub()), "픽업할 곳을 골라 주세요");
             Map<String, Object> hub = cfg.sites().get(q.hub());
@@ -78,12 +124,13 @@ public class DeliveryPlanner {
         d.handoverMethod = method;
         d.deadline = now.plus(Duration.ofMinutes(q.deadlineMin()));
         d.simNoRecipient = q.noRecipient();
+        d.order = order;
 
         Mission m = new Mission();
         m.run = run;
         m.id = "R" + run + "-" + q.serviceId() + "-D" + no;
         m.serviceId = q.serviceId();
-        m.title = "배송 " + no + "번";
+        m.title = (order == null ? "배송 " : "배달 ") + no + "번";
         m.startAt = now;
         m.delivery = d;
         m.serviceOdd = ConfigSnapshot.odd(Docs.map(svc, "odd"));

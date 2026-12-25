@@ -104,6 +104,7 @@ function serviceCard(x, r) {
     open || !r ? el('div', { class: 'detail' },
       el('div', { class: 'soft', textContent: [SERVICE[x.type] || x.type, x.route, ...x.hours.map((h) => `${days(h.days)} ${h.from}~${h.to}`)].filter(Boolean).join(', ') }),
       ...x.assigned.map((a) => el('div', { class: 'soft', textContent: `배정 ${a.agents.join(', ')} (${a.from}~${a.to})` })),
+      !SIMULATION && r?.shops.some((s) => s.token) ? el('div', { class: 'actions' }, ...r.shops.map((s) => el('a', { href: '/store.html#' + s.token, target: '_blank', rel: 'noopener', textContent: `${s.name} 가맹점 화면` }))) : null,
       x.notices.length ? el('ul', { class: 'WARN' }, ...x.notices.map((p) => el('li', { textContent: p.message }))) : null,
       targets.length ? null : el('div', { class: 'actions' }, editButton(saved.editor, x.file, x.title, '에디터에서 열기'))) : null);
 }

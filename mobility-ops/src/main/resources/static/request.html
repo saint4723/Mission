@@ -16,6 +16,7 @@
     <div class="tabs" role="group" aria-label="무엇을 할까요">
       <button id="tabCall" type="button">차량 부르기</button>
       <button id="tabDelivery" type="button">물건 보내기</button>
+      <button id="tabOrder" type="button" hidden>가게에서 주문</button>
     </div>
     <p id="clock" class="soft"></p>
     <p id="closed" class="WARN" role="status"></p>
@@ -35,6 +36,11 @@
         <label>보관 <select id="temperature"></select></label>
         <label>받을 때 확인 <select id="method"></select></label>
         <label>언제까지 <select id="deadline"><option value="60">1시간 안에</option><option value="90" selected>1시간 30분 안에</option><option value="120">2시간 안에</option><option value="180">3시간 안에</option></select></label>
+      </div>
+      <div id="orderFields" class="fields" hidden>
+        <label for="items">주문 내용</label>
+        <textarea id="items" rows="3" maxlength="300" required></textarea>
+        <label>받을 때 확인 <select id="orderMethod"></select></label>
       </div>
       <div id="error" class="ALERT" role="alert"></div>
       <button id="hold" type="button" hidden>차량이 날 때까지 기다리기 (30분까지)</button>

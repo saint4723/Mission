@@ -26,3 +26,6 @@ robotDelivery:
   handoverMethods: [pin, qr]
   handoverWaitMin: 10
   template: robot-parcel-delivery
+  stores:
+    - { id: snack, name: 나성분식, location: { mapId: demo-map, x: 300, y: 300 }, cookMin: 10 }
+    - { id: cafe, name: 나성카페, location: { mapId: demo-map, x: 450, y: 350 }, cookMin: 2 }

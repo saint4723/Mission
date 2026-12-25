@@ -164,6 +164,39 @@ public class Mission {
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
         public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
         public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
+        public StoreOrder order; // 가맹점에 낸 주문. 가게 주문이 아니면 null
+        public List<StoreOrder> joined = new ArrayList<>(); // 이 배달에 함께 받으려는 다른 가게의 주문
+
+        /** 처음 주문과 함께 받는 주문. 가게 주문이 아니면 비어 있다 */
+        public List<StoreOrder> orders() {
+            List<StoreOrder> out = new ArrayList<>();
+            if (order != null) out.add(order);
+            out.addAll(joined);
+            return out;
+        }
+    }
+
+    /** 가맹점에 낸 주문 하나. 가맹점이 받아들여야 로봇을 보낸다. */
+    public static class StoreOrder {
+        /** REQUESTED: 가맹점의 답을 기다림. CANCELLED: 고객이 취소했거나 따로 배달로 바뀜 */
+        public enum OrderState { REQUESTED, ACCEPTED, REJECTED, CANCELLED }
+
+        public String store; // 서비스 안의 가맹점 id
+        public String name;
+        public double x, y;
+        public String items; // 고객이 적은 주문 내용
+        public double weightKg;
+        public OrderState state = OrderState.REQUESTED;
+        public Instant askedAt;
+        public int cookMin; // 조리 시간(분). 받아들일 때 가맹점이 정한다
+        public Instant readyAt; // 조리가 끝날 때
+        public Instant callAt; // 이때부터 로봇을 찾는다. 조리가 끝날 때 닿게 한다
+        public String reason; // 받지 않은 까닭
+        public String contact; // 이 가게에서 싣는 접점
+        public boolean loaded;
+        public boolean lateNotified; // 답이 없거나 배차가 늦는다고 알렸음
+        public String movedTo; // 함께 받지 못해 따로 만든 배달의 고객 화면 열쇠
+        public boolean simAccepts; // 시뮬레이션: 가맹점이 저절로 받아들임
     }
 
     /** 연계 배송에서 화물이 거쳐 가는 길과 지금 있는 곳. delivery와 함께 있다 */

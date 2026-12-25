@@ -44,6 +44,12 @@ public class PlatformStore {
                 c.run(), Timestamp.from(c.now()), c.speed(), c.paused(), c.real(), c.started().toArray(String[]::new));
     }
 
+    /** 가맹점 화면의 열쇠. 없으면 만든다 */
+    public String storeKey(String serviceId, String storeId, String fresh) {
+        db.update("insert into store_key (service_id, store_id, token) values (?, ?, ?) on conflict (service_id, store_id) do nothing", serviceId, storeId, fresh);
+        return db.queryForObject("select token from store_key where service_id = ? and store_id = ?", String.class, serviceId, storeId);
+    }
+
     /** 끝나지 않은 임무와, since부터 시작한 임무 */
     public List<Mission> missions(int run, Instant since) {
         return db.query("select data from mission where run = ? and (start_at >= ? or state not in ('COMPLETED', 'FAILED', 'CANCELLED')) order by start_at, id",

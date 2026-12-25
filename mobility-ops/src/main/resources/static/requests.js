@@ -24,6 +24,7 @@ const FORMS = `
   <form id="delivery" class="request">
     <label id="svcRow">서비스 <select id="svc"></select></label>
     <label>픽업 <select id="hub"></select></label>
+    <div id="orderRow" hidden><label>주문 내용 <input id="items" maxlength="300" value="시험 주문"></label><label class="check"><input id="accepts" type="checkbox" checked> 가맹점이 20초 뒤에 저절로 받아들임</label></div>
     <div class="row"><span>수령지 <span id="destText" class="soft"></span></span><button id="pickDest" type="button"></button></div>
     <div class="pair">
       <label>무게(kg) <input id="weight" type="number" min="0.1" step="0.1" value="2" required></label>
@@ -98,7 +99,8 @@ function fillRelay() {
 function fillDelivery() {
   const s = services.deliveries.find((x) => x.id === $('svc').value);
   if (!s) return;
-  options('hub', s.hubs);
+  options('hub', [...s.hubs, ...s.stores.map((x) => ({ id: 'store:' + x.id, name: `가맹점: ${x.name}` }))]);
+  $('hub').onchange?.();
   options('size', s.sizes);
   options('temperature', s.temperatures, (x) => TEMPERATURE[x]);
   options('method', s.handoverMethods, (x) => METHOD[x]);
@@ -159,9 +161,11 @@ export function requestForms(box) {
   map.on('click', (e) => picking?.set(e.latlng));
 
   $('svc').onchange = fillDelivery;
+  $('hub').onchange = () => { $('orderRow').hidden = !$('hub').value.startsWith('store:'); };
   $('delivery').onsubmit = async (e) => {
     e.preventDefault();
-    const ok = await request('/deliveries', {
+    const shop = $('hub').value.startsWith('store:') ? $('hub').value.slice(6) : null;
+    const ok = shop ? await request('/orders', { serviceId: $('svc').value, store: shop, items: $('items').value, destination: dest.point(), handoverMethod: $('method').value, accepts: $('accepts').checked }, 'orderError') : await request('/deliveries', {
       serviceId: $('svc').value, hub: $('hub').value, destination: dest.point(), weightKg: Number($('weight').value), size: $('size').value,
       temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value), noRecipient: $('noRecipient').checked,
     }, 'orderError');

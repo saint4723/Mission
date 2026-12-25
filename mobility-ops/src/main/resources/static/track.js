@@ -135,17 +135,22 @@ async function picked(at) {
   if (confirm(`${nameOf(what)}: 고른 자리로 할까요?`)) await send('change', { what, lat: at.lat, lon: at.lng }, button);
 }
 
+/** 성공하면 서버의 답, 아니면 null */
 async function send(what, body, button) {
+  let got = null;
   const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
   button.disabled = true;
   try {
     const r = await fetch(`/api/track/${encodeURIComponent(location.hash.slice(1))}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf }, body: JSON.stringify(body) });
-    $('error').textContent = r.ok ? '' : (await r.json().catch(() => ({}))).error || `처리하지 못했습니다 (${r.status})`;
+    const answer = await r.json().catch(() => ({}));
+    if (r.ok) got = answer;
+    $('error').textContent = r.ok ? '' : answer.error || `처리하지 못했습니다 (${r.status})`;
   } catch {
     $('error').textContent = '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.';
   }
   button.disabled = false;
   await load();
+  return got;
 }
 
 async function load() {
@@ -166,6 +171,7 @@ async function load() {
     drawCodes([]);
     drawChoices([]);
     drawChanges([], false);
+    drawOrders({ orders: [], shops: [] });
     clearInterval(timer);
     return;
   }
@@ -178,6 +184,7 @@ async function load() {
   drawCodes(t.codes);
   drawChoices(t.choices);
   drawChanges(t.changes, t.call);
+  drawOrders(t);
   $('share').hidden = !t.recipient;
   if (t.recipient) $('recipient').href = '/track.html#' + t.recipient;
   $('messages').replaceChildren(...t.messages.toReversed().map((m) => {
@@ -191,6 +198,66 @@ async function load() {
   $('cancel').dataset.riding = t.riding ? '1' : '';
   if (t.done) clearInterval(timer);
 }
+
+/** 가게에 낸 주문과, 더 주문할 수 있는 가게 */
+const ORDER = { REQUESTED: '가게의 답을 기다림', ACCEPTED: '준비하는 중', REJECTED: '가게가 받지 못함', CANCELLED: '취소됨' };
+let ordered = '', open = '';
+function drawOrders({ orders, shops }) {
+  const now = JSON.stringify(orders);
+  if (now !== ordered) {
+    ordered = now;
+    $('orders').replaceChildren(...orders.map((o) => {
+      const li = document.createElement('li');
+      li.append(`${o.store}: ${o.items} (${o.moved ? '따로 배달' : o.loaded ? '실었음' : ORDER[o.state]}) `);
+      if (o.moved) {
+        const a = document.createElement('a');
+        a.href = '/track.html#' + o.moved;
+        a.textContent = '따로 오는 배달 보기';
+        li.append(a);
+      }
+      if (o.cancellable) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = '이 주문 취소';
+        b.onclick = () => send('orders/cancel', { no: o.no }, b);
+        li.append(b);
+      }
+      return li;
+    }));
+  }
+  $('shops').hidden = !shops.length;
+  if (JSON.stringify(shops) === open) return;
+  open = JSON.stringify(shops);
+  $('shop').replaceChildren(...shops.map((s) => new Option(s.name, s.id)));
+}
+
+const forget = () => { $('quote').textContent = ''; $('joinIt').hidden = $('apart').hidden = true; };
+$('shop').onchange = $('items').oninput = forget;
+$('more').onsubmit = async (e) => {
+  e.preventDefault();
+  forget();
+  const q = await send('orders/quote', { store: $('shop').value }, e.submitter ?? $('more').querySelector('button'));
+  if (!q) return;
+  const at = (iso) => (iso ? `${hm(iso)}쯤 도착` : '도착 시각은 로봇이 정해지면 알 수 있음');
+  $('quote').textContent = `${q.refusal ? `함께 받을 수 없음 (${q.refusal})` : `함께 받으면 ${at(q.joined)}`}. 따로 받으면 ${at(q.separate)}. 요금은 아직 계산하지 않습니다.`;
+  $('joinIt').hidden = !!q.refusal;
+  $('apart').hidden = false;
+};
+const buy = (join) => async (e) => {
+  if (!$('more').reportValidity()) return;
+  const got = await send('orders', { store: $('shop').value, items: $('items').value, join }, e.target);
+  if (!got) return;
+  $('items').value = '';
+  $('shops').open = false;
+  forget();
+  if (!got.token) return;
+  try {
+    localStorage.setItem('requests', JSON.stringify([got.token, ...(JSON.parse(localStorage.getItem('requests')) ?? [])].slice(0, 20)));
+  } catch { /* 저장하지 못해도 새 화면으로는 갈 수 있다 */ }
+  location.href = '/track.html#' + got.token;
+};
+$('joinIt').onclick = buy(true);
+$('apart').onclick = buy(false);
 
 $('cancel').onclick = async () => {
   if (!confirm($('cancel').dataset.riding ? '여기까지만 갈까요? 가까운 안전한 곳에 내려 드리고 운행을 끝냅니다.' : '이 요청을 취소할까요? 되돌릴 수 없습니다. 이미 실은 화물은 되가져갑니다.')) return;

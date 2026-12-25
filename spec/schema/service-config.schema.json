@@ -273,6 +273,39 @@
           "minimum": 1,
           "description": "수령인 대기 시간(분)"
         },
+        "stores": {
+          "type": "array",
+          "description": "주문을 받는 가맹점. 가맹점이 주문을 받아들이면 로봇이 조리가 끝날 때에 맞추어 간다",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "location"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "location": {
+                "$ref": "common.schema.json#/$defs/location"
+              },
+              "cookMin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 180,
+                "default": 15,
+                "description": "보통 걸리는 조리 시간(분). 가맹점이 주문마다 바꿀 수 있다"
+              }
+            }
+          }
+        },
         "template": {
           "$ref": "common.schema.json#/$defs/name",
           "description": "주문마다 임무를 만들 템플릿 (기본 robot-parcel-delivery)"

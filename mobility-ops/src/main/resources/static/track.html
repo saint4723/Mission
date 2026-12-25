@@ -19,6 +19,18 @@
     <ul id="codes" aria-label="차량에서 쓸 코드"></ul>
     <p id="share" hidden>받는 분에게 <a id="recipient">받는 분 화면</a>의 주소를 보내 주세요. 받을 때 쓸 코드만 보입니다.</p>
     <div id="map" aria-label="지도" hidden></div>
+    <ul id="orders" class="contacts" aria-label="가게 주문"></ul>
+    <details id="shops" hidden>
+      <summary>다른 가게 물품도 받기</summary>
+      <form id="more" class="request">
+        <label>가게 <select id="shop"></select></label>
+        <label for="items">주문 내용</label>
+        <textarea id="items" rows="2" maxlength="300" required></textarea>
+        <div class="actions"><button type="submit">도착 예상 보기</button></div>
+        <p id="quote" aria-live="polite"></p>
+        <div class="actions"><button id="joinIt" type="button" hidden>이 로봇에 함께 받기</button><button id="apart" type="button" hidden>새 배달로 따로 받기</button></div>
+      </form>
+    </details>
     <ol id="messages"></ol>
     <div class="actions"><button id="cancel" type="button" hidden>요청 취소</button><a href="/request.html">내 요청 모두 보기, 새로 요청하기</a></div>
     <div id="error" class="ALERT" role="alert"></div>

@@ -60,6 +60,21 @@ const changeButtons = (m) => (me.role === 'VIEWER' ? [] : (m.changes ?? []).map(
   } });
 }));
 
+const ORDER = { REQUESTED: '가맹점의 답을 기다림', ACCEPTED: '준비 중', REJECTED: '받지 않음', CANCELLED: '취소' };
+/** 가맹점에 낸 주문. 전화로 들은 답은 운영자가 대신 넣는다 */
+const orderList = (m) => (!m.delivery.orders.length ? null : el('ul', { class: 'contacts' }, ...m.delivery.orders.map((o) => {
+  const answer = (what, body) => post(`/missions/${encodeURIComponent(m.id)}/orders/${o.no}/${what}`, body);
+  const can = o.state === 'REQUESTED' && !FINAL.includes(m.state) && me.role !== 'VIEWER';
+  return el('li', { class: o.state === 'REQUESTED' && !FINAL.includes(m.state) ? 'WARN' : 'soft' }, `${o.store}: ${o.items}. ${o.loaded ? '실었음' : ORDER[o.state]}${o.reason ? ` (${o.reason})` : ''}${o.readyAt && !o.loaded && o.state === 'ACCEPTED' ? `, ${t(o.readyAt)} 준비 끝` : ''}`,
+    can ? el('div', { class: 'actions' }, el('button', { type: 'button', textContent: '주문 받음', title: '가맹점이 전화로 받겠다고 했을 때', onclick: () => {
+      const min = prompt('조리 시간(분)', o.cookMin);
+      if (min !== null) answer('accept', { cookMin: Number(min) });
+    } }), el('button', { type: 'button', textContent: '주문 거절', onclick: () => {
+      const reason = prompt('받지 않는 까닭', '재료 소진');
+      if (reason !== null) answer('reject', { reason });
+    } })) : null);
+})));
+
 const PHASE = { WAITING: '아직 도착 전', ARRIVED: '확인 기다림', OPENING: '문 여는 중', OPEN: '문 열림, 옮기는 중', DECLARED: '마쳤다고 알림, 대조 중', CONFIRMED: '인계 확정, 문 닫는 중', DONE: '인계 끝' };
 
 /** 사람과 만나는 곳마다 어디까지 했는지. 현장요원과 거점 직원의 코드는 여기서 알려 준다 */
@@ -77,11 +92,12 @@ function deliveryCard(m, services) {
   const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && agent ? `, 도착 예상 ${t(d.eta)}` : '';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: m.title }),
-      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : '로봇 기다림' })),
+      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : d.orders[0]?.state === 'REQUESTED' ? '가맹점 답 기다림' : '로봇 기다림' })),
     ...flow(m, services),
     el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
+    orderList(m),
     FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
     contactList(m),
     missionActions(m, '배송'));

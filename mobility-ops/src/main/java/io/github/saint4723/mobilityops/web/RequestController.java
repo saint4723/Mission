@@ -62,7 +62,13 @@ public class RequestController {
 
     public record Deliveries(List<Service> services, double maxWeightKg, Set<String> sizes, Set<String> temperatures, Set<String> handoverMethods) {}
 
-    public record Info(Instant now, double speed, boolean paused, List<Place> places, Calls calls, Deliveries deliveries) {}
+    /** 주문을 받는 가맹점. closed: 지금 받지 않는 이유 */
+    public record Shop(String service, String id, String name, double[] at, String closed) {}
+
+    /** services: 가맹점이 있는 배송로봇 서비스 */
+    public record Orders(List<Service> services, List<Shop> shops, Set<String> handoverMethods) {}
+
+    public record Info(Instant now, double speed, boolean paused, List<Place> places, Calls calls, Deliveries deliveries, Orders orders) {}
 
     @GetMapping
     public Info info() {
@@ -70,6 +76,9 @@ public class RequestController {
             ConfigSnapshot c = platform.config();
             List<Service> calls = new ArrayList<>(), deliveries = new ArrayList<>();
             Set<String> sizes = new LinkedHashSet<>(), temperatures = new LinkedHashSet<>(), methods = new LinkedHashSet<>();
+            List<Service> selling = new ArrayList<>();
+            List<Shop> shops = new ArrayList<>();
+            Set<String> orderMethods = new LinkedHashSet<>();
             int passengers = 0, booking = 0;
             double weight = 0;
             List<Map<String, Object>> all = c == null ? List.of() : List.copyOf(c.services().values());
@@ -81,14 +90,21 @@ public class RequestController {
                 }
                 Map<String, Object> b = deliveryBlock(s);
                 if (b == null) continue;
-                deliveries.add(service(c, s));
+                Service made = service(c, s);
+                deliveries.add(made);
+                List<PlatformService.Shop> own = platform.shops().stream().filter(x -> x.serviceId().equals(Docs.str(s, "metadata", "id"))).toList();
+                if (!own.isEmpty()) {
+                    selling.add(made);
+                    orderMethods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
+                    own.forEach(x -> shops.add(new Shop(x.serviceId(), x.id(), x.name(), latLon(Map.of("x", x.x(), "y", x.y())), made.closed())));
+                }
                 weight = Math.max(weight, Docs.num(b.get("maxWeightKg")));
                 sizes.addAll(ConfigSnapshot.strings(b.get("sizes")));
                 temperatures.addAll(DeliveryPlanner.temperatures(b));
                 methods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
             }
             return new Info(platform.now(), platform.speed(), platform.paused(), c == null ? List.of() : places(c),
-                    new Calls(calls, passengers, booking), new Deliveries(deliveries, weight, sizes, temperatures, methods));
+                    new Calls(calls, passengers, booking), new Deliveries(deliveries, weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
         });
     }
 
@@ -138,6 +154,16 @@ public class RequestController {
         if (r.dropoff() == null) throw new IllegalArgumentException("내리는 곳을 골라 주세요");
         Point a = point(r.pickup()), b = point(r.dropoff());
         return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()), Boolean.TRUE.equals(r.hold()))));
+    }
+
+    public record OrderRequest(String service, String store, String items, ApiController.LatLon destination, String handoverMethod) {}
+
+    /** 가맹점에 주문한다 */
+    @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> order(@RequestBody OrderRequest r, HttpServletRequest from) {
+        if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return tooMany();
+        if (r.destination() == null) throw new IllegalArgumentException("받는 곳을 골라 주세요");
+        return token(platform.order(new DeliveryPlanner.Order(r.service(), r.store(), r.items(), point(r.destination()), r.handoverMethod(), false)));
     }
 
     public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}

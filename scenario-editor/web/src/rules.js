@@ -193,6 +193,7 @@ export function checkService(doc, registry, templateNames) {
       if (!site) errs.push(e(['robotDelivery', 'hubs'], `차량 등록에 없는 거점 '${h}'`));
       else if (site.kind !== 'robotBase') errs.push(e(['robotDelivery', 'hubs'], `'${h}'는 로봇 거점(robotBase)이 아님`));
     }
+    errs.push(...dup(block.stores, '가맹점', ['robotDelivery', 'stores']));
   }
   const tpl = block.template || DEFAULT_TEMPLATE[st];
   if (!templateNames.has(tpl)) errs.push(e([BLOCK[st], 'template'], `templates/에 없는 템플릿 '${tpl}'`));

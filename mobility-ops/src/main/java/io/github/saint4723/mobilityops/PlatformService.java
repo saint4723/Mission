@@ -60,6 +60,8 @@ public class PlatformService {
     private static final Duration SILENT = Duration.ofSeconds(30);
 
     /** 차량이 무엇으로 움직이는지 */
+    private volatile List<Shop> shops = List.of();
+
     /** 보류한 호출이 차량을 기다리는 가장 긴 시간 */
     private static final Duration HOLD = Duration.ofMinutes(30);
 
@@ -227,6 +229,7 @@ public class PlatformService {
             sim.advance(1, now, fleet);
             if (!today().equals(planned)) planDay();
             engine.tick(now);
+            for (MissionEngine.Answer a : engine.simAnswers()) accept(a.missionId(), a.no(), null);
         }
         save(false);
     }
@@ -279,6 +282,7 @@ public class PlatformService {
             config.services().keySet().stream().filter(id -> !started.contains(id)).forEach(id -> stops.putIfAbsent(id, now));
         }
         engine.configure(config);
+        shops = shops(config);
         events.add("configApplied", EventLog.Level.INFO, null, null, null,
                 "설정 적용: 서비스 " + config.services().size() + "개, 노선 " + config.routes().size() + "개, 차량 " + agents.size() + "대");
         return true;
@@ -476,6 +480,91 @@ public class PlatformService {
         engine.add(m);
         save(true);
         return m.id;
+    }
+
+    // ---------- 가맹점 주문 ----------
+
+    /** 주문을 받는 가맹점. token: 가맹점 화면의 열쇠 */
+    public record Shop(String serviceId, String id, String name, double x, double y, int cookMin, String token) {}
+
+    private List<Shop> shops(ConfigSnapshot c) {
+        List<Shop> out = new ArrayList<>();
+        c.services().forEach((id, s) -> Docs.maps(Docs.map(s, "robotDelivery"), "stores").forEach(x -> out.add(new Shop(id, Docs.str(x, "id"), Docs.str(x, "name"),
+                Docs.num(Docs.get(x, "location", "x")), Docs.num(Docs.get(x, "location", "y")), x.get("cookMin") instanceof Number n ? n.intValue() : 15,
+                store.storeKey(id, Docs.str(x, "id"), Mission.newToken())))));
+        return List.copyOf(out);
+    }
+
+    public List<Shop> shops() {
+        return shops;
+    }
+
+    /** 가맹점에 주문한다. 가맹점이 받아들여야 로봇을 보낸다. */
+    public synchronized String order(DeliveryPlanner.Order q) {
+        accepting(q.serviceId());
+        save(true);
+        Mission m = deliveries.plan(config, q, now, run, store.requests(run, "delivery") + 1);
+        engine.add(m);
+        save(true);
+        return m.id;
+    }
+
+    private DeliveryPlanner.Order beside(Mission m, String storeId, String items, boolean simAccepts) {
+        return new DeliveryPlanner.Order(m.serviceId, storeId, items, new DeliveryPlanner.Point(m.delivery.destX, m.delivery.destY), m.delivery.handoverMethod, simAccepts);
+    }
+
+    private Mission delivery(String id) {
+        return engine.missions().stream().filter(m -> m.id.equals(id) && m.delivery != null).findFirst().orElseThrow(() -> new IllegalArgumentException("없는 배달입니다"));
+    }
+
+    /** 다른 가게의 물품을 하던 배달에 함께 받을 때와 따로 받을 때의 도착 예상 */
+    public synchronized MissionEngine.Quote quote(String id, String storeId) {
+        return engine.quote(id, deliveries.storeOrder(config, beside(delivery(id), storeId, "-", false), now));
+    }
+
+    /**
+     * 다른 가게에 더 주문한다.
+     *
+     * @param join 하던 배달에 함께 받는다. false면 새 배달로 받는다
+     * @return 새 배달의 고객 화면 열쇠. 함께 받으면 null
+     */
+    public synchronized String orderMore(String id, String storeId, String items, boolean join) {
+        Mission m = delivery(id);
+        accepting(m.serviceId);
+        DeliveryPlanner.Order q = beside(m, storeId, items, m.delivery.order != null && m.delivery.order.simAccepts);
+        if (!join) return delivery(order(q)).delivery.token;
+        engine.askJoin(id, deliveries.storeOrder(config, q, now));
+        save(true);
+        return null;
+    }
+
+    public synchronized void acceptOrder(String id, int no, Integer cookMin) {
+        accept(id, no, cookMin);
+        save(true);
+    }
+
+    /** 함께 받으려던 주문인데 로봇이 이미 닿았으면, 가맹점은 받아들였으므로 새 배달로 이어 간다. */
+    private void accept(String id, int no, Integer cookMin) {
+        if (engine.acceptOrder(id, no, cookMin)) return;
+        Mission m = delivery(id);
+        Mission.StoreOrder o = m.delivery.orders().get(no);
+        save(true);
+        Mission extra = deliveries.plan(config, beside(m, o.store, o.items, false), now, run, store.requests(run, "delivery") + 1);
+        engine.add(extra);
+        engine.acceptOrder(extra.id, 0, o.cookMin);
+        o.movedTo = extra.delivery.token;
+        engine.moved(m, o, extra);
+        save(true);
+    }
+
+    public synchronized void rejectOrder(String id, int no, String reason) {
+        engine.rejectOrder(id, no, reason);
+        save(true);
+    }
+
+    public synchronized void cancelJoined(String id, int no) {
+        engine.cancelJoined(id, no);
+        save(true);
     }
 
     public synchronized String randomOrder(String serviceId) {

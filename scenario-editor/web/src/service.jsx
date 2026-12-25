@@ -27,6 +27,7 @@ export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
   const issues = file.issues;
   const area = doc.area || [];
   const noStop = doc.drt?.noStopZones || [];
+  const stores = doc.robotDelivery?.stores || [];
   const title = doc.metadata?.title || doc.metadata?.id;
   const areaWord = isDrt ? '호출 구역' : isRelay ? '연계 배송 구역' : '배송 구역';
   const hubs = (isRelay ? doc.relayDelivery?.relayHubs : doc.robotDelivery?.hubs) || [];
@@ -47,11 +48,18 @@ export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
         up((d) => (d.drt.noStopZones ||= []).push({ id: `N${String(n).padStart(2, '0')}`, name: `정차 금지 ${n}`, area: [loc] }));
         setSelZ(at);
       } else up((d) => d.drt.noStopZones[selZ].area.push(loc));
+    } else if (on === 'store') {
+      const ids = new Set(stores.map((s) => s.id));
+      let n = 1;
+      while (ids.has(`S${String(n).padStart(2, '0')}`)) n++;
+      up((d) => (d.robotDelivery.stores ||= []).push({ id: `S${String(n).padStart(2, '0')}`, name: `가맹점 ${n}`, location: loc, cookMin: 15 }));
+      setMode(null);
     }
   };
   const points = [
     ...area.map((l, i) => ({ key: `a:${i}`, loc: l, label: String(i + 1), kind: 'vertex', draggable: editable, selected: selV === i, title: '구역 꼭짓점' })),
     ...(on === 'nostop' && selZ !== null && noStop[selZ] ? noStop[selZ].area.map((l, j) => ({ key: `n:${selZ}:${j}`, loc: l, label: String(j + 1), kind: 'vertex', draggable: true, title: '정차 금지 구역 꼭짓점' })) : []),
+    ...stores.map((s, i) => ({ key: `s:${i}`, loc: s.location, label: s.name, kind: 'stop', draggable: editable, title: `가맹점: ${s.name}` })),
     ...(!isDrt ? hubSites.map((s) => ({ key: `h:${s.id}`, loc: s.location, label: isRelay ? (s.name || s.id).replace(/\s*\(.*\)$/, '') : s.name || s.id, kind: hubs.includes(s.id) ? 'hub' : 'off', title: isRelay || s.kind === 'robotBase' ? `${s.name || s.id}: 눌러서 ${hubWord}으로 쓰기/빼기` : '차고지 (배송 거점으로 쓸 수 없음)' })) : []),
   ];
   const onDrag = (k, lat, lon) => {
@@ -60,6 +68,7 @@ export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
     up((d) => {
       if (t === 'a') d.area[Number(i)] = frame.location(lat, lon);
       if (t === 'n') d.drt.noStopZones[Number(i)].area[Number(k.split(':')[2])] = frame.location(lat, lon);
+      if (t === 's') d.robotDelivery.stores[Number(i)].location = frame.location(lat, lon);
     });
   };
   const onContext = (k) => {
@@ -82,6 +91,7 @@ export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
     ? ''
     : {
         area: `지도를 눌러 운행 구역 꼭짓점 추가${selV === null ? '' : ` (${selV + 1}번 뒤)`} · 끌어서 이동 · 우클릭 삭제`,
+        store: '지도를 눌러 가맹점의 위치를 정합니다',
         nostop: selZ === null ? '지도를 눌러 새 정차 금지 구역의 첫 꼭짓점을 찍습니다' : `‘${noStop[selZ]?.name || ''}’ 꼭짓점 추가 · 끌어서 이동 · 우클릭 삭제`,
       }[mode] || (isRelay ? '중계거점을 눌러 이 서비스에 쓰거나 뺍니다' : !isDrt ? '로봇 거점을 누르면 배송 거점으로 쓰거나 빼고, 우클릭하면 위치·이름을 고치러 갑니다' : '');
   return (
@@ -122,7 +132,7 @@ export function ServiceMap({ file, editable = true, draw, onOpenSite }) {
   );
 }
 
-// 지도 그리기 상태: mode(area | nostop | null), selZ(그리는 정차 금지 구역 번호)
+// 지도 그리기 상태: mode(area | nostop | store | null), selZ(그리는 정차 금지 구역 번호)
 export function useDraw(doc) {
   const [mode, setMode] = useState(doc.area?.length >= 3 ? null : 'area');
   const [selZ, setSelZ] = useState(null);
