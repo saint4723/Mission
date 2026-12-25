@@ -464,6 +464,22 @@ public class SeatBook {
         r.changeBy = null;
         r.change = null;
         dirty.add(v);
+        if ((s == RideState.CANCELLED || s == RideState.ENDED) && !r.orders.isEmpty()) tell(v, r.toName + "에서 내릴 때에 맞춘 주문은 그대로 갑니다. 필요 없으면 주문 화면에서 취소하거나 받는 곳을 바꿔 주세요");
+    }
+
+    /** 이 예약에서 다음에 돌아오는 운행편: 오늘 아직 내리지 않은 것 가운데 마지막. 없으면 -1 */
+    public int homeward(Reservation v) {
+        for (int i = v.rides.size() - 1; i >= 0; i--) {
+            Ride r = v.rides.get(i);
+            if ((r.state == RideState.CONFIRMED || r.state == RideState.BOARDED) && r.alightAt.isAfter(now) && kst(r.boardAt).toLocalDate().equals(kst(now).toLocalDate())) return i;
+        }
+        return -1;
+    }
+
+    /** 내릴 때에 맞춘 주문을 냈다. */
+    public void ordered(Reservation v, Ride r, String token, String text) {
+        r.orders.add(token);
+        tell(v, text);
     }
 
     // ---------- 승하차 ----------

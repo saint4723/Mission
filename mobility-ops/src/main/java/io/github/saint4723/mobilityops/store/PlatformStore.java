@@ -51,6 +51,15 @@ public class PlatformStore {
         return db.queryForObject("select token from store_key where service_id = ? and store_id = ?", String.class, serviceId, storeId);
     }
 
+    /** 가맹점이 노선 승객에게 보이려고 올린 상품 소개. 없으면 null */
+    public String storeAd(String serviceId, String storeId) {
+        return db.queryForObject("select ad from store_key where service_id = ? and store_id = ?", String.class, serviceId, storeId);
+    }
+
+    public void storeAd(String serviceId, String storeId, String text) {
+        db.update("update store_key set ad = ? where service_id = ? and store_id = ?", text, serviceId, storeId);
+    }
+
     /** 끝나지 않은 임무와, since부터 시작한 임무 */
     public List<Mission> missions(int run, Instant since) {
         return db.query("select data from mission where run = ? and (start_at >= ? or state not in ('COMPLETED', 'FAILED', 'CANCELLED')) order by start_at, id",

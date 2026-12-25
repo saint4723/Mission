@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
 const hm = (iso) => time.format(new Date(iso));
 const api = () => '/api/store/' + encodeURIComponent(location.hash.slice(1));
-let timer, shown = '';
+let timer, shown = '', ad;
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -61,6 +61,7 @@ async function load() {
   if (r.status === 404) {
     $('status').textContent = '가게를 찾을 수 없습니다. 받은 주소를 다시 확인해 주세요.';
     $('orders').replaceChildren();
+    $('adForm').hidden = true;
     clearInterval(timer);
     return;
   }
@@ -68,12 +69,24 @@ async function load() {
   const s = await r.json(), wait = s.orders.filter((o) => o.state === 'REQUESTED').length;
   $('status').textContent = wait ? `${s.name}: 새 주문 ${wait}건` : `${s.name}: 새 주문 없음`;
   document.title = (wait ? `(${wait}) ` : '') + s.name;
+  $('adForm').hidden = false;
+  if (ad !== (s.ad ?? '')) { // 적는 사이에 칸이 바뀌지 않게
+    ad = s.ad ?? '';
+    $('ad').value = ad;
+    $('adNow').textContent = ad ? `지금 보이는 소개: ${ad}` : '지금 올린 소개가 없습니다.';
+    $('adOff').hidden = !ad;
+  }
   const now = JSON.stringify(s.orders);
   if (now === shown) return; // 조리 시간을 적는 사이에 칸이 바뀌지 않게
   shown = now;
   $('orders').replaceChildren(...s.orders.map(card));
 }
 
+$('adForm').onsubmit = (e) => {
+  e.preventDefault();
+  send('ad', { text: $('ad').value }, e.submitter ?? $('adForm').querySelector('button'));
+};
+$('adOff').onclick = () => send('ad', { text: '' }, $('adOff'));
 timer = setInterval(load, 3000);
 addEventListener('hashchange', () => location.reload());
 load();

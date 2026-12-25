@@ -49,8 +49,13 @@ public class DeliveryPlanner {
      *
      * @param simAccepts 가맹점이 저절로 받아들이는 것을 시험한다 (시뮬레이션)
      * @param toLocker   받는 분이 물품을 꺼낼 무인보관함
+     * @param wantedAt   연계 주문이면 조리를 끝내면 좋은 때. 아니면 null
      */
-    public record Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts, String toLocker) {
+    public record Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts, String toLocker, Instant wantedAt) {
+        public Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts, String toLocker) {
+            this(serviceId, store, items, destination, handoverMethod, simAccepts, toLocker, null);
+        }
+
         public Order(String serviceId, String store, String items, Point destination, String handoverMethod, boolean simAccepts) {
             this(serviceId, store, items, destination, handoverMethod, simAccepts, null);
         }
@@ -84,6 +89,7 @@ public class DeliveryPlanner {
         o.cookMin = store.get("cookMin") instanceof Number n ? n.intValue() : COOK_MIN;
         o.contact = TemplateExpander.PICKUP;
         o.simAccepts = q.simAccepts();
+        o.wantedAt = q.wantedAt();
         return o;
     }
 

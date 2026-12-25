@@ -50,9 +50,9 @@ public class TrackController {
     public record Message(Instant at, String text) {}
 
     /** cancellable: 고객이 지금 취소할 수 있는지. due: 배송은 기한, 호출은 탑승 예정 시각. eta: 도착 예상. vehicle: 이 요청을 맡아 움직이는 차량이 있을 때만.
-     *  changes: 지금 바꿀 수 있는 것 (destination, pickup, via). lockers: 바꿀 때 고를 수 있는 빈 칸이 있는 무인보관함, 받는 곳에서 가까운 순서. choices: 고장 난 차량의 승객이 지금 고를 수 있는 것. codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
+     *  changes: 지금 바꿀 수 있는 것 (destination, pickup, via). lockers: 바꿀 때 고를 수 있는 빈 칸이 있는 무인보관함, 받는 곳에서 가까운 순서. guardian: 승객이 보호자에게 줄 화면의 열쇠, 정하지 않았으면 null. choices: 고장 난 차량의 승객이 지금 고를 수 있는 것. codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
     public record Track(String title, boolean call, String status, boolean done, boolean cancellable, Instant now, Instant due, Instant eta, String vehicle, double[] vehicleAt, double[] pickup,
-                        double[] destination, List<Message> messages, List<Code> codes, String recipient, List<Mission.Choice> choices, List<String> changes, boolean riding, List<Order> orders, List<Shop> shops, List<Lockers.Offer> lockers) {}
+                        double[] destination, List<Message> messages, List<Code> codes, String recipient, List<Mission.Choice> choices, List<String> changes, boolean riding, List<Order> orders, List<Shop> shops, List<Lockers.Offer> lockers, String guardian) {}
 
     /** 가게에 낸 주문. moved: 따로 배달로 바뀐 주문의 고객 화면 열쇠. cancellable: 이 주문만 취소할 수 있는지 */
     public record Order(int no, String store, String items, Mission.StoreOrder.OrderState state, boolean loaded, String moved, boolean cancellable) {}
@@ -132,6 +132,31 @@ public class TrackController {
         }
     }
 
+    /** 승객이 정한 보호자가 보는 것. 코드도, 할 수 있는 일도 없다. vehicleAt: 차량이 알려 온 위치. 운행이 끝나면 보이지 않는다 */
+    public record Guardian(String title, String status, boolean done, Instant eta, boolean riding, String vehicle, double[] vehicleAt, double[] pickup, double[] destination, List<Mission.Notice> messages) {}
+
+    @GetMapping("/api/guardian/{token}")
+    public ResponseEntity<Guardian> guardian(@PathVariable String token) {
+        Guardian g = platform.read(() -> platform.missions().stream().filter(m -> m.call != null && token.equals(m.call.guardianToken)).findFirst().map(m -> {
+            Track t = view(m, false);
+            return new Guardian(t.title(), t.status(), t.done(), t.eta(), t.riding(), t.vehicle(), t.vehicleAt(), t.done() ? null : t.pickup(), t.done() ? null : t.destination(), List.copyOf(m.call.guardianNotices));
+        }).orElse(null));
+        return g == null ? ResponseEntity.notFound().build() : ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(g);
+    }
+
+    /** 승객이 보호자에게 그만 보여 준다 */
+    @PostMapping(path = "/api/track/{token}/unshare", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> unshare(@PathVariable String token, @RequestBody Map<String, Object> ignored) {
+        String id = platform.read(() -> platform.missions().stream().filter(m -> m.call != null && token.equals(m.call.token)).map(m -> m.id).findFirst().orElse(null));
+        if (id == null) return ResponseEntity.notFound().build();
+        try {
+            platform.stopSharing(id);
+            return ResponseEntity.ok(Map.of());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
     private static List<Mission.Choice> choices(Mission m) {
         if (m.call == null || !m.call.stranded || m.state.isFinal() || m.call.choice == Mission.Choice.REASSIGN) return List.of();
         return Stream.of(Mission.Choice.values()).filter(c -> c != m.call.choice).toList();
@@ -196,7 +221,7 @@ public class TrackController {
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
                 events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
                 recipient || m.delivery == null || done ? null : m.delivery.recipientToken, choices(m), Stream.of("destination", "pickup", "via").filter(w -> (!recipient || w.equals("destination")) && MissionEngine.canChange(m, w)).toList(), m.call != null && m.call.onboard, recipient ? List.of() : orders(m),
-                recipient || !MissionEngine.canJoin(m) ? List.of() : platform.shops().stream().filter(s -> s.serviceId().equals(m.serviceId)).map(s -> new Shop(s.id(), s.name())).toList(), lockers(m));
+                recipient || !MissionEngine.canJoin(m) ? List.of() : platform.shops().stream().filter(s -> s.serviceId().equals(m.serviceId)).map(s -> new Shop(s.id(), s.name())).toList(), lockers(m), m.call == null || done ? null : m.call.guardianToken);
     }
 
     /** 화물이나 화물을 실은 로봇을 싣고 있는 PBV. 없으면 null */

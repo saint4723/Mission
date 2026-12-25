@@ -39,6 +39,7 @@ import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
+import io.github.saint4723.mobilityops.mission.LinkedOrders;
 import io.github.saint4723.mobilityops.mission.Lockers;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.NoVehicle;
@@ -494,6 +495,12 @@ public class PlatformService {
         save(true);
     }
 
+    /** 승객이 보호자에게 그만 보여 준다. */
+    public synchronized void stopSharing(String id) {
+        engine.stopSharing(id);
+        save(true);
+    }
+
     /** 이 요청의 받는 사람이나 승객이 어떻게 행동할지 정한다. */
     public synchronized void person(String missionId, SimulatorLink.Person p) {
         virtualOnly();
@@ -623,6 +630,11 @@ public class PlatformService {
         save(true);
     }
 
+    /** 이 차량이 지금 하는 운행편. 없으면 null. read 안에서만 읽는다 */
+    public MissionEngine.RunStatus currentRun(String agentId) {
+        return engine.currentRun(agentId);
+    }
+
     /** 좌석 원장. read 안에서만 읽는다 */
     public SeatBook seats() {
         return seats;
@@ -630,14 +642,14 @@ public class PlatformService {
 
     // ---------- 가맹점 주문 ----------
 
-    /** 주문을 받는 가맹점. token: 가맹점 화면의 열쇠 */
-    public record Shop(String serviceId, String id, String name, double x, double y, int cookMin, String token) {}
+    /** 주문을 받는 가맹점. token: 가맹점 화면의 열쇠. ad: 노선 승객에게 보일 상품 소개, 없으면 null */
+    public record Shop(String serviceId, String id, String name, double x, double y, int cookMin, String token, String ad) {}
 
     private List<Shop> shops(ConfigSnapshot c) {
         List<Shop> out = new ArrayList<>();
         c.services().forEach((id, s) -> Docs.maps(Docs.map(s, "robotDelivery"), "stores").forEach(x -> out.add(new Shop(id, Docs.str(x, "id"), Docs.str(x, "name"),
                 Docs.num(Docs.get(x, "location", "x")), Docs.num(Docs.get(x, "location", "y")), x.get("cookMin") instanceof Number n ? n.intValue() : 15,
-                store.storeKey(id, Docs.str(x, "id"), Mission.newToken())))));
+                store.storeKey(id, Docs.str(x, "id"), Mission.newToken()), store.storeAd(id, Docs.str(x, "id"))))));
         return List.copyOf(out);
     }
 
@@ -653,6 +665,45 @@ public class PlatformService {
         engine.add(m);
         save(true);
         return m.id;
+    }
+
+    /** 가맹점이 노선 승객에게 보일 상품 소개를 올린다. 비우면 내린다. */
+    public synchronized void advertise(Shop s, String text) {
+        String ad = text == null || text.isBlank() ? null : text.strip();
+        if (ad != null && ad.length() > 60) throw new IllegalArgumentException("상품 소개는 60자 안으로 적어 주세요");
+        store.storeAd(s.serviceId(), s.id(), ad);
+        shops = shops(config);
+        events.add("adPosted", EventLog.Level.INFO, null, null, null, s.name() + (ad == null ? "이(가) 상품 소개를 내림" : "이(가) 상품 소개를 올림: " + ad));
+        save(true);
+    }
+
+    /** 노선 승객에게 하는 연계 제안. ride: 예약 안에서 맞출 운행편의 순서 */
+    public record Proposal(int ride, String service, String store, String name, String ad, String stop, LinkedOrders.Offer offer) {}
+
+    /** 소개를 올린 가게마다, 이 예약의 돌아오는 운행편에서 내릴 때에 맞춰 받을 수 있는지 따진다. 돌아오는 운행편이 없으면 비어 있다. */
+    public synchronized List<Proposal> proposals(Reservation v) {
+        int no = config == null ? -1 : seats.homeward(v);
+        if (no < 0) return List.of();
+        Reservation.Ride r = v.rides.get(no);
+        return shops.stream().filter(s -> s.ad() != null).map(s -> new Proposal(no, s.serviceId(), s.id(), s.name(), s.ad(), r.toName, propose(s, r))).toList();
+    }
+
+    private LinkedOrders.Offer propose(Shop s, Reservation.Ride r) {
+        if (stops.containsKey(s.serviceId()) || unlinked(s.serviceId())) return new LinkedOrders.Offer(null, null, null, 0, "지금은 배달을 받지 않습니다");
+        Map<String, Object> block = DeliveryPlanner.block(config.services().get(s.serviceId()));
+        String size = java.util.stream.Stream.of("S", "M", "L").filter(ConfigSnapshot.strings(block.get("sizes"))::contains).findFirst().orElseThrow();
+        return LinkedOrders.offer(config, travel, s.serviceId(), s.x(), s.y(), s.cookMin(), size, DeliveryPlanner.temperatures(block).getFirst(), r, seats.eta(r.trip, r.to, r.alightAt), engine.lockers(), now);
+    }
+
+    /** 제안대로 주문한다. 그사이에 받을 수 없게 되었으면 거절한다. */
+    public synchronized String orderHomeward(Reservation v, String serviceId, String storeId, String items) {
+        Proposal p = proposals(v).stream().filter(x -> x.service().equals(serviceId) && x.store().equals(storeId)).findFirst().orElseThrow(() -> new IllegalArgumentException("지금은 이 가게에 맞춰 주문할 수 없습니다"));
+        if (p.offer().why() != null) throw new IllegalArgumentException(p.offer().why());
+        String id = order(new DeliveryPlanner.Order(serviceId, storeId, items, null, null, false, p.offer().locker(), LinkedOrders.readyBy(p.offer())));
+        String token = delivery(id).delivery.token;
+        seats.ordered(v, v.rides.get(p.ride()), token, p.name() + "에 주문했습니다. 가게가 받으면 " + p.stop() + " 옆 " + p.offer().lockerName() + "에서 " + p.offer().at().atZone(RouteMissionPlanner.KST).format(DateTimeFormatter.ofPattern("HH:mm")) + "에 받으실 수 있습니다. 운행이 늦어져도 보관함에서 기다립니다");
+        save(true);
+        return token;
     }
 
     private DeliveryPlanner.Order beside(Mission m, String storeId, String items, boolean simAccepts) {
@@ -756,7 +807,12 @@ public class PlatformService {
     }
 
     /** @param hold 지금 보낼 차량이 없으면 거절하지 말고 차량이 날 때까지 기다린다 */
-    public synchronized String call(CallPlanner.Request q, boolean hold) {
+    public String call(CallPlanner.Request q, boolean hold) {
+        return call(q, hold, false);
+    }
+
+    /** @param guardian 승객이 정한 보호자에게 이 운행을 보여 준다 */
+    public synchronized String call(CallPlanner.Request q, boolean hold, boolean guardian) {
         accepting(q.serviceId());
         save(true);
         Mission m = calls.plan(config, q, now, run, store.requests(run, "call") + 1);
@@ -771,6 +827,7 @@ public class PlatformService {
                 CallPlanner.promise(m, at);
             }
         }
+        if (guardian) m.call.guardianToken = Mission.newToken();
         if (m.call.simNoPassenger) sim.person(m.id, SimulatorLink.Person.ABSENT);
         engine.add(m);
         save(true);

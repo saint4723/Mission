@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import io.github.saint4723.mission.core.Docs;
 import io.github.saint4723.mobilityops.PlatformService;
+import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.engine.SeatBook;
 import io.github.saint4723.mobilityops.mission.Reservation;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -72,9 +73,16 @@ public class SeatController {
 
     /** eta: 타는 정류장(타고 있으면 내리는 정류장)에 닿을 때. 오늘 운행하는 것만 */
     public record RideView(int no, String service, String trip, String from, String to, Instant boardAt, Instant alightAt, Instant eta, Reservation.RideState state, String why, String vehicle,
-                           boolean cancellable, String change, Instant changeBy, boolean canKeep) {}
+                           boolean cancellable, String change, Instant changeBy, boolean canKeep, List<String> orders) {}
 
-    public record View(int no, String title, boolean regular, boolean round, String code, boolean over, Instant now, List<RideView> rides, List<Reservation.Notice> notices) {}
+    public record View(int no, String title, boolean regular, boolean round, String code, boolean over, Instant now, List<RideView> rides, List<Reservation.Notice> notices, List<Ad> ads) {}
+
+    /** 가맹점이 올린 상품 소개 */
+    public record Ad(String service, String store, String name, String text) {}
+
+    private List<Ad> ads() {
+        return platform.shops().stream().filter(s -> s.ad() != null).map(s -> new Ad(s.serviceId(), s.id(), s.name(), s.ad())).toList();
+    }
 
     @GetMapping("/{token}")
     public ResponseEntity<View> view(@PathVariable String token) {
@@ -92,9 +100,9 @@ public class SeatController {
             Reservation.Ride r = v.rides.get(i);
             boolean on = r.state == Reservation.RideState.BOARDED, live = on || r.state == Reservation.RideState.CONFIRMED && r.boardAt.atZone(RouteMissionPlanner.KST).toLocalDate().equals(today);
             return new RideView(i, r.serviceId, r.trip, r.fromName, r.toName, r.boardAt, r.alightAt, !live ? null : on ? book.eta(r.trip, r.to, r.alightAt) : book.eta(r.trip, r.from, r.boardAt), r.state, r.why, r.agentId,
-                    book.cancellable(r), r.change, r.changeBy, r.canKeep);
+                    book.cancellable(r), r.change, r.changeBy, r.canKeep, List.copyOf(r.orders));
         }).toList();
-        return new View(v.no, v.title, v.regular, v.round, v.isOver() ? null : v.code, v.isOver(), platform.now(), rides, List.copyOf(v.notices));
+        return new View(v.no, v.title, v.regular, v.round, v.isOver() ? null : v.code, v.isOver(), platform.now(), rides, List.copyOf(v.notices), book.homeward(v) < 0 ? List.of() : ads());
     }
 
     /** ride: 운행편의 순서. 취소에서 비우면 남은 것 모두. trip: 옮길 운행편, 비우면 바뀐 시각 그대로 */
@@ -109,6 +117,54 @@ public class SeatController {
     public void change(@PathVariable String token, @RequestBody Change q) {
         if (q.ride() == null) throw new IllegalArgumentException("고칠 운행편을 골라 주세요");
         platform.modifySeat(own(token), q.ride(), q.trip());
+    }
+
+    /** 돌아오는 운행편에서 내릴 때에 맞춰 받는 제안 */
+    @GetMapping("/{token}/offers")
+    public ResponseEntity<List<PlatformService.Proposal>> offers(@PathVariable String token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(platform.proposals(own(token)));
+    }
+
+    public record LinkedOrder(String service, String store, String items) {}
+
+    @PostMapping(path = "/{token}/order", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> order(@PathVariable String token, @RequestBody LinkedOrder q, HttpServletRequest from) {
+        if (!guard.pass(from.getRemoteAddr(), System.nanoTime())) return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", "요청이 너무 잦습니다. 1분 뒤에 다시 해 주세요"));
+        return ResponseEntity.ok(Map.of("token", platform.orderHomeward(own(token), q.service(), q.store(), q.items())));
+    }
+
+    /** 정류장이나 차 안의 화면에 보일 것. rows: 정류장이면 앞으로 떠날 운행편, 차 안이면 앞으로 설 정류장. 노선이 되돌아오면 같은 정류장에 두 번 서므로 다음 정류장으로 방향을 알린다 */
+    public record Display(Instant now, String title, List<Row> rows, List<Ad> ads) {}
+
+    /** planned: 시각표의 시각, eta: 닿을 것으로 보는 때. note: 결행처럼 따로 알릴 것 */
+    public record Row(String name, Instant planned, Instant eta, String note) {}
+
+    private static final int ROWS = 6;
+
+    /** 승객 정보 표시. 정류장은 service와 stop으로, 차 안은 vehicle로 고른다 */
+    @GetMapping("/display")
+    public ResponseEntity<Display> display(@RequestParam(required = false) String service, @RequestParam(required = false) String stop, @RequestParam(required = false) String vehicle) {
+        Display d = platform.read(() -> vehicle != null ? inside(vehicle) : service == null || stop == null || platform.config() == null || !platform.config().services().containsKey(service) ? null : atStop(service, stop));
+        return d == null ? ResponseEntity.notFound().build() : ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(d);
+    }
+
+    private Display inside(String agentId) {
+        MissionEngine.RunStatus s = platform.currentRun(agentId);
+        if (s == null) return new Display(platform.now(), agentId + ": 지금 운행하는 편이 없습니다", List.of(), ads());
+        List<Visit> v = s.trip().visits;
+        return new Display(platform.now(), agentId + (s.departed() < v.size() ? ", 다음은 " + v.get(s.departed()).name() : ""), v.stream().filter(x -> x.no() >= s.departed()).limit(ROWS)
+                .map(x -> new Row(x.name(), x.arrive() == null ? x.depart() : x.arrive(), platform.seats().eta(s.trip().key, x.no(), x.arrive() == null ? x.depart() : x.arrive()), null)).toList(), ads());
+    }
+
+    private Display atStop(String service, String stop) {
+        LocalDate today = platform.now().atZone(RouteMissionPlanner.KST).toLocalDate();
+        List<SeatBook.Offer> all = platform.seatOffers(service, today);
+        String name = all.stream().flatMap(o -> o.run().visits().stream()).filter(x -> x.stopId().equals(stop)).map(Visit::name).findFirst().orElse(null);
+        if (name == null) return null;
+        List<Row> rows = all.stream().filter(o -> !"운행 끝".equals(o.closed())).flatMap(o -> o.run().visits().stream().filter(x -> x.stopId().equals(stop) && x.depart() != null)
+                .map(x -> new Row(o.run().visits().get(x.no() + 1).name() + " 방면", x.depart(), platform.seats().eta(o.run().key(), x.no(), x.depart()), o.closed())))
+                .filter(r -> r.planned().isAfter(platform.now().minusSeconds(60)) || r.note() == null && r.eta().isAfter(platform.now())).sorted(java.util.Comparator.comparing(Row::eta)).limit(ROWS).toList();
+        return new Display(platform.now(), name, rows, ads());
     }
 
     private Reservation own(String token) {

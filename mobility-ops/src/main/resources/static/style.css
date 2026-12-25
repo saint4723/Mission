@@ -203,3 +203,13 @@ textarea { width: 100%; font: inherit; padding: 6px 10px; border: 1px solid #b9c
 .seats .code { font-size: 26px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 .run-actions td { padding-bottom: 8px; border-top: 0; }
 .run-actions .actions { margin-top: 0; }
+
+/* 정류장과 차 안의 승객 정보 표시: 멀리서 읽는다 */
+.display { height: auto; min-height: 100vh; padding: 24px 32px; background: #10151c; color: #fff; display: flex; flex-direction: column; gap: 20px; }
+.display header { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; background: none; border: 0; padding: 0; }
+.display h1, .display #clock { margin: 0; font-size: clamp(24px, 4vw, 48px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.display table { width: 100%; border-collapse: collapse; font-size: clamp(18px, 2.6vw, 34px); font-variant-numeric: tabular-nums; }
+.display th { text-align: left; font-size: 0.6em; font-weight: 500; color: #b6c0cd; }
+.display th, .display td { padding: 10px 12px 10px 0; border-bottom: 1px solid #33404f; }
+.display aside { margin-top: auto; padding: 16px 20px; border: 1px solid #55657a; border-radius: 8px; font-size: clamp(18px, 2.6vw, 34px); }
+.display aside small { display: block; margin-top: 6px; font-size: 0.5em; color: #b6c0cd; }

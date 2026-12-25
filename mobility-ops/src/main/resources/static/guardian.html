@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>보호자 화면</title>
+  <link rel="stylesheet" href="/webjars/leaflet/1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="track">
+  <main>
+    <h1 id="title">불러오는 중</h1>
+    <p id="status" aria-live="polite"></p>
+    <p id="when"></p>
+    <div id="map" aria-label="차량의 위치" hidden></div>
+    <ol id="messages"></ol>
+    <p class="soft">승객이 정한 분에게만 보이는 화면입니다. 위치는 차량이 알려 온 것이고, 운행이 끝나면 보이지 않습니다.</p>
+    <p id="net" role="status"></p>
+  </main>
+  <script src="/webjars/leaflet/1.9.4/dist/leaflet.js"></script>
+  <script src="guardian.js"></script>
+</body>
+</html>
