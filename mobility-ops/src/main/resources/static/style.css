@@ -101,6 +101,12 @@ summary { cursor: pointer; font-weight: 600; }
 .ask .fields { display: flex; flex-direction: column; }
 .ask .request label > select, .ask .request label > input { width: 230px; max-width: 65%; padding: 9px 10px; font-size: 16px; }
 .ask #map { order: 0; }
+.points { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.points[hidden] { display: none; }
+.points > span:first-child { min-width: 72px; }
+.points button { padding: 8px 10px; font-size: 14px; }
+.points [aria-pressed=true], .point[aria-pressed=true] { border-color: var(--blue); background: var(--blue); color: #fff; }
+.point { transform: translate(-50%, -50%); width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 16px; line-height: 1; background: #fff; border: 2px solid var(--blue); color: var(--blue); cursor: pointer; }
 .ask .leaflet-container { cursor: crosshair; }
 .ask .leaflet-container .pin { cursor: grab; }
 .ask #go { padding: 13px; font-size: 16px; font-weight: 600; background: var(--blue); border-color: var(--blue); color: #fff; }

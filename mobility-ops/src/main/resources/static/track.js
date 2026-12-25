@@ -1,4 +1,6 @@
 // 고객 화면. 주소의 # 뒤에 있는 열쇠로 자기 요청 하나만 본다. # 뒤는 서버 기록이나 다른 사이트에 남지 않는다.
+import { recommend, drawPoints, pointButtons } from './points.js';
+
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
 const hm = (iso) => time.format(new Date(iso));
@@ -133,8 +135,11 @@ $('locker').onchange = async () => {
   if (confirm(`${name}: ${nameOf(what)}를 여기로 할까요?`)) await send('change', { what, locker: box }, $('locker'));
 };
 
+let pointLayer = null;
 function pick(what) {
   picking = what;
+  pointLayer?.remove();
+  $('points').hidden = true;
   $('locker').value = '';
   $('lockerRow').hidden = !what || $('locker').options.length < 2;
   for (const b of $('changes').children) b.setAttribute('aria-pressed', String(b.dataset.what === what));
@@ -148,8 +153,32 @@ async function picked(at) {
   const what = picking;
   if (!what) return;
   const button = [...$('changes').children].find((b) => b.dataset.what === what);
+  if ($('changes').dataset.call) return choosePoint(what, [at.lat, at.lng], button);
   pick(null);
   if (confirm(`${nameOf(what)}: 고른 자리로 할까요?`)) await send('change', { what, lat: at.lat, lon: at.lng }, button);
+}
+
+/** 고른 자리에서 걸어갈 수 있는 승차점을 추천하고, 하나를 누르면 그곳으로 바꾼다 */
+async function choosePoint(what, at, button) {
+  let list;
+  try {
+    list = await recommend(`/api/track/${encodeURIComponent(location.hash.slice(1))}/points`, at);
+  } catch (x) {
+    $('picking').textContent = x instanceof TypeError ? '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.' : x.message;
+    return;
+  }
+  if (picking !== what) return; // 그사이에 그만둠
+  const go = async (i) => {
+    pick(null);
+    await send('change', { what, lat: list[i].at[0], lon: list[i].at[1] }, button);
+  };
+  $('picking').textContent = `${nameOf(what)}: 차량이 설 수 있는 곳에서 고르세요. 지도를 다시 누르면 다른 곳을 찾습니다.`;
+  pointLayer?.remove();
+  pointLayer = L.layerGroup().addTo(map);
+  drawPoints(pointLayer, list, -1, go);
+  map.fitBounds(L.latLngBounds([at, ...list.map((x) => x.at)]).pad(0.4), { maxZoom: 17 });
+  $('points').replaceChildren(...pointButtons(list, -1, go));
+  $('points').hidden = false;
 }
 
 /** 성공하면 서버의 답, 아니면 null */

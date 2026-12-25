@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -22,6 +23,7 @@ import io.github.saint4723.mobilityops.link.Step;
 import io.github.saint4723.mobilityops.link.Travel;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
+import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.Mission.Result;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
@@ -81,6 +83,56 @@ class RoadDayTest extends PlatformTest {
         long gap = m.delivery.finishedAt.getEpochSecond() - eta.getEpochSecond();
         assertTrue(Math.abs(gap) < 240, "예상 " + eta + ", 실제 " + m.delivery.finishedAt + "\n" + log());
         assertTrue(off < 0.01, "길 밖에서 움직인 비율 " + off);
+    }
+
+    static double metres(Point a, Point b) {
+        return Math.hypot(a.x() - b.x(), a.y() - b.y());
+    }
+
+    String callService() {
+        return platform.config().services().entrySet().stream().filter(e -> "drt".equals(e.getValue().get("serviceType"))).findFirst().orElseThrow().getKey();
+    }
+
+    /** 승객이 있는 곳에서 걸어갈 수 있는 차도 위의 자리를 가까운 순서로 추천하고, 고른 자리에서 태운다 */
+    @Test
+    void passengersWalkToAStopPoint() {
+        String id = callService();
+        var roads = platform.config().roads();
+        Random r = new Random(7);
+        int found = 0;
+        Point from = null, to = null;
+        for (int i = 0; i < 200; i++) {
+            Point p = new Point(-500 + r.nextInt(3000), -300 + r.nextInt(2000));
+            List<CallPlanner.StopPoint> near;
+            try {
+                near = CallPlanner.recommend(platform.config(), id, p);
+            } catch (IllegalArgumentException outside) {
+                continue;
+            }
+            assertTrue(near.size() <= 3);
+            for (int k = 0; k < near.size(); k++) {
+                var s = near.get(k);
+                assertTrue(metres(s.at(), p) <= 300);
+                if (s.name() == null) assertTrue(roads.offRoad(RoadNetwork.Mode.CAR, s.at().x(), s.at().y()) < 0.01);
+                if (k > 0) assertTrue(s.walkM() >= near.get(k - 1).walkM());
+                for (int j = 0; j < k; j++) if (s.name() == null || near.get(j).name() == null) assertTrue(metres(s.at(), near.get(j).at()) >= 79.9);
+            }
+            if (near.size() < 2 || near.get(1).name() != null) continue;
+            found++;
+            if (from == null) from = p;
+            else if (to == null && metres(from, p) > 700) to = p;
+        }
+        assertTrue(found > 20, found + "곳");
+        Point chosen = CallPlanner.recommend(platform.config(), id, from).get(1).at();
+        Mission m = find(platform.call(new CallPlanner.Request(id, chosen, to, 1, null)));
+        assertEquals(chosen.x(), m.call.pickupX, 0.01); // 승객이 고른 둘째 승차점을 그대로 쓴다
+        Point nearest = CallPlanner.recommend(platform.config(), id, to).getFirst().at();
+        assertEquals(nearest.x(), m.call.destX, 0.01); // 고르지 않았으면 가장 가까운 승차점
+        assertTrue(m.call.dropoffMovedM > 0);
+        platform.change(m.id, "destination", from, null, false);
+        assertEquals(CallPlanner.recommend(platform.config(), id, from).getFirst().at().x(), m.call.destX, 0.01);
+        platform.advance(3600);
+        assertEquals(Result.DELIVERED, m.call.result, log());
     }
 
     @Test
