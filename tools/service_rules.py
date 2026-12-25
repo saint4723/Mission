@@ -37,9 +37,8 @@ METHOD_HUBS = {
     "staffManual": [("staffManual", 2)],
     "lockerVia": [("lockerVia", 1), ("staffManual", 1)],
     "robotBoarding": [("robotBoarding", 2)],
-    "direct": [("direct", 1)],
 }
-METHOD_LABEL = {"staffManual": "현장요원 수작업", "lockerVia": "무인보관함 경유", "robotBoarding": "로봇 탑승", "direct": "직접 환적"}
+METHOD_LABEL = {"staffManual": "현장요원 수작업", "lockerVia": "무인보관함 경유", "robotBoarding": "로봇 탑승"}
 TIME_LABEL = {"day": "주간", "night": "야간"}
 WEATHER_LABEL = {"clear": "맑음", "rain": "비", "snow": "눈", "fog": "안개"}
 
@@ -237,7 +236,10 @@ def _check_relay(doc, registry):
     if errs:
         return errs
     hubs = [registry["relayHubs"][h] for h in block["relayHubs"]]
-    for m in block["transferMethods"]:
+    methods = [m for m in block["transferMethods"] if m in METHOD_HUBS]  # 직접 환적(direct)은 더 쓰지 않는다
+    if not methods:
+        errs.append("relayDelivery.transferMethods: 쓸 수 있는 환적 방식이 없음 (직접 환적은 더 쓰지 않음)")
+    for m in methods:
         if len(hubs) < sum(n for _, n in METHOD_HUBS[m]) or any(sum(need in h["methods"] for h in hubs) < n for need, n in METHOD_HUBS[m]):
             want = ", ".join(f"{METHOD_LABEL[need]} 거점 {n}곳" for need, n in METHOD_HUBS[m])
             errs.append(f"relayDelivery.transferMethods: {METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 {want})")

@@ -1,8 +1,8 @@
-# 실패해야 하는 예시: 직접 환적(direct) 템플릿인데 현장요원 수작업만 되는 거점(HUB03)을 지정
+# 실패해야 하는 예시: 로봇 탑승(robotBoarding) 템플릿인데 현장요원 수작업만 되는 거점(HUB03)을 지정
 apiVersion: mission.platform/v1alpha1
 kind: MissionSpec
 metadata: { id: BAD-005, requestedBy: { role: serviceProvider } }
-template: { name: lastmile-transfer-delivery, version: "0.4.0" }
+template: { name: relay-robot-boarding-delivery, version: "0.2.0" }
 params:
   pickup: { mapId: demo-map, x: 0, y: 0 }
   destination: { mapId: demo-map, x: 1, y: 1 }
@@ -10,4 +10,5 @@ params:
   deadline: "2027-03-02T14:00:00+09:00"
   oddZone: sidewalk-zone
   minBatteryPct: 30
-  relayHub: HUB03
+  originHub: HUB03
+  destHub: HUB04

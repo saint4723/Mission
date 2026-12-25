@@ -20,9 +20,8 @@ const METHOD_HUBS = {
   staffManual: [['staffManual', 2]],
   lockerVia: [['lockerVia', 1], ['staffManual', 1]],
   robotBoarding: [['robotBoarding', 2]],
-  direct: [['direct', 1]],
 };
-export const METHOD_LABEL = { staffManual: '현장요원 수작업', lockerVia: '무인보관함 경유', robotBoarding: '로봇 탑승', direct: '직접 환적' };
+export const METHOD_LABEL = { staffManual: '현장요원 수작업', lockerVia: '무인보관함 경유', robotBoarding: '로봇 탑승' };
 export const TIME_LABEL = { day: '주간', night: '야간' };
 export const WEATHER_LABEL = { clear: '맑음', rain: '비', snow: '눈', fog: '안개' };
 export const ROAD_LABEL = { general: '일반 도로', busOnly: '버스 전용 도로', sidewalk: '보도', crosswalk: '횡단보도' };
@@ -211,8 +210,10 @@ function checkRelay(block, registry) {
   const missing = block.relayHubs.filter((h) => !registry.relayHubs.has(h));
   if (missing.length) return missing.map((h) => e(['relayDelivery', 'relayHubs'], `relay-hubs/에 없는 중계거점 '${h}'`));
   const hubs = block.relayHubs.map((h) => registry.relayHubs.get(h));
+  const methods = block.transferMethods.filter((m) => METHOD_HUBS[m]); // 직접 환적(direct)은 더 쓰지 않는다
   return [
-    ...block.transferMethods.filter((m) => !methodFits(m, hubs)).map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${methodHubText(m)})`)),
+    ...(methods.length ? [] : [e(['relayDelivery', 'transferMethods'], '쓸 수 있는 환적 방식이 없음 (직접 환적은 더 쓰지 않음)')]),
+    ...methods.filter((m) => !methodFits(m, hubs)).map((m) => e(['relayDelivery', 'transferMethods'], `${METHOD_LABEL[m]}에 필요한 중계거점이 모자람 (서로 다른 ${methodHubText(m)})`)),
     ...(block.trunkRoutes || []).map((t) => trunkGap(t, hubs, registry)).filter(Boolean).map((msg) => e(['relayDelivery', 'trunkRoutes'], msg)),
   ];
 }

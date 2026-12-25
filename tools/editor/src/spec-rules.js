@@ -1,6 +1,6 @@
 // 템플릿·주문·노선·중계거점의 의미 검증 (tools/validate.py와 같은 규칙).
 // 저작 도구(tools/editor)와 서비스 에디터(scenario-editor/web)가 함께 쓰므로 외부 패키지를 가져오지 않는다.
-export const TRANSFER_METHODS = ['staffManual', 'lockerVia', 'robotBoarding', 'direct'];
+export const TRANSFER_METHODS = ['staffManual', 'lockerVia', 'robotBoarding'];
 export const NOTIFY_TARGETS = ['affected', 'operator', 'passengers', 'customer'];
 const INPUT_REF = /\$\{inputs\.([a-zA-Z0-9]+)/g;
 export function err(path, msg) {
@@ -234,7 +234,7 @@ export function checkParams(tpl, params, ctx, sub) {
         routeRef: 'routes/에 없는 노선',
         relayHubRef: 'relay-hubs/에 없는 중계거점',
         lockerRef: 'lockers/에 없는 무인보관함',
-        transferMethod: '환적 방식(staffManual, lockerVia, robotBoarding, direct)이 아님',
+        transferMethod: '환적 방식(staffManual, lockerVia, robotBoarding)이 아님',
       }[spec.type] || `${spec.type} 타입이 아님`;
       errs.push(err(p, `${name}: ${what} (${JSON.stringify(v)})`));
       continue;

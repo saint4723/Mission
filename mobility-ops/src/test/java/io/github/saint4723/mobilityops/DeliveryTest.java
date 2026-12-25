@@ -61,13 +61,30 @@ class DeliveryTest extends PlatformTest {
         until("11:20");
         assertEquals(Result.DELIVERED, m.delivery.result);
         assertTrue(Math.abs(eta.getEpochSecond() - m.delivery.finishedAt.getEpochSecond()) < 20, "예상 " + eta + ", 실제 " + m.delivery.finishedAt);
-        assertEquals(State.RUNNING, m.state); // 거점으로 돌아가는 중
+        assertEquals(State.COMPLETED, m.state); // 거점으로 돌아가는 일은 임무에 들지 않는다
+        assertTrue(happened("returnHome"));
         until("11:30");
-        assertEquals(State.COMPLETED, m.state);
         home(robot(m));
         assertFalse(happened("deadlineRisk"));
         assertTrue(events.openAlerts().isEmpty());
         assertEquals("COMPLETED", db.queryForObject("select state from mission where id = ?", String.class, m.id));
+    }
+
+    /** 돌아가는 길은 임무가 아니므로, 거점에 닿기 전에도 다음 배송을 받는다 */
+    @Test
+    void takesTheNextDeliveryOnTheWayHome() {
+        platform.fault("DR-02", true);
+        Mission first = order(parcel(2, null, 60, false));
+        while (first.state != State.COMPLETED) platform.advance(1);
+        platform.advance(30);
+        assertEquals("DR-01", robot(first));
+        assertTrue(Math.hypot(fleet.state("DR-01").x() - 100, fleet.state("DR-01").y() - 60) > 50);
+        Mission next = order(parcel(2, null, 60, false));
+        platform.advance(2);
+        assertEquals("DR-01", robot(next));
+        platform.advance(3600);
+        assertEquals(Result.DELIVERED, next.delivery.result);
+        home("DR-01");
     }
 
     @Test

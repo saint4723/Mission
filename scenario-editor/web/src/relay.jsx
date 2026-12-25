@@ -115,7 +115,7 @@ export function RelayEditor({ onOpenSite }) {
       type === 'infra'
         ? { id, name: `새 이동형 인프라 ${n}`, location }
         : type === 'hub'
-        ? { id, name: `새 중계거점 ${n}`, location, roadZone: zoneAt(location, zoneList(), 'road')?.id || '', sidewalkZone: walk || '', methods: ['direct'], capacity: 1 }
+        ? { id, name: `새 중계거점 ${n}`, location, roadZone: zoneAt(location, zoneList(), 'road')?.id || '', sidewalkZone: walk || '', methods: ['robotBoarding'], capacity: 1 }
         : // 로봇은 보관함 남쪽 4 m에 서서 북쪽(보관함)을 본다. 실제 위치는 지도에서 옮긴다
           { id, name: `새 무인보관함 ${n}`, location, stopPoint: { ...frame.location(lat - 4 / 111320, lon), theta: 1.57 }, handoverModes: ['solutionLed'], compartments: [{ size: 'S', count: 4 }, { size: 'M', count: 4 }], ...(walk ? { zone: walk } : {}) };
     const unread = unreadRelayFiles(state.files);
@@ -278,7 +278,7 @@ function List({ type, items, onPick, note, target, setTarget }) {
                   {x.item.id} · {x.item.name}
                 </b>
                 <span class="muted small">
-                  {type === 'infra' ? null : type === 'hub' ? (x.item.methods || []).map((m) => METHOD_LABEL[m] || m).join(', ') : (x.item.compartments || []).map((c) => `${c.size} ${c.count}칸`).join(', ')}
+                  {type === 'infra' ? null : type === 'hub' ? (x.item.methods || []).filter((m) => METHOD_LABEL[m]).map((m) => METHOD_LABEL[m]).join(', ') : (x.item.compartments || []).map((c) => `${c.size} ${c.count}칸`).join(', ')}
                   {type !== 'infra' && ` · 쓰는 곳 ${users.length}`}
                 </span>
                 {x.item.enabled === false && <span class="v-warn">사용하지 않음</span>}
@@ -302,7 +302,7 @@ function HubForm({ x, lockers, onOpen, onAddLocker, placing, onRename, onMove, o
   const h = x.item;
   const set = (fn) => edit((d) => fn(d.hubs[x.i]), x.file.path);
   const at = (...p) => issuesAt(x.file.issues, 'hubs', x.i, ...p);
-  const methods = h.methods || [];
+  const methods = (h.methods || []).filter((m) => METHOD_LABEL[m]); // 예전 파일의 직접 환적은 고칠 때 빠진다
   const users = usersOf('hub', h.id);
   const setMethods = (v) =>
     set((d) => {

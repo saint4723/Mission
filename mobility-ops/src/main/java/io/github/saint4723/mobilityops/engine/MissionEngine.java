@@ -157,6 +157,7 @@ public class MissionEngine {
     private Contact closing; // 인계를 확정하는 중인 접점. 그동안의 고객 알림은 문이 닫힌 뒤로 미룬다
     private long allocationMs; // 마지막 할당에서 후보를 추리고 이동 시간을 구해 짝을 정하기까지 걸린 시간
     private int homeSeq;
+    private final Set<String> freed = new LinkedHashSet<>(); // 이번 처리에서 태스크를 마친 차량. 이어서 할 일이 없으면 처리 끝에 거점으로 보낸다
     private Map<String, List<Bays.Visit>> bayPlan; // 임무마다 환적 자리를 차지할 시간. 필요할 때 한 번 어림해 다음 처리까지 쓴다
 
     public MissionEngine(FleetRegistry fleet, Allocator allocator, VehicleLink link, EventLog events, RelayPlanner relays, Travel travel, PlatformProperties props, LockerLink lockers) {
@@ -192,6 +193,7 @@ public class MissionEngine {
         formAsks.clear();
         simAnswers.clear();
         missions.clear();
+        freed.clear();
         incidents.clear();
         bayPlan = null;
         dirty.clear();
@@ -214,7 +216,7 @@ public class MissionEngine {
         missions.put(m.id, m);
         StoreOrder order = m.delivery == null ? null : m.delivery.order;
         event("missionCreated", INFO, m, null, null, order != null ? m.title + " 접수: " + order.name + "의 답을 기다림 (" + order.items + ")" : m.delivery != null ? m.title + " 접수: " + m.delivery.pickupName + "에서 싣고 " + hm(m.delivery.deadline) + "까지 전달"
-                + (m.relay == null ? "" : ", " + RelayPlanner.METHOD.get(m.relay.method) + " (" + String.join(", ", m.relay.hubs.stream().map(Mission.HubStop::name).toList()) + ")")
+                + (m.relay == null ? "" : ", " + RelayPlanner.label(m.relay.method) + " (" + String.join(", ", m.relay.hubs.stream().map(Mission.HubStop::name).toList()) + ")")
                 : m.call != null ? m.title + " 접수: " + m.call.passengers + "명, " + (m.call.reservedAt == null ? "" : "예약, ") + "탑승 예정 " + hm(m.call.deadline)
                 : "임무 접수: " + m.title + ", " + m.trips.size() + "회 운행, 차량 " + m.tasks.stream().mapToInt(t -> t.slot).distinct().count() + "대");
         if (m.warning != null) event("planWarning", WARN, m, null, null, m.title + ": " + m.warning);
@@ -282,6 +284,19 @@ public class MissionEngine {
             if (agentId.equals(m.disposeFor) || m.delivery != null && agentId.equals(m.delivery.transferFrom)) return true; // 화물이 실려 있다
             if (m.call != null && agentId.equals(m.call.strandedIn)) return true; // 고쳐져도 승객이 옮겨 탈 때까지 움직이지 않는다
             for (Task t : m.tasks) if (agentId.equals(t.agentId) && !t.state.isFinal()) return true;
+        }
+        return false;
+    }
+
+    /** 하던 일이 남았는지. 다음 임무를 받았어도 아직 떠날 때가 아니면 하던 일이 없는 것이라, 중계거점 자리를 막지 않게 거점으로 보낸다 */
+    private boolean engaged(String agentId) {
+        if (incidents.holds(agentId)) return true;
+        for (Mission m : missions.values()) {
+            if (m.state.isFinal()) continue;
+            if (agentId.equals(m.disposeFor) || m.delivery != null && agentId.equals(m.delivery.transferFrom)) return true;
+            if (m.call != null && agentId.equals(m.call.strandedIn)) return true;
+            List<Task> own = m.tasks.stream().filter(t -> agentId.equals(t.agentId)).toList();
+            if (own.stream().anyMatch(t -> !t.state.isFinal()) && own.stream().anyMatch(t -> t.state != TaskState.WAITING)) return true;
         }
         return false;
     }
@@ -381,7 +396,7 @@ public class MissionEngine {
         return m.contacts.containsKey(Lockers.RECOVER);
     }
 
-    /** 로봇이 이미 보관함에 넣어, 로봇에게는 돌아가는 일만 남았는지 */
+    /** 로봇이 이미 보관함에 넣어, 로봇이 할 일은 끝났는지 */
     private static boolean dropped(Mission m) {
         Delivery d = m.delivery;
         return d != null && m.relay == null && (d.to != null && d.to.full || d.back != null && d.back.full || d.result != null);
@@ -1295,6 +1310,12 @@ public class MissionEngine {
     public void sendHome(String agentId) {
         Agent a = fleet.agent(agentId);
         if (a == null || busy(agentId)) return;
+        goHome(a);
+    }
+
+    private void goHome(Agent a) {
+        String agentId = a.id();
+        freed.remove(agentId);
         link.send(new Order("home-" + agentId + "-" + now.getEpochSecond() + "-" + ++homeSeq, agentId, List.of(Step.home(null).at(a.homeX(), a.homeY())), 0));
         events.add("returnHome", INFO, null, null, agentId, agentId + " 거점으로 복귀");
     }
@@ -1329,6 +1350,9 @@ public class MissionEngine {
             derive(m);
         }
         revise();
+        // 맡은 일을 마친 차량은 임무가 끝나기를 기다리지 않는다. 이어서 할 일이 없으면 거점으로 가고, 가는 길에도 새 일을 받는다
+        for (String a : List.copyOf(freed)) if (fleet.agent(a) != null && !fleet.state(a).faulted() && !engaged(a)) goHome(fleet.agent(a));
+        freed.clear();
     }
 
     /** 차량 보고로 태스크와 회차를 진행시킨다. */
@@ -2177,7 +2201,9 @@ public class MissionEngine {
     /** 이 자리의 PBV가 지금 차지하고 있는 중계거점. 그곳으로 가는 길이거나 그곳에 서 있다. 없으면 null */
     private static String bay(Mission m, int slot) {
         String hub = null;
-        for (Task t : m.slot(slot)) {
+        List<Task> tasks = m.slot(slot);
+        if (tasks.stream().allMatch(t -> t.state.isFinal())) return null; // 할 일을 마치면 곧바로 거점을 떠난다
+        for (Task t : tasks) {
             if (t.state == TaskState.FAILED) return null;
             if (t.state != TaskState.WAITING) hub = t.bay;
         }
@@ -3491,6 +3517,7 @@ public class MissionEngine {
     // ---------- 상태 ----------
 
     private void finish(Task t, TaskState s) {
+        if (s == TaskState.COMPLETED && t.agentId != null) freed.add(t.agentId);
         t.state = s;
         t.endedAt = now;
     }

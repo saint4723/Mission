@@ -11,7 +11,7 @@ hubs:
     location: { mapId: demo-map, x: 500, y: 300 }
     roadZone: road-zone
     sidewalkZone: relay-walk-zone
-    methods: [staffManual, lockerVia, robotBoarding, direct]
+    methods: [staffManual, lockerVia, robotBoarding]
     staffHours: ["08:00-20:00"]
     lockers: [LK-WEST]
     storage: true
@@ -22,7 +22,7 @@ hubs:
     location: { mapId: demo-map, x: 2200, y: 1400 }
     roadZone: road-zone
     sidewalkZone: relay-walk-zone
-    methods: [staffManual, robotBoarding, direct]
+    methods: [staffManual, robotBoarding]
     staffHours: ["08:00-20:00"]
     storage: true
     capacity: 2

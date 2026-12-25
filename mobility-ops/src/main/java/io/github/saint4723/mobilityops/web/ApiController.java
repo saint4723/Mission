@@ -345,7 +345,7 @@ public class ApiController {
 
     private static RelayView relay(Mission m) {
         if (m.relay == null) return null;
-        return new RelayView(m.relay.method, RelayPlanner.METHOD.get(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(),
+        return new RelayView(m.relay.method, RelayPlanner.label(m.relay.method), m.relay.hubs.stream().map(Mission.HubStop::name).toList(),
                 m.tasks.stream().filter(t -> t.agentId != null).map(t -> t.agentId).distinct().toList(), m.relay.holder, m.relay.heldAt, m.relay.ridingIn,
                 m.relay.ride == null ? null : m.relay.ride.name == null ? "운행편을 찾는 중" : m.relay.ride.name, m.relay.ride == null ? null : m.relay.ride.trouble, !m.state.isFinal() && MissionEngine.staffWork(m) != null);
     }
@@ -416,11 +416,11 @@ public class ApiController {
             Map<String, Object> b = Docs.map(s, "relayDelivery");
             used.addAll(ConfigSnapshot.strings(b.get("relayHubs")));
             relays.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title")), "area", Docs.maps(s, "area").stream().map(ApiController::latLon).toList(),
-                    "methods", ConfigSnapshot.strings(b.get("transferMethods")).stream().map(m -> Map.of("id", m, "name", RelayPlanner.METHOD.get(m))).toList(),
+                    "methods", RelayPlanner.methods(b.get("transferMethods")).stream().map(m -> Map.of("id", m, "name", RelayPlanner.METHOD.get(m))).toList(),
                     "maxWeightKg", b.get("maxWeightKg"), "sizes", b.get("sizes"), "temperatures", DeliveryPlanner.temperatures(b), "handoverMethods", b.get("handoverMethods")));
         });
         List<Object> hubs = used.stream().map(c.relayHubs()::get).map(h -> (Object) Map.of("name", h.get("name"), "at", latLon(Docs.map(h, "location")),
-                "methods", ConfigSnapshot.strings(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList(), "capacity", h.getOrDefault("capacity", 1))).toList();
+                "methods", RelayPlanner.methods(h.get("methods")).stream().map(RelayPlanner.METHOD::get).toList(), "capacity", h.getOrDefault("capacity", 1))).toList();
         List<Object> lines = new ArrayList<>(); // 좌석을 예약할 노선 서비스
         c.services().forEach((id, s) -> {
             if ("pbv-route".equals(s.get("serviceType"))) lines.add(Map.of("id", id, "title", String.valueOf(Docs.str(s, "metadata", "title"))));

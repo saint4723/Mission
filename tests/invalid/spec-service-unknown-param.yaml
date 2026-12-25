@@ -8,7 +8,6 @@ params:
   destination: { mapId: demo-map, x: 640, y: 410 }
   parcel: { weightKg: 2, size: S }
   deadline: "2027-03-02T14:00:00+09:00"
-  base: { mapId: demo-map, x: 100, y: 60 }
   oddZone: sidewalk-zone
   minBatteryPct: 30
   drone: true

@@ -21,7 +21,7 @@ odd:
   weather: [clear]
 relayDelivery:
   relayHubs: [RH-WEST, RH-EAST]
-  transferMethods: [staffManual, lockerVia, robotBoarding, direct]
+  transferMethods: [staffManual, lockerVia, robotBoarding]
   maxWeightKg: 20
   sizes: [S, M]
   temperatures: [ambient, chilled]

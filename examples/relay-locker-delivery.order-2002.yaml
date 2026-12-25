@@ -8,7 +8,7 @@ metadata:
   createdAt: "2027-03-02T19:30:00+09:00"
 template:
   name: relay-locker-delivery
-  version: "0.1.0"
+  version: "0.2.0"
 params:
   pickup: { mapId: demo-map, x: 430, y: 250 }
   destination: { mapId: demo-map, x: -3700, y: -2300 }

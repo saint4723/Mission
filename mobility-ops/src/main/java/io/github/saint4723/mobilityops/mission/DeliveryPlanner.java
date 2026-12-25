@@ -177,7 +177,6 @@ public class DeliveryPlanner {
         params.put("destination", Map.of("x", d.destX, "y", d.destY, "name", "수령지"));
         params.put("parcel", Map.of("weightKg", d.weightKg, "size", d.size, "temperature", d.temperature));
         params.put("deadline", d.deadline);
-        params.put("base", TemplateExpander.AGENT_HOME);
         params.put("handoverMethod", method);
         params.put("handoverWaitMin", block.get("handoverWaitMin"));
         params.put("minBatteryPct", MIN_BATTERY_PCT);
