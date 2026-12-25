@@ -14,6 +14,7 @@ const FORMS = `
     <label id="bookRow">예약 시각 <input id="bookAt" type="datetime-local" title="비워 두면 바로 부릅니다"></label>
     <div id="bookHint" class="soft">예약 시각을 비워 두면 바로 부릅니다.</div>
     <label class="check"><input id="noPassenger" type="checkbox"> 승객이 나오지 않는 상황 시험</label>
+    <label class="check"><input id="hold" type="checkbox"> 보낼 차량이 없으면 날 때까지 기다리기</label>
     <div id="callError" class="ALERT" role="alert"></div>
     <div class="actions"><button type="submit">호출하기</button><button id="callRandom" type="button">무작위 호출</button></div>
   </form>
@@ -186,7 +187,7 @@ export function requestForms(box) {
   $('callForm').onsubmit = async (e) => {
     e.preventDefault();
     const ok = await request('/calls', {
-      serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked,
+      serviceId: $('callSvc').value, pickup: from.point(), dropoff: to.point(), passengers: Number($('passengers').value), pickupTime: ($('bookRow').hidden ? '' : $('bookAt').value) || null, noPassenger: $('noPassenger').checked, hold: $('hold').checked,
     }, 'callError');
     if (!ok) return;
     from.set(null);

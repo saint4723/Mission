@@ -31,6 +31,7 @@ import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
+import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -127,8 +128,8 @@ public class RequestController {
         return new double[] {p.lat(), p.lon()};
     }
 
-    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각) */
-    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime) {}
+    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각). hold: 보낼 차량이 없으면 날 때까지 기다림 */
+    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean hold) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> call(@RequestBody CallRequest r, HttpServletRequest from) {
@@ -136,7 +137,7 @@ public class RequestController {
         if (r.pickup() == null) throw new IllegalArgumentException("타는 곳을 골라 주세요");
         if (r.dropoff() == null) throw new IllegalArgumentException("내리는 곳을 골라 주세요");
         Point a = point(r.pickup()), b = point(r.dropoff());
-        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()))));
+        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()), Boolean.TRUE.equals(r.hold()))));
     }
 
     public record DeliveryRequest(ApiController.LatLon pickup, ApiController.LatLon destination, Double weightKg, String size, String temperature, String handoverMethod, Integer deadlineMin) {}
@@ -160,15 +161,18 @@ public class RequestController {
                         .filter(s -> Area.contains(Docs.maps(s, "area"), a.x(), a.y()) && Area.contains(Docs.maps(s, "area"), b.x(), b.y())).toList());
         if (able.isEmpty()) throw new IllegalArgumentException("두 곳을 함께 맡는 서비스가 없습니다. 지도에 점선으로 그린 구역 한 곳 안에서 골라 주세요");
         Map<String, String> why = new LinkedHashMap<>();
+        boolean later = false;
         for (Map<String, Object> s : able) {
             try {
                 return ask.apply(Docs.str(s, "metadata", "id"));
             } catch (IllegalArgumentException e) {
+                later |= e instanceof NoVehicle;
                 why.put(Docs.str(s, "metadata", "title"), Rejected.forCustomer(e));
             }
         }
         Set<String> reasons = new LinkedHashSet<>(why.values());
-        throw new IllegalArgumentException(reasons.size() == 1 ? reasons.iterator().next() : String.join("\n", why.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList()));
+        String all = reasons.size() == 1 ? reasons.iterator().next() : String.join("\n", why.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList());
+        throw later ? new NoVehicle(all) : new IllegalArgumentException(all);
     }
 
     private ResponseEntity<Map<String, String>> token(String missionId) {
@@ -186,7 +190,7 @@ public class RequestController {
 
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, String> bad(IllegalArgumentException e) {
-        return Map.of("error", String.valueOf(e.getMessage()));
+    public Map<String, Object> bad(IllegalArgumentException e) {
+        return Map.of("error", String.valueOf(e.getMessage()), "canHold", e instanceof NoVehicle);
     }
 }

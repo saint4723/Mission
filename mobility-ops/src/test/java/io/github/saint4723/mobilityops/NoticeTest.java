@@ -99,7 +99,8 @@ class NoticeTest extends PlatformTest {
         assertTrue(Math.abs(Duration.between(eta, m.delivery.finishedAt).toSeconds()) < 90);
         platform.advance(20); // 문이 닫힌 뒤에 알린다
         List<String> got = texts(m);
-        assertEquals(6, got.size(), got.toString());
+        assertEquals(7, got.size(), got.toString());
+        assertTrue(got.remove(1).contains("가 배차됨. "));
         assertTrue(got.remove(1).contains("싣는 곳에 도착"));
         assertEquals("배송 1번 접수, 14:00까지 전달", got.get(0));
         assertTrue(got.get(1).endsWith("가 화물을 싣고 출발"));
@@ -129,7 +130,8 @@ class NoticeTest extends PlatformTest {
         assertEquals("탑승지로 오는 중", track(m).status());
         while (!m.state.isFinal()) platform.advance(5);
         List<String> got = texts(m);
-        assertEquals(4, got.size(), got.toString());
+        assertEquals(5, got.size(), got.toString());
+        assertTrue(got.remove(1).contains("가 배차됨. "));
         assertTrue(got.get(0).startsWith("호출 1번 접수, 탑승 예정 13:"));
         assertTrue(got.get(1).contains("곧 도착"));
         assertTrue(got.get(2).contains("탑승지에 도착. 13:"));
@@ -142,7 +144,9 @@ class NoticeTest extends PlatformTest {
         platform.advance(1);
         platform.cancel(m.id);
         assertEquals("취소됨", track(m).status());
-        assertEquals(List.of("배송 1번 접수, 14:00까지 전달", "요청이 취소됨"), texts(m));
+        List<String> got = texts(m);
+        assertTrue(got.remove(1).contains("가 배차됨. "));
+        assertEquals(List.of("배송 1번 접수, 14:00까지 전달", "요청이 취소됨"), got);
     }
 
     @Test

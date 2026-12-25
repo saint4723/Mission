@@ -57,6 +57,7 @@ public class Mission {
         public Result result; // 끝나기 전에는 null
         public Instant finishedAt;
         public boolean riskNotified;
+        public boolean waitNotified; // 배차가 늦는다고 알렸음
         public boolean soonNotified; // 곧 도착한다고 알렸음
         public String token = newToken(); // 고객 화면의 열쇠. 아는 사람만 이 요청을 볼 수 있다
     }
@@ -79,7 +80,8 @@ public class Mission {
 
         public String who; // 여기서 만나는 사람
         public boolean staff; // 고객이 아니라 현장요원이나 거점 직원
-        public String method; // 확인 방식 (pin, qr)
+        public String method; // 확인 방식 (pin, qr, app: 코드 없이 요청한 사람이 화면에서 연다)
+        public boolean approved; // app 방식에서 요청한 사람이 문을 열라고 했음
         public String code; // 그 사람에게만 알려 주는 코드. 차량에는 검증 정보만 보낸다
         public Phase phase = Phase.WAITING;
         public Instant arrivedAt, openedAt, declaredAt, confirmedAt, doneAt;
@@ -100,13 +102,14 @@ public class Mission {
             c.who = who;
             c.staff = staff;
             c.method = method;
-            c.code = "qr".equals(method) ? newToken() : "%06d".formatted(RANDOM.nextInt(1_000_000));
+            c.code = "app".equals(method) ? "" : "qr".equals(method) ? newToken() : "%06d".formatted(RANDOM.nextInt(1_000_000));
             return c;
         }
 
         /** 차량이 이 접점을 처음부터 다시 한다. 코드는 그대로 쓴다 */
         public void restart() {
             closingAt = null;
+            approved = false;
             told = escalated = false;
             if (phase == Phase.CONFIRMED) return; // 닫기만 남았다
             phase = Phase.WAITING;
@@ -133,6 +136,8 @@ public class Mission {
         public int passengers;
         public Instant reservedAt; // 바로 부른 호출이면 null
         public String plannedAgent; // 탑승 시각을 약속할 때 가기로 정한 차량. 예약이면 null
+        public boolean onHold; // 보낼 차량이 없어 고객이 기다리기로 함
+        public boolean endEarly; // 탄 뒤에 취소해 가까운 곳에서 내림
         public Instant latestPickup; // 이때까지 차량을 정하지 못하면 포기한다
         public int pickupMovedM, dropoffMovedM; // 정차 금지 구역이라 옮긴 거리
         public boolean onboard;

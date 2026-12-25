@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
@@ -81,7 +82,7 @@ public class ApiController {
 
     /** requestedAt: 요청을 받은 때. 노선 임무이면 null */
     public record MissionView(String id, String title, String serviceId, String routeId, Mission.State state, boolean held, String warning, Instant startAt, Instant requestedAt,
-                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts) {}
+                              List<TripView> trips, List<TaskView> tasks, DeliveryView delivery, CallView call, RelayView relay, List<double[]> line, String track, List<ContactView> contacts, List<String> changes) {}
 
     /** 사람과 만나 화물을 넘기거나 태우는 곳. code: 현장요원이나 거점 직원이 쓸 코드. 고객의 코드는 보이지 않는다 */
     public record ContactView(String who, Mission.Contact.Phase phase, String declaredBy, Boolean observed, boolean escalated, Instant waitUntil, String code) {}
@@ -91,7 +92,7 @@ public class ApiController {
 
     /** deadline: 탑승 예정 시각, eta: 지금 가고 있는 탑승지나 하차지에 도착할 시각 */
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
-                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt) {}
+                           boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt, boolean onHold, boolean endEarly) {}
 
     /** eta: 전달을 마칠 것으로 보이는 시각 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
@@ -216,7 +217,7 @@ public class ApiController {
                 m.request() == null ? null : m.request().requestedAt == null ? m.startAt : m.request().requestedAt,
                 m.trips.stream().map(t -> new TripView(t.index + 1, t.departure, t.actualDeparture, t.state, t.agentId)).toList(),
                 m.tasks.stream().map(t -> new TaskView(t.id, t.title, t.state, t.agentId, t.progress, t.steps.size())).toList(), view(m, m.delivery), view(m, m.call), relay(m), m.state.isFinal() ? null : line(m), m.request() == null || viewer() ? null : m.request().token,
-                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList());
+                m.contacts.values().stream().map(c -> new ContactView(c.who, c.phase, c.declaredBy, c.observed, c.escalated, c.phase == Mission.Contact.Phase.ARRIVED ? c.waitUntil : null, c.staff && !m.state.isFinal() && !viewer() ? c.code : null)).toList(), Stream.of("destination", "pickup", "via").filter(w -> (m.call != null || w.equals("destination")) && MissionEngine.canChange(m, w)).toList());
     }
 
     /** 보기만 하는 계정에는 문을 열 수 있는 코드도, 코드가 나오는 고객 화면의 열쇠도 주지 않는다 */
@@ -266,7 +267,7 @@ public class ApiController {
     private CallView view(Mission m, Mission.Call c) {
         if (c == null) return null;
         return new CallView(latLon(c.pickupX, c.pickupY), latLon(c.destX, c.destY), c.passengers, c.reservedAt != null, c.deadline, m.state.isFinal() ? null : platform.eta(m),
-                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt);
+                c.pickupMovedM, c.dropoffMovedM, c.onboard, c.stranded, c.boardedAt, c.result, c.finishedAt, c.onHold, c.endEarly);
     }
 
     /** 지도에 그릴 노선, 구역, 거점. 설정이 바뀔 때만 다시 부른다. */
@@ -396,12 +397,21 @@ public class ApiController {
         return Map.of("missionId", platform.randomRelay(r.serviceId()));
     }
 
-    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00 */
-    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger) {}
+    /** what: destination, pickup, via */
+    public record ChangeRequest(String what, LatLon at) {}
+
+    /** 운영자가 진행 중인 요청의 접점을 바꾼다 */
+    @PostMapping(path = "/missions/{id}/change", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void change(@PathVariable String id, @RequestBody ChangeRequest r) {
+        platform.change(id, r.what(), point(r.at()), true);
+    }
+
+    /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각), 예 2027-03-02T15:00. hold: 보낼 차량이 없으면 날 때까지 기다림 */
+    public record CallRequest(String serviceId, LatLon pickup, LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean noPassenger, Boolean hold) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, String> call(@RequestBody CallRequest r) {
-        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger()))));
+        return Map.of("missionId", platform.call(new CallPlanner.Request(r.serviceId(), point(r.pickup()), point(r.dropoff()), r.passengers(), r.pickupTime(), Boolean.TRUE.equals(r.noPassenger())), Boolean.TRUE.equals(r.hold())));
     }
 
     @PostMapping(path = "/calls/random", consumes = MediaType.APPLICATION_JSON_VALUE)

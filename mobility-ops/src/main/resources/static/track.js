@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
 const hm = (iso) => time.format(new Date(iso));
-let map, pins = {}, timer;
+let map, pins = {}, timer, picking = null;
 
 function pin(key, at, text, kind) {
   if (!at) {
@@ -22,6 +22,7 @@ function draw(t) {
   if (!map) {
     map = L.map('map').fitBounds(L.latLngBounds([t.pickup, t.destination, ...(t.vehicleAt ? [t.vehicleAt] : [])]).pad(0.3));
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+    map.on('click', (e) => picked(e.latlng));
   }
   pin('pickup', t.pickup, t.call ? '탑승지' : '보내는 곳', 'pin');
   pin('destination', t.destination, t.call ? '하차지' : '받는 곳', 'pin go');
@@ -46,7 +47,7 @@ function drawCodes(codes) {
       img.src = qr.createDataURL(6);
       img.alt = `${c.title} 차량에 비출 QR코드`;
       li.append(img);
-    } else {
+    } else if (c.code) {
       const code = document.createElement('span');
       code.className = 'code';
       code.textContent = c.code;
@@ -56,6 +57,13 @@ function drawCodes(codes) {
       const wait = document.createElement('span');
       wait.textContent = `${hm(c.waitUntil)}까지 기다립니다`;
       li.append(wait);
+    }
+    if (c.canOpen) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = '문 열기';
+      open.onclick = () => send('open', { contact: c.key }, open);
+      li.append(open);
     }
     if (c.canCome) {
       const come = document.createElement('button');
@@ -90,6 +98,43 @@ function drawChoices(choices) {
   }));
 }
 
+/** 가는 도중에 바꾼다. 단추를 누르고 지도에서 새 자리를 고른다 */
+const CHANGE = { pickup: '탈 곳 바꾸기', destination: '내릴 곳 바꾸기', via: '경유지 더하기' };
+const nameOf = (what) => (what === 'destination' && !$('changes').dataset.call ? '받는 곳 바꾸기' : CHANGE[what]);
+let changeable = null;
+function drawChanges(changes, call) {
+  if (picking && !changes.includes(picking)) pick(null);
+  if (changes.join() === changeable) return;
+  changeable = changes.join();
+  $('changes').dataset.call = call ? '1' : '';
+  $('changes').replaceChildren(...changes.map((what) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.what = what;
+    b.textContent = nameOf(what);
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => pick(picking === what ? null : what);
+    return b;
+  }));
+}
+
+function pick(what) {
+  picking = what;
+  for (const b of $('changes').children) b.setAttribute('aria-pressed', String(b.dataset.what === what));
+  $('picking').hidden = !what;
+  $('picking').textContent = what ? `${nameOf(what)}: 지도에서 새 자리를 누르세요. 그만두려면 단추를 다시 누르세요.` : '';
+  $('map').classList.toggle('picking', !!what);
+  if (what) $('map').scrollIntoView({ block: 'center' });
+}
+
+async function picked(at) {
+  const what = picking;
+  if (!what) return;
+  const button = [...$('changes').children].find((b) => b.dataset.what === what);
+  pick(null);
+  if (confirm(`${nameOf(what)}: 고른 자리로 할까요?`)) await send('change', { what, lat: at.lat, lon: at.lng }, button);
+}
+
 async function send(what, body, button) {
   const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
   button.disabled = true;
@@ -120,6 +165,7 @@ async function load() {
     $('map').hidden = $('cancel').hidden = $('share').hidden = true;
     drawCodes([]);
     drawChoices([]);
+    drawChanges([], false);
     clearInterval(timer);
     return;
   }
@@ -131,6 +177,7 @@ async function load() {
   draw(t);
   drawCodes(t.codes);
   drawChoices(t.choices);
+  drawChanges(t.changes, t.call);
   $('share').hidden = !t.recipient;
   if (t.recipient) $('recipient').href = '/track.html#' + t.recipient;
   $('messages').replaceChildren(...t.messages.toReversed().map((m) => {
@@ -140,11 +187,13 @@ async function load() {
     return li;
   }));
   $('cancel').hidden = !t.cancellable;
+  $('cancel').textContent = t.riding ? '가까운 곳에서 내리기' : '요청 취소';
+  $('cancel').dataset.riding = t.riding ? '1' : '';
   if (t.done) clearInterval(timer);
 }
 
 $('cancel').onclick = async () => {
-  if (!confirm('이 요청을 취소할까요? 되돌릴 수 없습니다. 이미 실은 화물은 되가져갑니다.')) return;
+  if (!confirm($('cancel').dataset.riding ? '여기까지만 갈까요? 가까운 안전한 곳에 내려 드리고 운행을 끝냅니다.' : '이 요청을 취소할까요? 되돌릴 수 없습니다. 이미 실은 화물은 되가져갑니다.')) return;
   await send('cancel', {}, $('cancel'));
 };
 timer = setInterval(load, 3000);

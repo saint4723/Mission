@@ -78,7 +78,7 @@ summary { cursor: pointer; font-weight: 600; }
 .track #status { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
 .track #when { margin: 4px 0 16px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .track #map { height: 320px; border: 1px solid var(--line); border-radius: 8px; }
-.track #codes { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.track #codes { list-style: none; margin: 12px 0 16px; padding: 0; display: grid; gap: 8px; }
 .track #codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
 .track #codes .code { font-size: 28px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 .track #codes img { width: 160px; image-rendering: pixelated; }

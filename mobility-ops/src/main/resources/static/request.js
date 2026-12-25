@@ -44,6 +44,7 @@ function put(key, at) {
   const other = key === 'from' ? 'to' : 'from';
   next = at && !spot[other] ? other : key;
   $('error').textContent = '';
+  $('hold').hidden = true;
   drawSpots();
 }
 
@@ -86,6 +87,7 @@ function show() {
   for (const x of document.querySelectorAll('.fields input, .fields select')) x.disabled = x.closest('.fields').hidden;
   $('go').textContent = KIND[kind].go;
   $('error').textContent = '';
+  $('hold').hidden = true;
   drawSpots();
   drawAreas();
   drawOpen();
@@ -132,17 +134,25 @@ const pick = (k) => () => { kind = k; history.replaceState(null, '', '#' + k); i
 $('tabCall').onclick = pick('call');
 $('tabDelivery').onclick = pick('delivery');
 
-$('form').onsubmit = async (e) => {
+$('form').onsubmit = (e) => {
   e.preventDefault();
+  ask(false);
+};
+$('hold').onclick = () => $('form').reportValidity() && ask(true);
+
+/** 요청을 보낸다. hold: 보낼 차량이 없으면 날 때까지 기다린다 */
+async function ask(hold) {
   const at = (key) => spot[key] && { lat: spot[key][0], lon: spot[key][1] };
   const body = kind === 'call'
-    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null }
+    ? { pickup: at('from'), dropoff: at('to'), passengers: Number($('passengers').value), pickupTime: $('timing').value ? $('bookAt').value : null, hold }
     : { pickup: at('from'), destination: at('to'), weightKg: Number($('weight').value), size: $('size').value, temperature: $('temperature').value, handoverMethod: $('method').value, deadlineMin: Number($('deadline').value) };
   $('error').textContent = '';
+  $('hold').hidden = true;
   $('go').disabled = true;
   try {
     const r = await fetch(KIND[kind].path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf() }, body: JSON.stringify(body) });
     const got = await r.json().catch(() => ({}));
+    $('hold').hidden = !got.canHold;
     if (!r.ok) throw new Error(got.error || `요청하지 못했습니다 (${r.status})`);
     remember([got.token, ...mine()]);
     location.href = '/track.html#' + got.token;
@@ -150,7 +160,7 @@ $('form').onsubmit = async (e) => {
     $('error').textContent = x instanceof TypeError ? '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.' : x.message;
     $('go').disabled = false;
   }
-};
+}
 
 // ---------- 내 요청 ----------
 /** 요청을 볼 열쇠는 이 브라우저에만 남긴다 */

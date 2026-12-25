@@ -37,6 +37,7 @@ import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.Incident;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
 import io.github.saint4723.mobilityops.mission.RouteMissionPlanner;
@@ -59,6 +60,9 @@ public class PlatformService {
     private static final Duration SILENT = Duration.ofSeconds(30);
 
     /** 차량이 무엇으로 움직이는지 */
+    /** 보류한 호출이 차량을 기다리는 가장 긴 시간 */
+    private static final Duration HOLD = Duration.ofMinutes(30);
+
     public enum Connection { REAL, VIRTUAL, DISCONNECTED }
 
     private final ConfigLoader loader;
@@ -513,16 +517,24 @@ public class PlatformService {
 
     /** 호출을 받아 임무로 만든다. 바로 부른 호출은 최대 대기 안에 갈 수 있는 차량이 있을 때만 받는다. */
     public synchronized String call(CallPlanner.Request q) {
+        return call(q, false);
+    }
+
+    /** @param hold 지금 보낼 차량이 없으면 거절하지 말고 차량이 날 때까지 기다린다 */
+    public synchronized String call(CallPlanner.Request q, boolean hold) {
         accepting(q.serviceId());
         save(true);
         Mission m = calls.plan(config, q, now, run, store.requests(run, "call") + 1);
         if (m.call.reservedAt == null) {
             Instant at = engine.earliestPickup(m);
             if (at == null || at.isAfter(m.call.latestPickup)) {
-                throw new IllegalArgumentException("지금은 " + Duration.between(now, m.call.latestPickup).toMinutes() + "분 안에 갈 수 있는 차량이 없습니다"
+                if (!hold) throw new NoVehicle("지금은 " + Duration.between(now, m.call.latestPickup).toMinutes() + "분 안에 갈 수 있는 차량이 없습니다"
                         + (at == null ? "" : " (가장 빠른 차량이 약 " + Math.ceilDiv(Duration.between(now, at).toSeconds(), 60) + "분 뒤 도착)"));
+                m.call.onHold = true;
+                m.call.latestPickup = m.call.deadline = now.plus(HOLD);
+            } else {
+                CallPlanner.promise(m, at);
             }
-            CallPlanner.promise(m, at);
         }
         if (m.call.simNoPassenger) sim.person(m.id, SimulatorLink.Person.ABSENT);
         engine.add(m);
@@ -567,6 +579,22 @@ public class PlatformService {
     /** 고객이 차량이 기다리는 곳으로 가고 있다고 답한다. */
     public synchronized void comingByCustomer(String id, String contact) {
         engine.comingByCustomer(id, contact);
+        save(true);
+    }
+
+    /**
+     * 요청의 접점을 바꾼다.
+     *
+     * @param what destination, pickup(호출만), via(호출만, 경유지를 더함)
+     */
+    public synchronized void change(String id, String what, DeliveryPlanner.Point to, boolean operator) {
+        engine.change(id, what, to, operator);
+        save(true);
+    }
+
+    /** 고객이 경유지에서 문을 열라고 한다. */
+    public synchronized void openByCustomer(String id, String contact) {
+        engine.openByCustomer(id, contact);
         save(true);
     }
 

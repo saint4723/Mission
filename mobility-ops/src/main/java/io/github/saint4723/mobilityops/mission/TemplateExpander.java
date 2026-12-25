@@ -106,7 +106,7 @@ public final class TemplateExpander {
     }
 
     /** 접점의 이름. 배송은 PICKUP, DESTINATION, RETURN과 중계거점의 일마다 하나, 호출은 BOARDING, ALIGHTING */
-    public static final String PICKUP = "pickup", DESTINATION = "destination", RETURN = "return", BOARDING = "boarding", ALIGHTING = "alighting", TRANSFER = "transfer";
+    public static final String PICKUP = "pickup", DESTINATION = "destination", RETURN = "return", BOARDING = "boarding", ALIGHTING = "alighting", TRANSFER = "transfer", VIA = "via-";
 
     /** 사람이 화물을 넘기거나 타고 내리는 단계마다 접점을 정한다. 문을 여닫는 것은 접점에 들어간다. */
     private void contacts(Mission m) {

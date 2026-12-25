@@ -2,7 +2,7 @@
 import { SERVICE, STATE, TRIP, RESULT, RESULT_STATE, TEMPERATURE, METHOD, FINAL, WORLD, el, t, stamp, me } from './common.js';
 import { post } from './live.js';
 import { near } from './places.js';
-import { showLine } from './map.js';
+import { showLine, choosePoint } from './map.js';
 
 const steps = new Set(); // 단계를 모두 펼쳐 본 요청. 새로 그려도 펼친 채로 둔다
 const isDone = (x) => x.state === 'COMPLETED';
@@ -44,8 +44,21 @@ function missionActions(m, what) {
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
     me.role !== 'VIEWER' && m.contacts?.some((c) => c.waitUntil) ? el('button', { type: 'button', textContent: '더 기다리기', onclick: () => go('extend') }) : null,
-    me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
+    ...changeButtons(m),
+    me.role === 'VIEWER' || (m.call?.onboard && !m.changes.includes('destination')) || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: m.call?.onboard ? '가까운 곳에 내려 주기' : `${what} 취소`, onclick: () => confirm(m.call?.onboard ? `'${m.title}' 승객을 가까운 안전한 곳에 내려 주고 끝낼까요?` : `'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
 }
+
+const CHANGE = { pickup: '탑승지 바꾸기', via: '경유지 더하기' };
+/** 진행 중인 요청의 접점을 지도에서 다시 고른다 */
+const changeButtons = (m) => (me.role === 'VIEWER' ? [] : (m.changes ?? []).map((what) => {
+  const text = CHANGE[what] ?? (m.call ? '하차지 바꾸기' : '수령지 바꾸기');
+  return el('button', { type: 'button', textContent: text, title: '누른 뒤 지도에서 새 자리를 고릅니다', onclick: async (e) => {
+    e.target.textContent = '지도를 누르세요 (Esc로 취소)';
+    const at = await choosePoint();
+    e.target.textContent = text;
+    if (at && confirm(`${m.title}: ${text}. 고른 자리로 할까요?`)) await post(`/missions/${encodeURIComponent(m.id)}/change`, { what, at });
+  } });
+}));
 
 const PHASE = { WAITING: '아직 도착 전', ARRIVED: '확인 기다림', OPENING: '문 여는 중', OPEN: '문 열림, 옮기는 중', DECLARED: '마쳤다고 알림, 대조 중', CONFIRMED: '인계 확정, 문 닫는 중', DONE: '인계 끝' };
 
@@ -125,6 +138,8 @@ function callCard(m, services) {
     el('div', { class: 'row' }, el('b', { textContent: `${m.title} (${c.passengers}명)` }), el('span', { class: 'state s-' + m.state, textContent: state })),
     ...flow(m, services),
     el('div', { class: late ? 'WARN' : 'soft', textContent: when }),
+    c.onHold && !final ? el('div', { class: 'WARN', textContent: '보낼 차량이 없어 고객이 기다리는 중' }) : null,
+    c.endEarly && !final ? el('div', { class: 'soft', textContent: '취소해 가까운 곳에 내려 주는 중' }) : null,
     c.stranded && !final ? el('div', { class: 'WARN', textContent: '승객이 고장 난 차량에서 기다리는 중' }) : null,
     moved && !final ? el('div', { class: 'soft', textContent: `정차 금지 구역이라 ${moved} 옮김` }) : null,
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,

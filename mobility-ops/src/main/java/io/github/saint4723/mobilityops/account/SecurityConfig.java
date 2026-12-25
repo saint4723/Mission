@@ -67,7 +67,7 @@ class SecurityConfig {
         return http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/login.html", "/login.js", "/track.html", "/track.js", "/staff.html", "/staff.js", "/request.html", "/request.js", "/zones.js", "/style.css", "/webjars/**", "/favicon.ico", "/error", "/actuator/health").permitAll()
-                        .requestMatchers("/api/track/*", "/api/track/*/cancel", "/api/track/*/declare", "/api/track/*/coming", "/api/track/*/choose", "/api/field/*", "/api/field/*/*", "/api/session", "/api/setup").permitAll()
+                        .requestMatchers("/api/track/*", "/api/track/*/cancel", "/api/track/*/declare", "/api/track/*/coming", "/api/track/*/choose", "/api/track/*/change", "/api/track/*/open", "/api/field/*", "/api/field/*/*", "/api/session", "/api/setup").permitAll()
                         .requestMatchers("/api/request", "/api/request/*").access(props.request().open() ? (who, q) -> new AuthorizationDecision(true) : AuthorityAuthorizationManager.hasAnyRole("OPERATOR", "ADMIN"))
                         .requestMatchers("/api/accounts", "/api/accounts/**", "/api/clock", "/api/sim/**", "/api/config/**", "/api/trial/config/**", "/api/services/*/start", "/api/services/*/restart").hasRole("ADMIN")
                         .requestMatchers("/api/password").authenticated()

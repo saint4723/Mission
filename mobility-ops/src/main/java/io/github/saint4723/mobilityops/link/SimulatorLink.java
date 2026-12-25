@@ -277,6 +277,7 @@ public class SimulatorLink implements VehicleLink {
         Person p = people.getOrDefault(v.order.orderId().split("/")[0], Person.NORMAL);
         return switch (v.order.steps().get(v.step).type()) {
             case HANDOVER, WAIT_PASSENGERS -> p == Person.SENDER_ABSENT ? Person.NORMAL : p;
+            case LET_OFF -> p == Person.ABSENT && v.meeting != null && v.meeting.key.startsWith("via-") ? p : Person.NORMAL; // 경유지에서 문을 열지 않음
             case LOAD -> p == Person.SENDER_ABSENT ? Person.ABSENT : Person.NORMAL;
             default -> Person.NORMAL;
         };
