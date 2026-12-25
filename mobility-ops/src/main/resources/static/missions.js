@@ -37,11 +37,22 @@ function flow(m, services) {
 
 function missionActions(m, what) {
   const track = m.track && WORLD === '/api' ? el('a', { href: '/track.html#' + m.track, target: '_blank', rel: 'noopener', textContent: '고객 화면' }) : null;
+  const trial = WORLD !== '/api' && m.track && !FINAL.includes(m.state) && me.role !== 'VIEWER' ? [['forgets', '옮기지 않고 마쳤다고 알림'], ['leaves-open', '문을 덜 닫음']]
+    .map(([k, text]) => el('button', { type: 'button', textContent: text, title: '받는 사람이나 승객이 이렇게 하는 상황을 시험합니다', onclick: () => post(`/missions/${encodeURIComponent(m.id)}/${k}`) })) : [];
   const find = m.line ? el('button', { type: 'button', textContent: '지도에서 보기', onclick: () => showLine(m) }) : null;
   if (FINAL.includes(m.state)) return track && el('div', { class: 'actions' }, track);
   const go = (action) => post(`/missions/${encodeURIComponent(m.id)}/${action}`);
   return el('div', { class: 'actions' }, me.role === 'VIEWER' ? null : m.held ? el('button', { type: 'button', textContent: '재개', onclick: () => go('resume') }) : el('button', { type: 'button', textContent: '보류', onclick: () => go('hold') }),
-    me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track);
+    me.role === 'VIEWER' || m.call?.onboard || m.call?.stranded || m.call?.result || m.relay?.ridingIn ? null : el('button', { type: 'button', textContent: `${what} 취소`, onclick: () => confirm(`'${m.title}' ${what === '임무' ? '임무를' : '요청을'} 취소할까요? 되돌릴 수 없습니다.`) && go('cancel') }), find, track, ...trial);
+}
+
+const PHASE = { WAITING: '아직 도착 전', ARRIVED: '확인 기다림', OPENING: '문 여는 중', OPEN: '문 열림, 옮기는 중', DECLARED: '마쳤다고 알림, 대조 중', CONFIRMED: '인계 확정, 문 닫는 중', DONE: '인계 끝' };
+
+/** 사람과 만나는 곳마다 어디까지 했는지. 현장요원과 거점 직원의 코드는 여기서 알려 준다 */
+function contactList(m) {
+  if (FINAL.includes(m.state) || !m.contacts?.length) return null;
+  return el('ul', { class: 'contacts' }, ...m.contacts.map((c) => el('li', { class: c.escalated && c.phase !== 'DONE' ? 'ALERT' : 'soft' },
+    `${c.who}: ${PHASE[c.phase]}${c.phase === 'DECLARED' && c.observed === false ? ' (감지되지 않음)' : ''}`, c.code && c.phase !== 'DONE' ? `, 코드 ${c.code}` : '')));
 }
 
 function deliveryCard(m, services) {
@@ -58,6 +69,7 @@ function deliveryCard(m, services) {
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     FINAL.includes(m.state) || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    contactList(m),
     missionActions(m, '배송'));
 }
 
@@ -93,6 +105,7 @@ function relayCard(m, services) {
     final ? null : el('div', { textContent: parcelWhere(m) }),
     ...(final ? [] : working.map((x) => el('div', { class: 'soft', textContent: x }))),
     m.relay.ridingIn && !final ? el('div', { class: 'soft', textContent: '로봇이 PBV에서 내린 뒤에 취소할 수 있습니다.' }) : null,
+    contactList(m),
     missionActions(m, '배송'));
 }
 
@@ -115,6 +128,7 @@ function callCard(m, services) {
     moved && !final ? el('div', { class: 'soft', textContent: `정차 금지 구역이라 ${moved} 옮김` }) : null,
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     final || !agent ? null : el('div', { textContent: `${agent}: ${now ? now.title : ''}` }),
+    contactList(m),
     missionActions(m, '호출'));
 }
 

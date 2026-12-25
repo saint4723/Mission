@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +69,49 @@ public class Mission {
         return Base64.getUrlEncoder().encodeToString(b);
     }
 
+    /**
+     * 사람이 차량과 만나 화물을 넘기거나 타고 내리는 곳 하나. 사람을 확인한 뒤 문을 열고, 마쳤다는 선언과 장치가 감지한 것(실증)이 맞으면 인계를 확정하고 문을 닫는다.
+     * 문까지 닫혀야 차량이 떠난다.
+     */
+    public static class Contact {
+        public enum Phase { WAITING, ARRIVED, OPENING, OPEN, DECLARED, CONFIRMED, DONE }
+
+        public String who; // 여기서 만나는 사람
+        public boolean staff; // 고객이 아니라 현장요원이나 거점 직원
+        public String method; // 확인 방식 (pin, qr)
+        public String code; // 그 사람에게만 알려 주는 코드. 차량에는 검증 정보만 보낸다
+        public Phase phase = Phase.WAITING;
+        public Instant arrivedAt, openedAt, declaredAt, confirmedAt, doneAt;
+        public Instant closingAt; // 닫으라고 명령한 때
+        public String declaredBy; // 마쳤다고 알린 방법
+        public Boolean observed; // 장치가 감지했는지. 감지할 장치가 없으면 null
+        public int wrong; // 틀린 코드를 받은 횟수
+        public boolean told; // 지금 상태에서 풀어야 할 문제를 사람에게 알렸음
+        public boolean escalated; // 풀리지 않아 운영자에게 알렸음
+        public String notice; // 문이 닫히면 보낼 알림
+
+        public static Contact of(String who, boolean staff, String method) {
+            Contact c = new Contact();
+            c.who = who;
+            c.staff = staff;
+            c.method = method;
+            c.code = "qr".equals(method) ? newToken() : "%06d".formatted(RANDOM.nextInt(1_000_000));
+            return c;
+        }
+
+        /** 차량이 이 접점을 처음부터 다시 한다. 코드는 그대로 쓴다 */
+        public void restart() {
+            closingAt = null;
+            told = escalated = false;
+            if (phase == Phase.CONFIRMED) return; // 닫기만 남았다
+            phase = Phase.WAITING;
+            arrivedAt = openedAt = declaredAt = confirmedAt = doneAt = null;
+            declaredBy = null;
+            observed = null;
+            wrong = 0;
+        }
+    }
+
     /** 호출형 운행. 한 팀만 태운다 */
     public static class Call extends Request {
         public int passengers;
@@ -93,6 +137,7 @@ public class Mission {
         public boolean loaded; // 화물이 로봇에 실려 있음
         public boolean noShow; // 수령인이 없어 픽업지로 되돌리는 중이거나 되돌렸음
         public boolean simNoRecipient; // 시뮬레이션: 수령인이 나타나지 않음
+        public String recipientToken = newToken(); // 받는 사람 화면의 열쇠. 받을 때 쓸 코드만 볼 수 있다
         public boolean returnToBase; // 수령인이 없으면 픽업지가 아니라 로봇 거점으로 가져간다
     }
 
@@ -169,6 +214,8 @@ public class Mission {
     public Delivery delivery; // 배송 임무가 아니면 null
     public Relay relay; // 연계 배송이 아니면 null
     public Call call; // 호출 임무가 아니면 null
+    public String simPerson; // 시뮬레이션: 받는 사람이나 승객의 행동 (SimulatorLink.Person). 보통이면 null
+    public Map<String, Contact> contacts = new LinkedHashMap<>(); // 이름은 Step.contact
     public List<Trip> trips = new ArrayList<>();
     public List<Task> tasks = new ArrayList<>();
     public Map<String, List<Map<String, Object>>> exceptions = Map.of();

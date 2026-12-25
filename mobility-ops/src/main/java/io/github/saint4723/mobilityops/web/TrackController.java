@@ -1,6 +1,7 @@
 package io.github.saint4723.mobilityops.web;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -21,8 +22,9 @@ import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.Mission;
+import io.github.saint4723.mobilityops.mission.TemplateExpander;
 
-/** 고객이 자기 요청 하나만 보는 화면의 API. 짐작할 수 없는 열쇠(token)를 아는 사람만 볼 수 있고, 할 수 있는 일은 취소뿐이다. */
+/** 고객이 자기 요청 하나만 보는 화면의 API. 짐작할 수 없는 열쇠(token)를 아는 사람만 볼 수 있고, 할 수 있는 일은 취소와, 다 옮겼다고 알리는 것뿐이다. 받는 사람은 따로 받은 열쇠로 자기 코드만 본다. */
 @RestController
 public class TrackController {
     private final PlatformService platform;
@@ -39,13 +41,17 @@ public class TrackController {
 
     public record Message(Instant at, String text) {}
 
-    /** cancellable: 고객이 지금 취소할 수 있는지. due: 배송은 기한, 호출은 탑승 예정 시각. eta: 도착 예상. vehicle: 이 요청을 맡아 움직이는 차량이 있을 때만 */
+    /** cancellable: 고객이 지금 취소할 수 있는지. due: 배송은 기한, 호출은 탑승 예정 시각. eta: 도착 예상. vehicle: 이 요청을 맡아 움직이는 차량이 있을 때만.
+     *  codes: 이 사람이 차량에서 쓸 코드. recipient: 받는 사람에게 따로 줄 화면의 열쇠, 받는 사람이 보는 중이거나 배송이 아니면 null */
     public record Track(String title, boolean call, String status, boolean done, boolean cancellable, Instant now, Instant due, Instant eta, String vehicle, double[] vehicleAt, double[] pickup,
-                        double[] destination, List<Message> messages) {}
+                        double[] destination, List<Message> messages, List<Code> codes, String recipient) {}
+
+    /** key: 접점의 이름. qr: QR코드이면 true, 숫자이면 false. canDeclare: 문이 열려 있어 다 옮겼다고 알릴 수 있는지 */
+    public record Code(String key, String title, boolean qr, String code, boolean canDeclare, String declare) {}
 
     @GetMapping("/api/track/{token}")
     public ResponseEntity<Track> track(@PathVariable String token) {
-        Track t = platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && token.equals(m.request().token)).findFirst().map(this::view).orElse(null));
+        Track t = platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && (token.equals(m.request().token) || forRecipient(m, token))).findFirst().map(m -> view(m, forRecipient(m, token))).orElse(null));
         return t == null ? ResponseEntity.notFound().build() : ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(t);
     }
 
@@ -61,15 +67,56 @@ public class TrackController {
         }
     }
 
-    private Track view(Mission m) {
+    /** contact: 다 옮겼거나 타고 내린 접점의 이름 */
+    public record Declaration(String contact) {}
+
+    @PostMapping(path = "/api/track/{token}/declare", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> declare(@PathVariable String token, @RequestBody Declaration d) {
+        String id = platform.read(() -> platform.missions().stream().filter(m -> m.request() != null && (token.equals(m.request().token) || forRecipient(m, token)))
+                .filter(m -> codes(m, forRecipient(m, token)).stream().anyMatch(c -> c.key().equals(d.contact()))).map(m -> m.id).findFirst().orElse(null));
+        if (id == null) return ResponseEntity.notFound().build();
+        try {
+            platform.declareByCustomer(id, d.contact());
+            return ResponseEntity.ok(Map.of());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
+    private static boolean forRecipient(Mission m, String token) {
+        return m.delivery != null && token.equals(m.delivery.recipientToken);
+    }
+
+    /** 아직 쓸 일이 남은 코드만 보여 준다. 받는 사람에게는 받을 때 쓸 코드만 보인다. */
+    private static List<Code> codes(Mission m, boolean recipient) {
+        if (m.state.isFinal()) return List.of();
+        List<Code> out = new ArrayList<>();
+        m.contacts.forEach((key, c) -> {
+            boolean mine = key.equals(TemplateExpander.DESTINATION);
+            if (c.staff || recipient && !mine || c.phase.compareTo(Mission.Contact.Phase.CONFIRMED) >= 0 || mine && m.delivery.noShow || m.call != null && key.equals(TemplateExpander.ALIGHTING) && !m.call.onboard) return;
+            String[] text = switch (key) {
+                case TemplateExpander.PICKUP -> new String[] {"화물을 실을 때", "다 실었습니다"};
+                case TemplateExpander.DESTINATION -> new String[] {"화물을 받을 때", "다 꺼냈습니다"};
+                case TemplateExpander.RETURN -> new String[] {"돌아온 화물을 받을 때", "다 꺼냈습니다"};
+                case TemplateExpander.BOARDING -> new String[] {"탈 때", "모두 탔습니다"};
+                case TemplateExpander.ALIGHTING -> new String[] {"내릴 때", "모두 내렸습니다"};
+                default -> new String[] {c.who, "마쳤습니다"};
+            };
+            out.add(new Code(key, text[0], "qr".equals(c.method), c.code, c.phase == Mission.Contact.Phase.OPEN, text[1]));
+        });
+        return out;
+    }
+
+    private Track view(Mission m, boolean recipient) {
         Mission.Request r = m.request();
         boolean done = m.state.isFinal() || r.result != null;
         Mission.Task now = done ? null : m.tasks.stream().filter(t -> t.agentId != null && (t.state == Mission.TaskState.RUNNING || t.state == Mission.TaskState.ASSIGNED)).reduce((a, b) -> b).orElse(null);
         VehicleState v = now == null ? null : fleet.state(now.agentId);
         boolean known = m.tasks.getFirst().agentId != null; // 맡을 차량이 정해지기 전의 예상은 믿을 수 없다
-        return new Track(m.title, m.call != null, status(m), done, MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : engine.eta(m), v == null ? null : v.agentId(),
+        return new Track(m.title, m.call != null, status(m), done, !recipient && MissionEngine.customerCanCancel(m), platform.now(), r.deadline, done || !known ? null : engine.eta(m), v == null ? null : v.agentId(),
                 v == null ? null : latLon(v.x(), v.y()), latLon(r.pickupX, r.pickupY), latLon(r.destX, r.destY),
-                events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList());
+                events.notices(m.id).stream().map(e -> new Message(e.at(), e.message().substring(e.message().indexOf(": ") + 2))).toList(), codes(m, recipient),
+                recipient || m.delivery == null || done ? null : m.delivery.recipientToken);
     }
 
     static String status(Mission m) {

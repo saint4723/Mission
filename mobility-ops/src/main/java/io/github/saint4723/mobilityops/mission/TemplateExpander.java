@@ -97,11 +97,45 @@ public final class TemplateExpander {
         List<String> roots = Docs.maps(template, "tasks").stream().filter(t -> Docs.str(t, "assign", "sameAgentAs") == null).map(t -> Docs.str(t, "id")).toList();
         for (int s = 0; s < slots; s++) for (Map<String, Object> t : Docs.maps(template, "tasks")) m.tasks.add(task(m, t, s, roots));
         meetWithoutStorage(m);
+        contacts(m);
         Object tol = Docs.get(template, "sla", "onTimeToleranceSec");
         m.toleranceSec = tol instanceof Number n ? n.intValue() : 180;
         Map<String, List<Map<String, Object>>> rules = new LinkedHashMap<>();
         Docs.map(template, "exceptions").keySet().forEach(k -> rules.put(k, Docs.maps(template, "exceptions", k)));
         m.exceptions = rules;
+    }
+
+    /** 접점의 이름. 배송은 PICKUP, DESTINATION, RETURN과 중계거점의 일마다 하나, 호출은 BOARDING, ALIGHTING */
+    public static final String PICKUP = "pickup", DESTINATION = "destination", RETURN = "return", BOARDING = "boarding", ALIGHTING = "alighting";
+
+    /** 사람이 화물을 넘기거나 타고 내리는 단계마다 접점을 정한다. 문을 여닫는 것은 접점에 들어간다. */
+    private void contacts(Mission m) {
+        for (Mission.Task t : m.tasks) {
+            if (m.call != null) {
+                List<Step> merged = new ArrayList<>();
+                for (Step s : t.steps) {
+                    if (s.type() == Step.Type.WAIT_PASSENGERS) merged.add(s.contact(BOARDING));
+                    else if (s.type() == Step.Type.DWELL) merged.add(Step.act(Step.Type.LET_OFF, s.seconds(), null, s.trip()).contact(ALIGHTING));
+                    else if (s.type() != Step.Type.OPEN_DOOR && s.type() != Step.Type.CLOSE_DOOR) merged.add(s);
+                }
+                t.steps = merged;
+                m.contacts.computeIfAbsent(BOARDING, k -> Mission.Contact.of("승객", false, "pin"));
+                m.contacts.computeIfAbsent(ALIGHTING, k -> Mission.Contact.of("승객", false, "pin"));
+            }
+            if (m.delivery == null) continue;
+            for (int i = 0; i < t.steps.size(); i++) {
+                String key = switch (t.steps.get(i).type()) {
+                    case LOAD -> m.contacts.containsKey(PICKUP) ? t.staffHours.isEmpty() ? null : "hub-" + t.id : PICKUP; // 무인보관함은 사람을 확인하지 않는다
+                    case DROP -> t.staffHours.isEmpty() ? null : "hub-" + t.id;
+                    case HANDOVER -> DESTINATION;
+                    default -> null;
+                };
+                if (key == null) continue;
+                m.contacts.put(key, key.equals(PICKUP) ? Mission.Contact.of("보내는 분", false, "pin") : key.equals(DESTINATION) ? Mission.Contact.of("받는 분", false, m.delivery.handoverMethod)
+                        : Mission.Contact.of("현장요원", true, "pin"));
+                t.steps.set(i, t.steps.get(i).contact(key));
+            }
+        }
     }
 
     /** 보관할 수 없는 거점에서는 받아 갈 차량이 와 있어야 현장요원에게 넘긴다. */

@@ -78,6 +78,10 @@ summary { cursor: pointer; font-weight: 600; }
 .track #status { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
 .track #when { margin: 4px 0 16px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .track #map { height: 320px; border: 1px solid var(--line); border-radius: 8px; }
+.track #codes { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.track #codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
+.track #codes .code { font-size: 28px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+.track #codes img { width: 160px; image-rendering: pixelated; }
 .track #messages { list-style: none; margin: 16px 0 0; padding: 0; }
 .track #messages li { padding: 8px 0; border-top: 1px solid #eceff3; }
 .track #messages time { margin-right: 10px; color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -169,3 +173,4 @@ dialog td, dialog th { padding: 6px 8px 6px 0; }
 .all li.t-RUNNING, .all li.t-ASSIGNED { color: var(--blue); font-weight: 600; }
 .all li.t-COMPLETED::marker { color: var(--green); }
 #missions .actions { flex-wrap: wrap; }
+.contacts { list-style: none; margin: 4px 0 0; padding: 0; }

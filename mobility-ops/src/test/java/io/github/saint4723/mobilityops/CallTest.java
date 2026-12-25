@@ -78,8 +78,8 @@ class CallTest extends PlatformTest {
         until("13:15");
         assertEquals(State.COMPLETED, m.state);
         assertEquals(Result.DELIVERED, m.call.result);
-        // 문 열기와 탑승 시간 1분여를 빼면 약속한 시각에 도착했다
-        assertTrue(Math.abs(Duration.between(promised, m.call.boardedAt).toSeconds() - 65) < 15, promised + " " + m.call.boardedAt);
+        // 사람을 확인하고 문을 열어 태우는 시간 45초쯤을 빼면 약속한 시각에 도착했다
+        assertTrue(Math.abs(Duration.between(promised, m.call.boardedAt).toSeconds() - 46) < 15, promised + " " + m.call.boardedAt);
         assertTrue(events.openAlerts().isEmpty());
         assertFalse(happened("deadlineRisk"));
         until("13:30");

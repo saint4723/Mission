@@ -28,6 +28,54 @@ function draw(t) {
   pin('vehicle', t.vehicleAt, t.vehicle, 'veh MOVING');
 }
 
+/** 차량에 넣거나 비출 코드. 문이 열리면 다 옮겼다고 알리는 단추가 나온다 */
+let shown = '';
+function drawCodes(codes) {
+  const now = JSON.stringify(codes);
+  if (now === shown) return; // 누르는 사이에 단추가 바뀌지 않게
+  shown = now;
+  $('codes').replaceChildren(...codes.map((c) => {
+    const li = document.createElement('li'), title = document.createElement('b');
+    title.textContent = c.title;
+    li.append(title);
+    if (c.qr) {
+      const qr = qrcode(0, 'M');
+      qr.addData(c.code);
+      qr.make();
+      const img = document.createElement('img');
+      img.src = qr.createDataURL(6);
+      img.alt = `${c.title} 차량에 비출 QR코드`;
+      li.append(img);
+    } else {
+      const code = document.createElement('span');
+      code.className = 'code';
+      code.textContent = c.code;
+      li.append(code);
+    }
+    if (c.canDeclare) {
+      const done = document.createElement('button');
+      done.type = 'button';
+      done.textContent = c.declare;
+      done.onclick = () => send('declare', { contact: c.key }, done);
+      li.append(done);
+    }
+    return li;
+  }));
+}
+
+async function send(what, body, button) {
+  const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
+  button.disabled = true;
+  try {
+    const r = await fetch(`/api/track/${encodeURIComponent(location.hash.slice(1))}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf }, body: JSON.stringify(body) });
+    $('error').textContent = r.ok ? '' : (await r.json().catch(() => ({}))).error || `처리하지 못했습니다 (${r.status})`;
+  } catch {
+    $('error').textContent = '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.';
+  }
+  button.disabled = false;
+  await load();
+}
+
 async function load() {
   const token = location.hash.slice(1);
   let r;
@@ -42,7 +90,8 @@ async function load() {
     $('title').textContent = '요청을 찾을 수 없습니다';
     $('status').textContent = '주소가 잘렸거나 지난 요청입니다. 받은 주소를 다시 확인해 주세요.';
     $('when').textContent = '';
-    $('map').hidden = $('cancel').hidden = true;
+    $('map').hidden = $('cancel').hidden = $('share').hidden = true;
+    drawCodes([]);
     clearInterval(timer);
     return;
   }
@@ -52,6 +101,9 @@ async function load() {
   $('status').textContent = t.status;
   $('when').textContent = t.done ? '' : [t.eta ? `도착 예상 ${hm(t.eta)}` : '', `${t.call ? '탑승 예정' : '기한'} ${hm(t.due)}`].filter(Boolean).join(', ');
   draw(t);
+  drawCodes(t.codes);
+  $('share').hidden = !t.recipient;
+  if (t.recipient) $('recipient').href = '/track.html#' + t.recipient;
   $('messages').replaceChildren(...t.messages.toReversed().map((m) => {
     const li = document.createElement('li'), at = document.createElement('time');
     at.textContent = hm(m.at);
@@ -64,16 +116,7 @@ async function load() {
 
 $('cancel').onclick = async () => {
   if (!confirm('이 요청을 취소할까요? 되돌릴 수 없습니다.')) return;
-  const csrf = decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1] ?? '');
-  $('cancel').disabled = true;
-  try {
-    const r = await fetch(`/api/track/${encodeURIComponent(location.hash.slice(1))}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': csrf }, body: '{}' });
-    $('error').textContent = r.ok ? '' : (await r.json().catch(() => ({}))).error || `취소하지 못했습니다 (${r.status})`;
-  } catch {
-    $('error').textContent = '서버와 연결할 수 없습니다. 잠시 후 다시 해 주세요.';
-  }
-  $('cancel').disabled = false;
-  await load();
+  await send('cancel', {}, $('cancel'));
 };
 timer = setInterval(load, 3000);
 addEventListener('hashchange', () => location.reload());
