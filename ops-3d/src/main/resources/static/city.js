@@ -87,7 +87,10 @@ export function drawServices(map, d, missions, type) {
   };
   const line = (l, color) => l.length > 1 && lines.push(feature('LineString', l.map(lngLat), { color }));
 
-  for (const s of only('robot-delivery', d.deliveries)) area(s.area, `${s.title} · 배송 구역`, COLOR['robot-delivery'], 0.07);
+  for (const s of d.deliveries.filter((x) => !type || (x.type ?? 'robot-delivery') === type)) {
+    area(s.area, `${s.title} · 배송 구역`, COLOR['robot-delivery'], 0.07);
+    for (const z of s.noStop ?? []) area(z.area, `정차 금지: ${z.name}`, COLOR.noStop, 0.15);
+  }
   for (const s of only('drt', d.calls)) {
     area(s.area, `${s.title} · 호출 구역`, COLOR.drt, 0.03);
     for (const z of s.noStop) area(z.area, `정차 금지: ${z.name}`, COLOR.noStop, 0.15);

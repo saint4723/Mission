@@ -109,9 +109,9 @@ function deliveryCard(m, services) {
   const when = d.result ? `, ${t(d.finishedAt)} ${RESULT[d.result]}` : d.eta && agent ? `, 도착 예상 ${t(d.eta)}` : '';
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('b', { textContent: m.title }),
-      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : d.orders[0]?.state === 'REQUESTED' ? '가맹점 답 기다림' : '로봇 기다림' })),
+      FINAL.includes(m.state) && m.state !== 'CANCELLED' ? el('span', { class: 'state s-' + RESULT_STATE[d.result], textContent: RESULT[d.result] }) : el('span', { class: 'state s-' + m.state, textContent: agent || m.state !== 'PLANNED' ? STATE[m.state] : d.orders[0]?.state === 'REQUESTED' ? '가맹점 답 기다림' : d.pbv ? 'PBV 기다림' : '로봇 기다림' })),
     ...flow(m, services),
-    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
+    el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증${d.compartment ? `, ${d.compartment}번 구획` : ''}` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     ...d.cells.map((c) => el('div', { class: 'soft', textContent: `${c.use}: ${c.place}, ${c.full ? '물품 있음' : '비워 둠'}${c.keepUntil ? `, ${stamp(c.keepUntil)}까지 보관` : ''}` })),

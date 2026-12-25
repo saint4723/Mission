@@ -70,9 +70,11 @@ public class FieldController {
     private Field view(Incident i) {
         VehicleState v = fleet.state(i.agentId);
         GeoFrame.LatLon p = v == null ? null : ConfigSnapshot.FRAME.toLatLon(v.x(), v.y());
-        Mission m = i.transferring == null ? null : platform.missions().stream().filter(x -> x.id.equals(i.transferring)).findFirst().orElse(null);
-        Mission.Contact c = m == null ? null : m.contacts.get(TemplateExpander.TRANSFER);
-        List<String> todo = i.collecting != null ? List.of("화물을 꺼내 회수해 주세요") : m != null ? List.of("화물을 꺼내, 대신 오는 로봇에 옮겨 실어 주세요") : List.of("차량을 살펴 조치하고 결과를 알려 주세요");
-        return new Field(i.worker, i.agentId, i.what, i.code, i.diagnosis, p == null ? null : new double[] {p.lat(), p.lon()}, todo, c == null ? null : c.code, i.collecting != null, i.workDoneAt != null);
+        List<Mission> moving = i.transferring == null ? List.of() : platform.missions().stream().filter(x -> !x.state.isFinal() && x.delivery != null && i.agentId.equals(x.delivery.transferFrom)).toList();
+        List<Mission> coded = moving.stream().filter(x -> x.contacts.containsKey(TemplateExpander.TRANSFER)).toList();
+        String code = coded.isEmpty() ? null : coded.size() == 1 ? coded.getFirst().contacts.get(TemplateExpander.TRANSFER).code
+                : String.join(", ", coded.stream().map(x -> x.title + " " + x.contacts.get(TemplateExpander.TRANSFER).code).toList());
+        List<String> todo = i.collecting != null ? List.of("화물을 꺼내 회수해 주세요") : !moving.isEmpty() ? List.of("화물을 꺼내, 대신 오는 " + (moving.getFirst().delivery.pbv ? "PBV" : "로봇") + "에 옮겨 실어 주세요") : List.of("차량을 살펴 조치하고 결과를 알려 주세요");
+        return new Field(i.worker, i.agentId, i.what, i.code, i.diagnosis, p == null ? null : new double[] {p.lat(), p.lon()}, todo, code, i.collecting != null, i.workDoneAt != null);
     }
 }

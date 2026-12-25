@@ -153,6 +153,13 @@
                   "frozen"
                 ]
               }
+            },
+            "compartments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 1,
+              "description": "따로 잠그고 여는 구획의 수. 2 이상이면 화물 PBV가 여러 배송을 함께 싣는다"
             }
           }
         },

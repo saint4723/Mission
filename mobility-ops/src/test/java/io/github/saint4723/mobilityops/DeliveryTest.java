@@ -225,7 +225,7 @@ class DeliveryTest extends PlatformTest {
         refused(new Request("robot-naseong", "base-naseong", null, null, 2.0, "S", null, null, 60, false), "수령지를 골라");
         refused(new Request("robot-naseong", "nowhere", null, DOOR, 2.0, "S", null, null, 60, false), "픽업할 곳");
         refused(new Request("robot-naseong", "base-naseong", null, DOOR, 2.0, "L", null, null, 60, false), "크기");
-        refused(new Request("pbv-weekday-commute", "base-naseong", null, DOOR, 2.0, "S", null, null, 60, false), "배송로봇 서비스가 아닙니다");
+        refused(new Request("pbv-weekday-commute", "base-naseong", null, DOOR, 2.0, "S", null, null, 60, false), "배송 서비스가 아닙니다");
         platform.reset(TUESDAY.withHour(9));
         refused(parcel(2, null, 60, false), "운영 시간이 아닙니다 (그날 10:00~20:00)");
         Path f = repo.resolve("YAML/fleet/sejong-fleet.yaml");

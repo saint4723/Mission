@@ -202,6 +202,7 @@ pre.yaml { background: #fff; border: 1px solid var(--line); padding: 10px; borde
 .tbadge.pbv { color: #1d4ed8; }
 .tbadge.drt { color: #6d28d9; }
 .tbadge.robot { color: #047857; }
+.tbadge.cargo { color: #0f766e; }
 .tbadge.relay { color: #b45309; }
 .btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .btn-row.end { justify-content: flex-end; }

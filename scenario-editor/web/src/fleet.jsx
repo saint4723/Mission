@@ -309,7 +309,7 @@ export function FleetEditor({ files, open: want }) {
                           <b class="mono">{a.id}</b>
                           <span>{a.name}</span>
                           <span class="muted">
-                            {a.type === 'pbv' ? `정원 ${a.passengerCapacity ?? '?'}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}` : ''}
+                            {a.type === 'pbv' && !(a.cargo && !a.passengerCapacity) ? `정원 ${a.passengerCapacity ?? '?'}명` : a.cargo ? `${a.cargo.maxWeightKg}kg ${(a.cargo.sizes || []).join('/')}` : ''}
                             {a.home ? ` · ${registry.sites.get(a.home)?.name || a.home}` : ' · 소속 거점 없음'}
                             {used.has(a.id) ? ' · 할당됨' : ''}
                             {` · ${oddText(a.odd)}`}
@@ -384,11 +384,12 @@ function AgentForm({ a, i, up, homing, setHoming, setHome }) {
       <Field label="능력" wide hint="할당할 때 서비스에 필요한 능력이 있는지 확인합니다">
         <Chips value={a.capabilities} options={CAPABILITIES[a.type] || []} onChange={(v) => set((x) => (x.capabilities = v))} />
       </Field>
-      {a.type === 'pbv' ? (
+      {a.type === 'pbv' && (
         <Field label="승객 정원">
           <Num integer min={0} value={a.passengerCapacity} onChange={(v) => set((x) => (x.passengerCapacity = v))} />
         </Field>
-      ) : (
+      )}
+      {(a.type === 'robot' || a.cargo || (a.capabilities || []).includes('cargo.carry')) && (
         <>
           <Field label="최대 적재(kg)">
             <Num min={0.1} value={a.cargo?.maxWeightKg} onChange={(v) => set((x) => ((x.cargo ||= { sizes: ['S'] }).maxWeightKg = v))} />
@@ -407,6 +408,11 @@ function AgentForm({ a, i, up, homing, setHoming, setHome }) {
               onChange={(v) => set((x) => setOrDelete((x.cargo ||= { maxWeightKg: 20, sizes: ['S'] }), 'temperatures', v))}
             />
           </Field>
+          {a.type === 'pbv' && (
+            <Field label="화물 구획 수" hint="따로 잠기는 칸의 수입니다. 이 수만큼 여러 배송을 함께 싣습니다">
+              <Num integer min={1} value={a.cargo?.compartments ?? 1} onChange={(v) => set((x) => ((x.cargo ||= { maxWeightKg: 20, sizes: ['S'] }).compartments = v))} />
+            </Field>
+          )}
         </>
       )}
       <OddCapFields odd={a.odd} robot={a.type === 'robot'} onChange={(v) => set((x) => setOrDelete(x, 'odd', v))} />

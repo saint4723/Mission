@@ -7,13 +7,14 @@ export const SERVICE_NEEDS = {
   pbvRoute: { pbv: ['navigate.road', 'passenger.board', 'passenger.carry'] },
   drt: { pbv: ['navigate.road', 'passenger.board', 'passenger.carry'] },
   robotDelivery: { robot: ['navigate.sidewalk', 'cargo.carry'] },
+  pbvDelivery: { pbv: ['navigate.road', 'cargo.carry', 'cargo.lock', 'cargo.unload'] },
   relayDelivery: { pbv: ['navigate.road'], robot: ['navigate.sidewalk', 'cargo.carry'] },
 };
 export const AGENT_NEEDS = { pbv: ['navigate.road'], robot: ['navigate.sidewalk'] };
-export const SERVICE_TYPE_OF_KIND = { pbvRoute: 'pbv-route', drt: 'drt', robotDelivery: 'robot-delivery', relayDelivery: 'relay-delivery' };
-export const KIND_OF_SERVICE_TYPE = { 'pbv-route': 'pbvRoute', drt: 'drt', 'robot-delivery': 'robotDelivery', 'relay-delivery': 'relayDelivery' };
-export const DEFAULT_TEMPLATE = { 'pbv-route': 'pbv-fixed-route', drt: 'drt-trip', 'robot-delivery': 'robot-parcel-delivery' };
-export const BLOCK = { 'pbv-route': 'pbvRoute', drt: 'drt', 'robot-delivery': 'robotDelivery', 'relay-delivery': 'relayDelivery' };
+export const SERVICE_TYPE_OF_KIND = { pbvRoute: 'pbv-route', drt: 'drt', robotDelivery: 'robot-delivery', pbvDelivery: 'pbv-delivery', relayDelivery: 'relay-delivery' };
+export const KIND_OF_SERVICE_TYPE = { 'pbv-route': 'pbvRoute', drt: 'drt', 'robot-delivery': 'robotDelivery', 'pbv-delivery': 'pbvDelivery', 'relay-delivery': 'relayDelivery' };
+export const DEFAULT_TEMPLATE = { 'pbv-route': 'pbv-fixed-route', drt: 'drt-trip', 'robot-delivery': 'robot-parcel-delivery', 'pbv-delivery': 'pbv-parcel-delivery' };
+export const BLOCK = { 'pbv-route': 'pbvRoute', drt: 'drt', 'robot-delivery': 'robotDelivery', 'pbv-delivery': 'pbvDelivery', 'relay-delivery': 'relayDelivery' };
 // 환적 방식마다 필요한 거점: [방식, 그 방식을 쓸 수 있어야 하는 거점 수]. 보관함 경유는 도착지에서 현장요원이 꺼낸다
 const METHOD_HUBS = {
   staffManual: [['staffManual', 2]],
@@ -187,6 +188,8 @@ export function checkService(doc, registry, templateNames) {
     const party = block.maxPartySize;
     const caps = [...registry.agents.values()].filter((a) => a.type === 'pbv').map((a) => a.passengerCapacity || 0);
     if (party && caps.length && party > Math.max(...caps)) errs.push(e(['drt', 'maxPartySize'], `요청당 최대 인원 ${party}명을 태울 수 있는 등록 차량이 없음 (최대 정원 ${Math.max(...caps)}명)`));
+  } else if (st === 'pbv-delivery') {
+    errs.push(...dup(block.noStopZones, '정차 금지 구역', ['pbvDelivery', 'noStopZones']));
   } else if (st === 'relay-delivery') {
     return [...errs, ...checkRelay(block, registry)];
   } else {

@@ -35,7 +35,7 @@ export async function drawMap(version, missions, onData, type = null) {
   drawnMap = key;
   const fit = frame !== fitted;
   const only = (kind, list) => (!type || type === kind ? list : []);
-  const d = { routes: only('pbv-route', data.routes), deliveries: only('robot-delivery', data.deliveries), calls: only('drt', data.calls), relays: only('relay-delivery', data.relays), hubs: only('relay-delivery', data.hubs), sites: data.sites };
+  const d = { routes: only('pbv-route', data.routes), deliveries: data.deliveries.filter((s) => !type || s.type === type), calls: only('drt', data.calls), relays: only('relay-delivery', data.relays), hubs: only('relay-delivery', data.hubs), sites: data.sites };
   base.clearLayers();
   const all = [], zones = [];
   const text = (s) => el('span', { textContent: s });
@@ -48,7 +48,9 @@ export async function drawMap(version, missions, onData, type = null) {
   }
   for (const s of d.deliveries) {
     zones.push({ area: s.area, text: `${s.title} · 배송 구역`, color: '#1d6b3a' });
+    for (const z of s.noStop) zones.push({ area: z.area, text: `${s.title} · 정차 금지: ${z.name}`, color: '#b3261e' });
     L.polygon(s.area, { color: '#1d6b3a', weight: 1.5, dashArray: '6 5', fillOpacity: 0.04, interactive: false }).addTo(base);
+    for (const z of s.noStop) L.polygon(z.area, { color: '#b3261e', weight: 1.5, fillOpacity: 0.15, bubblingMouseEvents: true }).bindTooltip(text(`${s.title} · 정차 금지: ${z.name}`), { sticky: true }).addTo(base);
     for (const l of s.lockers) L.circleMarker(l.at, { radius: 7, color: '#1d6b3a', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(text(`무인보관함: ${l.name}`)).addTo(base);
     all.push(...s.area);
   }

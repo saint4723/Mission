@@ -229,7 +229,7 @@ public final class Incidents {
             save(i);
         }
         if (i.collecting != null && engine.settled(i.collecting)) i.collecting = null;
-        if (i.transferring != null && !engine.transferring(i.transferring)) i.transferring = null;
+        if (i.transferring != null && !engine.transferring(i.agentId)) i.transferring = null;
         boolean before = i.recovered;
         boolean working = i.dispatchAskedAt != null && i.workDoneAt == null; // 현장요원의 조치 결과가 나와야 끝난다
         i.recovered = !i.excluded && !working && i.restartAskedAt == null && (i.fault() || i.stopAskedAt == null) && over(i, s);

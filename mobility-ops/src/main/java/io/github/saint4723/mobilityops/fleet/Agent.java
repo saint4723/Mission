@@ -9,8 +9,8 @@ public record Agent(String id, String type, String name, Set<String> capabilitie
     /** 시간대·날씨가 비어 있으면 제한 없음 */
     public record Odd(List<String> zones, List<String> timeOfDay, List<String> weather, Double maxSpeedKph) {}
 
-    /** 적재 능력. 화물을 싣지 않는 차량은 null */
-    public record Cargo(double maxWeightKg, List<String> sizes, List<String> temperatures) {}
+    /** 적재 능력. 화물을 싣지 않는 차량은 null. compartments: 따로 잠그고 여는 구획의 수 */
+    public record Cargo(double maxWeightKg, List<String> sizes, List<String> temperatures, int compartments) {}
 
     public double maxSpeedKph() {
         return odd == null || odd.maxSpeedKph() == null ? 30 : odd.maxSpeedKph();

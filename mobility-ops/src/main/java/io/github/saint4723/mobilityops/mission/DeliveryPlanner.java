@@ -19,7 +19,7 @@ import io.github.saint4723.mobilityops.fleet.Agent;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
 import io.github.saint4723.mobilityops.mission.Mission.StoreOrder;
 
-/** 배송 요청 한 건을 서비스 조건에 비추어 확인하고 배송로봇 임무로 만든다. 받을 수 없는 요청은 이유를 담아 거절한다. */
+/** 배송 요청 한 건을 서비스 조건에 비추어 확인하고 배송로봇이나 화물 PBV의 임무로 만든다. 받을 수 없는 요청은 이유를 담아 거절한다. */
 @Component
 public class DeliveryPlanner {
     /** 서비스 설정에 최소 배터리 항목이 없어 예시 주문(examples/)과 같은 값을 쓴다 */
@@ -93,7 +93,8 @@ public class DeliveryPlanner {
 
     private Mission plan(ConfigSnapshot cfg, Request q, StoreOrder order, Instant now, int run, int no, Lockers.Ledger cells) {
         Map<String, Object> svc = service(cfg, q.serviceId());
-        Map<String, Object> block = Docs.map(svc, "robotDelivery");
+        Map<String, Object> block = block(svc);
+        boolean pbv = pbv(svc);
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);
         String closed = ConfigSnapshot.closed(svc, local);
         require(closed == null, closed);
@@ -112,6 +113,7 @@ public class DeliveryPlanner {
         Mission.Delivery d = new Mission.Delivery();
         d.no = no;
         d.requestedAt = now;
+        d.pbv = pbv;
         Mission.Cell from = blank(q.fromLocker()) ? null : Lockers.pick(cfg, q.serviceId(), q.fromLocker(), q.size(), temperature, cells, now);
         Mission.Cell to = null;
         if (!blank(q.toLocker())) {
@@ -123,8 +125,9 @@ public class DeliveryPlanner {
             d.pickupY = from.y;
             d.pickupName = from.name;
         } else if (q.pickup() != null) {
-            d.pickupX = q.pickup().x();
-            d.pickupY = q.pickup().y();
+            Point at = pbv ? stop(svc, q.pickup(), "픽업지") : q.pickup();
+            d.pickupX = at.x();
+            d.pickupY = at.y();
             d.pickupName = order == null ? "픽업지" : order.name;
         } else {
             require(q.hub() != null && ConfigSnapshot.strings(block.get("hubs")).contains(q.hub()), "픽업할 곳을 골라 주세요");
@@ -134,8 +137,9 @@ public class DeliveryPlanner {
             d.pickupName = Docs.str(hub, "name");
         }
         require(to != null || q.destination() != null, "수령지를 골라 주세요");
-        d.destX = to != null ? to.x : q.destination().x();
-        d.destY = to != null ? to.y : q.destination().y();
+        Point end = to != null ? new Point(to.x, to.y) : pbv ? stop(svc, q.destination(), "수령지") : q.destination();
+        d.destX = end.x();
+        d.destY = end.y();
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         require(Area.contains(area, d.pickupX, d.pickupY), "픽업지가 서비스 구역 밖입니다");
         require(Area.contains(area, d.destX, d.destY), "수령지가 서비스 구역 밖입니다");
@@ -151,13 +155,13 @@ public class DeliveryPlanner {
         m.run = run;
         m.id = "R" + run + "-" + q.serviceId() + "-D" + no;
         m.serviceId = q.serviceId();
-        m.title = (order == null ? "배송 " : "배달 ") + no + "번";
+        m.title = (pbv ? "화물 " : order == null ? "배송 " : "배달 ") + no + "번";
         m.startAt = now;
         m.delivery = d;
         m.serviceOdd = ConfigSnapshot.odd(Docs.map(svc, "odd"));
         require(m.serviceOdd != null && !m.serviceOdd.zones().isEmpty(), "서비스에 ODD 구역이 없어 요청을 받을 수 없습니다. 서비스 에디터에서 ODD 구역을 정해 주세요");
         m.allowedAgents = new ArrayList<>(cfg.assignedAgents(q.serviceId(), local.toLocalDate(), local.toLocalTime()));
-        require(!m.allowedAgents.isEmpty(), "지금 이 서비스에 배정된 로봇이 없습니다");
+        require(!m.allowedAgents.isEmpty(), "지금 이 서비스에 배정된 " + (pbv ? "PBV가" : "로봇이") + " 없습니다");
 
         String zone = m.serviceOdd.zones().getFirst();
         String tplName = ConfigLoader.templateOf(svc);
@@ -183,7 +187,7 @@ public class DeliveryPlanner {
             String why = FleetRegistry.unfit(a, FleetRegistry.need(m, m.tasks.getFirst()));
             if (why != null) unfit.put(id, why);
         }
-        if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 화물을 나를 수 있는 로봇이 없습니다", ": " + unfit);
+        if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 화물을 나를 수 있는 " + (pbv ? "PBV가" : "로봇이") + " 없습니다", ": " + unfit);
         List<String> outside = new ArrayList<>();
         // 거점이 구역 밖인 것은 설정을 읽을 때 한 번 알린다
         if ((q.pickup() != null || from != null) && !inZones(cfg, m.serviceOdd, d.pickupX, d.pickupY)) outside.add("픽업지");
@@ -192,16 +196,29 @@ public class DeliveryPlanner {
         return m;
     }
 
-    /** 시험용 무작위 요청. 거점에서 싣고, 서비스 구역이면서 되도록 ODD 구역인 곳으로 보낸다. */
+    /** 이 서비스의 차량이 설 수 있는, p에서 가장 가까운 곳. 배송로봇은 어디에나 선다 */
+    public static Point stop(ConfigSnapshot cfg, String serviceId, Point p) {
+        Map<String, Object> svc = cfg.services().get(serviceId);
+        return pbv(svc) ? stop(svc, p, "고른 곳") : p;
+    }
+
+    private static Point stop(Map<String, Object> svc, Point p, String what) {
+        require(Area.contains(Docs.maps(svc, "area"), p.x(), p.y()), what + "가 서비스 구역 밖입니다");
+        Point at = CallPlanner.stoppable(svc, block(svc), p);
+        require(at != null, what + " 가까이에 정차할 수 있는 곳이 없습니다");
+        return at;
+    }
+
+    /** 시험용 무작위 요청. 거점에서 싣고(화물 PBV는 아무 곳에서나), 서비스 구역이면서 되도록 ODD 구역인 곳으로 보낸다. */
     public Request random(ConfigSnapshot cfg, String serviceId) {
         Map<String, Object> svc = service(cfg, serviceId);
-        Map<String, Object> block = Docs.map(svc, "robotDelivery");
+        Map<String, Object> block = block(svc);
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         Agent.Odd odd = ConfigSnapshot.odd(Docs.map(svc, "odd"));
         var r = ThreadLocalRandom.current();
         Point to = randomPoint(cfg, area, odd);
         double max = Math.min(10, Docs.num(block.get("maxWeightKg")));
-        return new Request(serviceId, pick(ConfigSnapshot.strings(block.get("hubs"))), null, to, Math.max(0.1, Math.round(r.nextDouble() * max * 10) / 10.0),
+        return new Request(serviceId, pbv(svc) ? null : pick(ConfigSnapshot.strings(block.get("hubs"))), pbv(svc) ? randomPoint(cfg, area, odd) : null, to, Math.max(0.1, Math.round(r.nextDouble() * max * 10) / 10.0),
                 pick(ConfigSnapshot.strings(block.get("sizes"))), pick(temperatures(block)), pick(ConfigSnapshot.strings(block.get("handoverMethods"))), 60 + 10 * r.nextInt(7), false);
     }
 
@@ -228,9 +245,18 @@ public class DeliveryPlanner {
         return robotDelivery.containsKey("temperatures") ? ConfigSnapshot.strings(robotDelivery.get("temperatures")) : List.of("ambient");
     }
 
+    private static boolean pbv(Map<String, Object> svc) {
+        return "pbv-delivery".equals(svc.get("serviceType"));
+    }
+
+    /** 화물 조건이 적힌 부분 */
+    public static Map<String, Object> block(Map<String, Object> svc) {
+        return Docs.map(svc, pbv(svc) ? "pbvDelivery" : "robotDelivery");
+    }
+
     private static Map<String, Object> service(ConfigSnapshot cfg, String id) {
         Map<String, Object> svc = cfg == null || id == null ? null : cfg.services().get(id);
-        require(svc != null && "robot-delivery".equals(svc.get("serviceType")), "배송로봇 서비스가 아닙니다: " + id);
+        require(svc != null && ("robot-delivery".equals(svc.get("serviceType")) || pbv(svc)), "배송 서비스가 아닙니다: " + id);
         return svc;
     }
 

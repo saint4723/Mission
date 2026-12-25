@@ -9,6 +9,7 @@ const KIND_OPTS = [
   ['pbvRoute', 'PBV 노선 서비스'],
   ['drt', '호출형 DRT'],
   ['robotDelivery', '배송로봇 배송'],
+  ['pbvDelivery', 'PBV 화물'],
   ['relayDelivery', '연계 배송'],
 ];
 const KIND_LABEL = Object.fromEntries(KIND_OPTS);

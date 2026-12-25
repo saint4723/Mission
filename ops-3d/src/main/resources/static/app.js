@@ -9,7 +9,7 @@ import { toLngLat, distance } from './geo.js';
 
 const MODE = { IDLE: '대기', MOVING: '이동 중', AT_STOP: '정차', HELD: '안전 정지', FAULT: '고장' };
 const TYPE = { pbv: 'PBV', robot: '배송로봇' };
-const KIND = { '': '전체', 'pbv-route': '노선', drt: '호출형 PBV', 'robot-delivery': '배송로봇', 'relay-delivery': '연계 배송' };
+const KIND = { '': '전체', 'pbv-route': '노선', drt: '호출형 PBV', 'robot-delivery': '배송로봇', 'pbv-delivery': 'PBV 화물', 'relay-delivery': '연계 배송' };
 const FINAL = ['COMPLETED', 'FAILED', 'CANCELLED'];
 const PAINT = { IDLE: '#7d8694', HELD: '#e39a14', FAULT: '#d0352b', pbv: '#2f7be0', robot: '#2a9a55' };
 const FRAME_MS = 30; // 1초에 30장쯤이면 충분하다. 내장 그래픽과 배터리를 아낀다
