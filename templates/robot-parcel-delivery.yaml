@@ -1,10 +1,10 @@
 # 임무 템플릿: 실외배송로봇 단독 배송 (2번 대상 임무)
-# 임무 한 건 = 화물 1건을 픽업지에서 받아 수령지에 전달하고 거점으로 복귀.
+# 임무 한 건 = 화물 1건을 픽업지에서 받아 수령지에 전달. 마친 뒤 어디로 갈지는 플랫폼이 정한다.
 apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: robot-parcel-delivery
-  version: "0.2.0"
+  version: "0.3.0"
   title: 실외배송로봇 단독 배송
   serviceType: parcel-delivery
   description: >
@@ -23,9 +23,6 @@ inputs:
   deadline:
     type: datetime
     description: 전달 완료 기한
-  base:
-    type: location
-    description: 배송 후 복귀할 로봇 거점
   handoverMethod:
     type: string
     required: false
@@ -94,17 +91,6 @@ tasks:
           auth: "${inputs.handoverMethod}"
           waitMin: "${inputs.handoverWaitMin}"
           onNoRecipient: returnToPickup   # waitMin(기본 10분) 동안 수령인이 없으면 픽업지로 반송
-
-  - id: return-to-base
-    title: 거점 복귀
-    after: [handover]
-    assign: { sameAgentAs: go-pickup }
-    requires: [navigate.sidewalk]
-    constraints:
-      odd: "${inputs.oddZone}"
-    actions:
-      - action: navigate
-        params: { to: "${inputs.base}" }
 
 exceptions:
   # 로봇 고장 (추천안): 화물을 싣기 전이면 다른 로봇에 재할당,

@@ -94,7 +94,7 @@ def _load_registry(folder, kind, key):
 
 RELAY_HUBS = {}   # 중계거점 id → 항목 (relay-hubs/)
 LOCKERS = {}      # 무인보관함 id → 항목 (lockers/)
-TRANSFER_METHODS = {"staffManual", "lockerVia", "robotBoarding", "direct"}
+TRANSFER_METHODS = {"staffManual", "lockerVia", "robotBoarding"}
 
 
 def walk_strings(node):
@@ -313,7 +313,7 @@ def check_params(tpl, params, routes, location_validator):
             what = {"routeRef": "routes/에 없는 노선",
                     "relayHubRef": "relay-hubs/에 없는 중계거점",
                     "lockerRef": "lockers/에 없는 무인보관함",
-                    "transferMethod": "환적 방식(staffManual, lockerVia, robotBoarding, direct)이 아님"}.get(spec["type"], f"{spec['type']} 타입이 아님")
+                    "transferMethod": "환적 방식(staffManual, lockerVia, robotBoarding)이 아님"}.get(spec["type"], f"{spec['type']} 타입이 아님")
             errs.append(f"{name}: {what} ({v!r})")
             continue
         if "enum" in spec and v not in spec["enum"]:

@@ -32,7 +32,6 @@ const METHOD_NEEDS = {
   staffManual: { pbv: ['cargo.carry', 'cargo.lock', 'cargo.unload'], robot: ['cargo.carry', 'cargo.lock', 'cargo.unload'] },
   lockerVia: { pbv: ['cargo.carry', 'cargo.lock', 'cargo.unload'], robot: ['cargo.carry', 'cargo.lock', 'cargo.unload'] },
   robotBoarding: { pbv: ['robot.carry'], robot: ['cargo.carry', 'cargo.lock', 'cargo.unload', 'transit.board'] },
-  direct: { pbv: ['cargo.carry', 'cargo.lock', 'cargo.transfer'], robot: ['cargo.carry', 'cargo.lock', 'cargo.unload', 'cargo.transfer'] },
 };
 const lacks = (a, caps) => caps.filter((c) => !(a.capabilities || []).includes(c));
 
@@ -563,7 +562,7 @@ function RelayAreaStep({ f, onOpenRelay }) {
       <div class="vehicles">
         {hubs.map((h) => (
           <PickCard on={picked.includes(h.id)} onClick={() => toggle(h.id)} title={`${h.id} · ${h.name || h.id}`} warned={h.enabled === false}>
-            <span class="muted small">{(h.methods || []).map((m) => METHOD_LABEL[m]).join(', ')}</span>
+            <span class="muted small">{(h.methods || []).map((m) => METHOD_LABEL[m]).filter(Boolean).join(', ')}</span>
             <span class="muted small">
               {[h.staffHours?.length && `현장요원 ${h.staffHours.join(', ')}`, h.lockers?.length && `무인보관함 ${h.lockers.length}곳`, h.maxParcelSize && `화물 크기 ${h.maxParcelSize}까지`].filter(Boolean).join(' · ')}
             </span>
@@ -655,11 +654,10 @@ const METHOD_DESC = {
   staffManual: '두 거점의 현장요원이 로봇과 PBV 사이에서 화물을 옮겨 싣습니다.',
   lockerVia: '로봇이 무인보관함에 넣으면 현장요원이 꺼내 PBV에 싣습니다. 도착 거점은 현장요원이 옮깁니다.',
   robotBoarding: '로봇이 화물을 실은 채 PBV에 타고 도착 거점에서 내립니다.',
-  direct: 'PBV가 거점에서 사람 없이 로봇에 바로 넘깁니다.',
 };
 
 function RelayRules({ f }) {
-  const picked = f.doc.relayDelivery.transferMethods || [];
+  const picked = (f.doc.relayDelivery.transferMethods || []).filter((m) => METHOD_LABEL[m]); // 예전 파일의 직접 환적은 고칠 때 빠진다
   const reg = context().registry.relayHubs;
   const hubs = (f.doc.relayDelivery.relayHubs || []).map((h) => reg.get(h)).filter(Boolean);
   const order = Object.keys(METHOD_LABEL);
@@ -796,7 +794,7 @@ function RelayCrewHint({ f }) {
   const agents = assignedAgents(f.doc.metadata?.id, f.doc.serviceType).map((id) => context().registry.agents.get(id)).filter(Boolean);
   const none = Object.keys(TYPE_WORD).filter((t) => !agents.some((a) => a.type === t));
   if (none.length) return <p class="warn-box">연계 배송에는 PBV와 배송로봇이 모두 필요합니다. 아직 배정하지 않음: {none.map((t) => TYPE_WORD[t]).join(', ')}</p>;
-  const gaps = (f.doc.relayDelivery.transferMethods || []).flatMap((m) =>
+  const gaps = (f.doc.relayDelivery.transferMethods || []).filter((m) => METHOD_NEEDS[m]).flatMap((m) =>
     Object.entries(METHOD_NEEDS[m])
       .filter(([t, caps]) => !agents.some((a) => a.type === t && !lacks(a, caps).length))
       .map(([t, caps]) => `${METHOD_LABEL[m]}: 맡을 수 있는 ${TYPE_WORD[t]} 없음 (필요한 능력 ${caps.join(', ')})`),

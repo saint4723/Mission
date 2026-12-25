@@ -45,7 +45,7 @@
         "robotBoarding",
         "direct"
       ],
-      "description": "환적 방식. staffManual=현장요원 수작업(DR → 현장요원 → PBV → 현장요원 → DR), lockerVia=무인보관함 경유(DR → 무인보관함 → 현장요원 → PBV), robotBoarding=배송로봇이 물품을 실은 채 PBV에 타고 내림, direct=PBV와 배송로봇이 사람 없이 직접 주고받음"
+      "description": "환적 방식. staffManual=현장요원 수작업(DR → 현장요원 → PBV → 현장요원 → DR), lockerVia=무인보관함 경유(DR → 무인보관함 → 현장요원 → PBV), robotBoarding=배송로봇이 물품을 실은 채 PBV에 타고 내림, direct=직접 환적. 더 쓰지 않으며, 예전 파일을 읽을 수 있게 값만 남김"
     },
     "missionState": {
       "enum": [

@@ -1,11 +1,11 @@
 # 임무 템플릿: PBV 정기 노선 운행 (1번 대상 임무)
 # 임무 한 건 = 한 노선의 운행 계획. 운행 횟수와 투입 차량 수는 임무 명세(주문)에서 정한다.
-# 차량마다 [차고지 → 첫 정류장 회송] → [배정된 회차 운행 반복] → [차고지 복귀] 흐름을 병렬로 실행한다.
+# 차량마다 [차고지 → 첫 정류장 회송] → [배정된 회차 운행 반복] 흐름을 병렬로 실행한다.
 apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: pbv-fixed-route
-  version: "0.3.0"
+  version: "0.4.0"
   title: PBV 정기 노선 운행
   serviceType: passenger-transit
   description: >
@@ -33,7 +33,7 @@ inputs:
     description: 회차 간 배차 간격(분)
   depot:
     type: location
-    description: 차량이 출발하고 복귀하는 차고지
+    description: 차량이 출발하는 차고지. 운행을 마친 뒤 어디로 갈지는 플랫폼이 정한다
   minPassengerCapacity:
     type: integer
     minimum: 1
@@ -89,18 +89,6 @@ tasks:
               params: { seconds: "${stop.dwellSec}" }
             - action: closeDoor
           # 회차 사이 처리는 노선 shape에 따름: round-trip/loop는 바로 다음 회차, one-way는 기점으로 빈 차 회송
-
-  - id: return-to-depot
-    title: 차고지 복귀
-    after: [service]
-    assign:
-      sameAgentAs: positioning
-    requires: [navigate.road]
-    constraints:
-      odd: "${route.odd}"
-    actions:
-      - action: navigate
-        params: { to: "${inputs.depot}" }
 
 exceptions:
   # 운행 중 차량 고장 (추천안, 추후 수정 예정)

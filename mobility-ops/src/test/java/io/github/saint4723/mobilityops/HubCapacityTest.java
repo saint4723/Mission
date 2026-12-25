@@ -98,7 +98,7 @@ class HubCapacityTest extends PlatformTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding", "direct"})
+    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding"})
     void neverMoreThanTheCapacity(String method) throws Exception {
         start(1, 1, null);
         List<Mission> all = List.of(order(SHOP, DOOR, method, 300), order(SHOP, DOOR, method, 300), order(SHOP, DOOR, method, 300));
@@ -214,10 +214,10 @@ class HubCapacityTest extends PlatformTest {
 
     /** 이미 화물을 싣고 떠나려던 PBV는 도착지 쪽 거점만 바꾸고, 그쪽 로봇도 새 거점으로 간다 */
     @ParameterizedTest
-    @ValueSource(strings = {"staffManual", "robotBoarding", "direct"})
+    @ValueSource(strings = {"staffManual", "robotBoarding"})
     void changesTheFarHubAfterLoading(String method) throws Exception {
         start(2, 1, NEAR_EAST);
-        String going = method.equals("direct") ? "haul-1" : "trunk-haul-1", there = method.equals("direct") ? "transfer-out-1" : method.equals("staffManual") ? "trunk-unload-1" : "trunk-alight-1";
+        String going = "trunk-haul-1", there = method.equals("staffManual") ? "trunk-unload-1" : "trunk-alight-1";
         Mission first = order(SHOP, DOOR, method, 300);
         run(60);
         Mission second = order(SHOP, DOOR, method, 300);
@@ -228,7 +228,7 @@ class HubCapacityTest extends PlatformTest {
         platform.fault(broken, true);
         run(400);
         assertEquals(THIRD, route(second).getLast(), log());
-        if (!method.equals("direct")) assertEquals(origin, route(second).getFirst());
+        assertEquals(origin, route(second).getFirst());
         run(3600 * 2);
         assertEquals(Result.DELIVERED, second.delivery.result, log());
     }
@@ -256,7 +256,7 @@ class HubCapacityTest extends PlatformTest {
     void busyDayWithFaults(int seed) throws Exception {
         Random r = new Random(seed);
         start(1 + r.nextInt(2), 1, seed % 3 == 0 ? null : seed % 3 == 1 ? NEAR_WEST : NEAR_EAST);
-        String[] methods = {"staffManual", "lockerVia", "robotBoarding", "direct", null};
+        String[] methods = {"staffManual", "lockerVia", "robotBoarding", null};
         List<String> broken = new ArrayList<>();
         for (int i = 0; i < 24; i++) {
             boolean east = r.nextBoolean();

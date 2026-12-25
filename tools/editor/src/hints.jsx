@@ -43,7 +43,6 @@ export const TRANSFER_METHOD_LABEL = {
   staffManual: 'staffManual — 현장요원 수작업',
   lockerVia: 'lockerVia — 무인보관함 경유',
   robotBoarding: 'robotBoarding — 로봇 탑승',
-  direct: 'direct — PBV·로봇 직접 환적',
 };
 
 export const SERVICE_TYPE_LABEL = {

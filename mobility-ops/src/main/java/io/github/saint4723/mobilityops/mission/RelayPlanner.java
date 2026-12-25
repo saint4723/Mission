@@ -31,7 +31,17 @@ public class RelayPlanner {
     private static final int MIN_BATTERY_PCT = 30, MIN_BATTERY_BOARDING_PCT = 50;
     private static final int MAX_DEADLINE_MIN = 24 * 60;
     private static final List<String> SIZES = List.of("S", "M", "L");
-    public static final Map<String, String> METHOD = Map.of("staffManual", "현장요원 수작업", "lockerVia", "무인보관함 경유", "robotBoarding", "로봇 탑승", "direct", "직접 환적");
+    public static final Map<String, String> METHOD = Map.of("staffManual", "현장요원 수작업", "lockerVia", "무인보관함 경유", "robotBoarding", "로봇 탑승");
+
+    /** 설정에 적힌 환적 방식 가운데 쓰는 것. 예전 파일에 남은 직접 환적(direct)은 더 쓰지 않으므로 뺀다 */
+    public static List<String> methods(Object list) {
+        return ConfigSnapshot.strings(list).stream().filter(METHOD::containsKey).toList();
+    }
+
+    /** 화면에 보일 이름. 지난 임무에는 더 쓰지 않는 방식도 있다 */
+    public static String label(String method) {
+        return METHOD.getOrDefault(method, "직접 환적");
+    }
 
     /**
      * @param method      환적 방식. null이면 서비스가 허용하는 방식을 모두 따져 본다
@@ -64,7 +74,7 @@ public class RelayPlanner {
         List<Map<String, Object>> area = Docs.maps(svc, "area");
         require(Area.contains(area, q.pickup().x(), q.pickup().y()), "픽업지가 서비스 구역 밖입니다");
         require(Area.contains(area, q.destination().x(), q.destination().y()), "수령지가 서비스 구역 밖입니다");
-        List<String> methods = ConfigSnapshot.strings(block.get("transferMethods"));
+        List<String> methods = methods(block.get("transferMethods"));
         if (q.method() != null) {
             require(methods.contains(q.method()), "이 서비스가 쓰지 않는 환적 방식입니다: " + METHOD.getOrDefault(q.method(), q.method()));
             methods = List.of(q.method());
@@ -132,7 +142,6 @@ public class RelayPlanner {
         List<Way> out = new ArrayList<>();
         for (var route : routes) {
             out.add(new Way(route, null));
-            if (route.size() != 2) continue; // 직접 환적은 두 차량이 서로 기다려야 하므로 운행편으로 할 수 없다
             List<String> stops = route.values().stream().map(h -> Docs.str(h, "stop")).toList();
             // 화물을 사람이 옮기면 운행편이 오기까지, 받아 갈 로봇이 오기까지 거점에 보관해야 한다
             if (stops.contains(null) || !"robotBoarding".equals(method) && route.values().stream().anyMatch(h -> !Boolean.TRUE.equals(h.get("storage")))) continue;

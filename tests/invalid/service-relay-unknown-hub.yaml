@@ -15,7 +15,7 @@ odd:
   zones: [road-zone, sidewalk-zone]
 relayDelivery:
   relayHubs: [HUB99]
-  transferMethods: [direct]
+  transferMethods: [staffManual]
   maxWeightKg: 10
   sizes: [S]
   handoverMethods: [pin]

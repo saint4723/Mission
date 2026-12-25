@@ -9,7 +9,7 @@ metadata:
   createdAt: "2027-03-02T13:00:00+09:00"
 template:
   name: relay-robot-boarding-delivery
-  version: "0.1.0"
+  version: "0.2.0"
 params:
   pickup: { mapId: demo-map, x: 1450, y: 1050 }
   destination: { mapId: demo-map, x: 2380, y: 1620 }

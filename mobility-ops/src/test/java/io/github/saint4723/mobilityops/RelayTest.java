@@ -70,7 +70,7 @@ class RelayTest extends PlatformTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding", "direct"})
+    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding"})
     void deliversByEveryMethod(String method) {
         Mission m = order(parcel(method));
         assertEquals(method, m.relay.method);
@@ -81,11 +81,30 @@ class RelayTest extends PlatformTest {
         assertNull(m.relay.holder);
         assertTrue(Math.abs(eta.getEpochSecond() - m.delivery.finishedAt.getEpochSecond()) < 180, "예상 " + eta + ", 실제 " + m.delivery.finishedAt);
         assertTrue(m.tasks.stream().allMatch(t -> t.state == TaskState.COMPLETED));
-        assertEquals(method.equals("direct") || method.equals("robotBoarding") ? 2 : 3, team(m).size());
+        assertEquals(method.equals("robotBoarding") ? 2 : 3, team(m).size());
         assertFalse(happened("deadlineRisk"), log());
         assertTrue(events.openAlerts().isEmpty(), log());
         until("12:40");
         allHome();
+    }
+
+    /** 예전 설정에 남은 직접 환적은 빼고 나머지 방식으로 나른다. 그것뿐이면 설정 오류로 알린다 */
+    @Test
+    void directTransferIsNoLongerUsed() throws Exception {
+        methods("[staffManual, direct]");
+        platform.reset(TUESDAY.withHour(11));
+        assertEquals(List.of(), platform.configErrors());
+        assertTrue(platform.config().notices().stream().anyMatch(n -> n.contains("직접 환적은 더 쓰지 않아")), platform.config().notices().toString());
+        assertThrows(IllegalArgumentException.class, () -> order(parcel("direct")));
+        assertEquals("staffManual", order(parcel(null)).relay.method);
+        methods("[direct]");
+        platform.reset(TUESDAY.withHour(11));
+        assertTrue(platform.configErrors().toString().contains("쓸 수 있는 환적 방식이 없음"), platform.configErrors().toString());
+    }
+
+    static void methods(String list) throws Exception {
+        java.nio.file.Path f = repo.resolve("YAML/services/relay-sejong-demo.yaml");
+        java.nio.file.Files.writeString(f, java.nio.file.Files.readString(f).replaceFirst("transferMethods: .*", "transferMethods: " + list));
     }
 
     @Test
@@ -117,7 +136,7 @@ class RelayTest extends PlatformTest {
         assertEquals(Result.DELIVERED, m.delivery.result);
         assertEquals(Result.DELIVERED, back.delivery.result, log());
         long chosen = m.delivery.finishedAt.getEpochSecond() - m.startAt.getEpochSecond();
-        for (String method : List.of("staffManual", "lockerVia", "robotBoarding", "direct")) {
+        for (String method : List.of("staffManual", "lockerVia", "robotBoarding")) {
             platform.reset(TUESDAY.withHour(11));
             Mission o = order(parcel(method));
             until("12:20");
@@ -127,9 +146,9 @@ class RelayTest extends PlatformTest {
 
     /** 어느 차량이 언제 고장 나도 임무가 끝나고, 화물이 사라지지 않으며, 고치면 모두 거점으로 돌아간다 */
     @ParameterizedTest
-    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding", "direct"})
+    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding"})
     void faultAtAnyMinuteEndsTheMission(String method) {
-        int cars = method.equals("direct") || method.equals("robotBoarding") ? 2 : 3;
+        int cars = method.equals("robotBoarding") ? 2 : 3;
         for (int car = 0; car < cars; car++) {
             for (int min = 0; min < 42; min += 3) {
                 platform.reset(TUESDAY.withHour(11));
@@ -187,8 +206,10 @@ class RelayTest extends PlatformTest {
     @Test
     void faultOnTheWayBackDoesNotStopTheDelivery() {
         Mission m = order(parcel("staffManual"));
-        while (m.task("trunk-return-1").state != TaskState.RUNNING) platform.advance(1);
-        platform.fault(agent(m, "trunk-return"), true);
+        while (m.task("trunk-unload-1").state != TaskState.COMPLETED) platform.advance(1);
+        platform.advance(30);
+        assertFalse(engine.busy(agent(m, "trunk-unload"))); // 화물을 내린 PBV는 임무가 끝나기 전에도 다음 일을 받을 수 있다
+        platform.fault(agent(m, "trunk-unload"), true);
         until("12:20");
         assertEquals(Result.DELIVERED, m.delivery.result, log());
         assertEquals(State.COMPLETED, m.state);
@@ -197,7 +218,7 @@ class RelayTest extends PlatformTest {
 
     @Test
     void robotKeepsTheParcelAtItsBaseWhenNobodyComes() {
-        Mission m = order(new Request("relay-sejong-demo", SHOP, DOOR, 3.0, "S", null, "pin", 90, "direct", true));
+        Mission m = order(new Request("relay-sejong-demo", SHOP, DOOR, 3.0, "S", null, "pin", 90, "staffManual", true));
         until("12:30");
         assertEquals(Result.RETURNED, m.delivery.result, log());
         assertEquals(State.COMPLETED, m.state);
@@ -229,9 +250,10 @@ class RelayTest extends PlatformTest {
 
     @Test
     void warnsWhenThePartnerIsLate() {
-        platform.fault("DR-13", true); // 동쪽 로봇이 모두 고장이라 서쪽 로봇이 먼 길을 걸어간다
-        platform.fault("DR-14", true);
-        Mission m = order(new Request("relay-sejong-demo", SHOP, DOOR, 3.0, "S", null, "pin", 120, "direct", false));
+        Mission m = order(new Request("relay-sejong-demo", SHOP, DOOR, 3.0, "S", null, "pin", 120, "robotBoarding", false));
+        while (m.task("trunk-approach-1").state != TaskState.COMPLETED) platform.advance(1);
+        platform.fault("DR-11", true); // PBV가 온 뒤 서쪽 로봇이 모두 고장 나, 동쪽 로봇이 먼 길을 걸어온다
+        platform.fault("DR-12", true);
         until("12:40");
         assertEquals(1, events.after(0).stream().filter(e -> e.message().contains("상대를 5분 넘게 기다림")).count(), log());
         assertEquals(Result.DELIVERED, m.delivery.result, log());
@@ -277,8 +299,8 @@ class RelayTest extends PlatformTest {
 
     @Test
     void cancelInThePbvBringsTheParcelBack() {
-        Mission m = order(parcel("direct"));
-        while (m.relay.holder == null) platform.advance(1);
+        Mission m = order(parcel("staffManual"));
+        while (m.relay.holder == null || !m.relay.holder.startsWith("PBV")) platform.advance(1);
         platform.advance(60);
         String pbv = m.relay.holder;
         platform.cancel(m.id);

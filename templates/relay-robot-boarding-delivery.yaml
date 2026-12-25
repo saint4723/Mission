@@ -8,7 +8,7 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: relay-robot-boarding-delivery
-  version: "0.1.0"
+  version: "0.2.0"
   title: 연계 배송 (로봇 탑승 환적)
   serviceType: transfer-delivery
   transferMethod: robotBoarding
@@ -187,17 +187,6 @@ tasks:
         params: { event: robotAlighted, timeoutMin: "${inputs.boardWaitMin}" }
       - action: closeDoor
 
-  - id: trunk-return
-    title: PBV 차고지 복귀
-    after: [trunk-alight]
-    assign: { sameAgentAs: trunk-approach }
-    requires: [navigate.road]
-    constraints:
-      odd: "${inputs.roadZone}"
-    actions:
-      - action: navigate
-        params: { to: "${agent.home}" }
-
   - id: deliver
     title: 수령지로 배송
     after: [alight]
@@ -220,17 +209,6 @@ tasks:
           auth: "${inputs.handoverMethod}"
           waitMin: "${inputs.handoverWaitMin}"
           onNoRecipient: returnToBase   # 수령인이 없으면 배송로봇 거점으로 가져가 보관
-
-  - id: last-return
-    title: 배송로봇 거점 복귀
-    after: [recipient-handover]
-    assign: { sameAgentAs: first-pickup }
-    requires: [navigate.sidewalk]
-    constraints:
-      odd: "${inputs.oddZone}"
-    actions:
-      - action: navigate
-        params: { to: "${agent.home}" }
 
 exceptions:
   # 에이전트 고장 (추천안, 사용자가 추후 수정)

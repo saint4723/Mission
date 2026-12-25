@@ -28,41 +28,41 @@
 |---|---|---|
 | `passenger-transit` | 1. PBV 단독 노선형 | `pbv-fixed-route` |
 | `parcel-delivery` | 2. 실외배송로봇 단독 | `robot-parcel-delivery` |
-| `transfer-delivery` | 3. PBV와 실외배송로봇 연계 | `relay-staff-delivery`, `relay-locker-delivery`, `relay-robot-boarding-delivery`, `lastmile-transfer-delivery` |
+| `transfer-delivery` | 3. PBV와 실외배송로봇 연계 | `relay-staff-delivery`, `relay-locker-delivery`, `relay-robot-boarding-delivery` |
 
-1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.3.0)
+1. PBV 정기 노선 운행: `templates/pbv-fixed-route.yaml` (초안 v0.4.0)
    - 운행 횟수(`tripCount`), 투입 차량 수(`vehicleCount`), 첫 출발 시각, 배차 간격, 차고지, 최소 정원, 최소 배터리를 주문에서 지정
-   - 차량마다 회송 → 배정된 회차 반복 운행 → 차고지 복귀
+   - 차량마다 회송 → 배정된 회차 반복 운행
    - 예시 주문: `examples/pbv-fixed-route.weekday-am.yaml`, 예시 노선: `YAML/routes/route-demo-01.yaml`
-2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.2.0)
-   - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달 → 거점 복귀
+2. 실외배송로봇 단독 배송: `templates/robot-parcel-delivery.yaml` (초안 v0.3.0)
+   - 픽업지 이동 → 적재 → 수령지(건물 출입구 앞) 이동 → PIN 또는 QR 인증 후 전달
    - 수령인이 10분 안에 나오지 않으면 픽업지로 반송, 1건 = 1임무
    - 예시 주문: `examples/robot-parcel-delivery.order-1024.yaml`
-   - PBV가 사람과 사람 사이를 바로 나르는 화물은 `templates/pbv-parcel-delivery.yaml`. 마친 뒤의 이동은 임무에 넣지 않음
+   - PBV가 사람과 사람 사이를 바로 나르는 화물은 `templates/pbv-parcel-delivery.yaml`.
 3. PBV와 실외배송로봇 연계 배송: 환적 방식마다 템플릿 하나
-   - `relay-staff-delivery` (v0.1.0, `staffManual`): 배송로봇1 → 출발지 거점 현장요원 → PBV 간선 → 도착지 거점 현장요원 → 배송로봇2.
+   - `relay-staff-delivery` (v0.2.0, `staffManual`): 배송로봇1 → 출발지 거점 현장요원 → PBV 간선 → 도착지 거점 현장요원 → 배송로봇2.
      거점에서 현장요원이 받아 두므로 에이전트끼리 `sync` 없이 `after`로만 잇고, 상대가 늦으면 현장요원이 보관
-   - `relay-locker-delivery` (v0.1.0, `lockerVia`): 배송로봇1이 출발지 거점의 무인보관함(`originLocker`)에 넣고 현장요원이 꺼내 PBV에 적재. 도착지는 현장요원 수작업
-   - `relay-robot-boarding-delivery` (v0.1.0, `robotBoarding`): 배송로봇 한 대가 화물을 실은 채 PBV에 탑승(`board`)하고 도착지 거점에서 하차(`alight`). 탑승·하차는 PBV 태스크와 `sync`.
-     간선은 이 임무에 배차된 PBV를 가정하고, 고정노선 운행편에 태우는 경우는 다음 단계에서 다룸
-   - `lastmile-transfer-delivery` (v0.4.0, `direct`, 1차년도 관문 임무): PBV가 물류 허브(`pickup`)에서 싣고 중계거점에서 배송로봇에 직접 넘김(`transfer-out`과 `transfer-in`을 `sync`)
+   - `relay-locker-delivery` (v0.2.0, `lockerVia`): 배송로봇1이 출발지 거점의 무인보관함(`originLocker`)에 넣고 현장요원이 꺼내 PBV에 적재. 도착지는 현장요원 수작업
+   - `relay-robot-boarding-delivery` (v0.2.0, `robotBoarding`): 배송로봇 한 대가 화물을 실은 채 PBV에 탑승(`board`)하고 도착지 거점에서 하차(`alight`). 탑승·하차는 PBV 태스크와 `sync`.
+     간선은 이 임무에 배차된 PBV로 적고, 고정노선 운행편을 쓸 때는 플랫폼이 싣고 내리는 일만 운행편에 맡김
    - 공통 입력 이름: `pickup`, `destination`, `parcel`, `deadline`, `oddZone`, `minBatteryPct`(배송로봇), `pbvMinBatteryPct`, `handoverMethod`. 단독 배송과 이름을 맞춰 한 주문으로 모두 후보가 될 수 있음
-   - 중계거점은 `originHub`·`destHub`(직접 환적은 `relayHub`)로 지정, 비우면 엔진이 가까운 사용 가능 거점을 고름. PBV 도로 구역(`roadZone`)은 비우면 거점의 값
-   - 복귀는 임무 안 태스크로 두고 목적지는 `${agent.home}`(그 에이전트의 소속 거점·차고지)
+   - 중계거점은 `originHub`·`destHub`로 지정, 비우면 엔진이 가까운 사용 가능 거점을 고름. PBV 도로 구역(`roadZone`)은 비우면 거점의 값
    - 고장: 싣기 전이면 재할당, 실은 뒤면 운영자 현장 회수 (추천안)
-   - 예시 주문: `examples/relay-*.order-200*.yaml`, `examples/lastmile-transfer-delivery.order-1024.yaml`
+   - 예시 주문: `examples/relay-*.order-200*.yaml`
+
+마친 뒤 거점이나 차고지로 돌아가는 일은 어느 템플릿에도 넣지 않습니다. 임무는 전달이나 운행을 마치면 끝나고, 플랫폼이 이어서 할 일이 없는 차량을 거점으로 보냅니다.
 
 ## 중계 운행과 환적 방식
 중계 운행은 배송로봇 → 중계거점 → PBV 간선 → 중계거점 → 배송로봇처럼 거점에서 물품을 넘겨 여러 이동체가 이어 나르는 운행입니다.
-환적 방식은 4종입니다(`spec/schema/common.schema.json`의 `transferMethod`).
+환적 방식은 3종입니다(`spec/schema/common.schema.json`의 `transferMethod`).
 
 | 값 | 환적 방식 | 거점에 필요한 것 |
 |---|---|---|
 | `staffManual` | 현장요원 수작업: DR → 현장요원 → PBV → 현장요원 → DR | `staffHours` |
 | `lockerVia` | 무인보관함 경유: DR → 무인보관함 → 현장요원 → PBV | `staffHours`, `lockers` |
 | `robotBoarding` | 로봇 탑승: 배송로봇이 물품을 실은 채 PBV에 타고 내림 | — |
-| `direct` | 직접 환적: PBV와 배송로봇이 사람 없이 주고받음 | — |
 
+- PBV와 배송로봇이 사람 없이 바로 주고받는 직접 환적(`direct`)은 더 쓰지 않습니다. 예전 파일을 읽을 수 있게 스키마에 값만 남겼고, 적혀 있어도 쓰지 않습니다.
 - 중계거점마다 쓸 수 있는 방식을 `methods`에 적습니다. 무인보관함은 `YAML/lockers/`에 따로 두고 거점의 `lockers`로 연결합니다.
 - 중계 템플릿은 `metadata.transferMethod`에 자기 환적 방식을 적고, 중계거점을 고르는 `relayHubRef` 입력을 둡니다. 거점마다 방식이 다르면 입력에 `transferMethod`를 따로 적습니다(무인보관함 경유의 도착지 거점은 `staffManual`).
   주문이 고른 거점이 그 방식을 지원하지 않거나, 고른 무인보관함이 그 거점에 연결되어 있지 않으면 검증에서 걸립니다.

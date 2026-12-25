@@ -71,7 +71,7 @@ class RoadDayTest extends PlatformTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding", "direct"})
+    @ValueSource(strings = {"staffManual", "lockerVia", "robotBoarding"})
     void relayArrivesWhenPromised(String method) {
         Mission m = find(platform.relay(new RelayPlanner.Request("relay-sejong-demo", SHOP, DOOR, 3.0, "S", null, "pin", 180, method, false)));
         platform.advance(5);

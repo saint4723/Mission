@@ -6,7 +6,7 @@ apiVersion: mission.platform/v1alpha1
 kind: MissionTemplate
 metadata:
   name: relay-locker-delivery
-  version: "0.1.0"
+  version: "0.2.0"
   title: 연계 배송 (무인보관함 경유 환적)
   serviceType: transfer-delivery
   transferMethod: lockerVia
@@ -127,17 +127,6 @@ tasks:
       - action: unload
         params: { to: locker, locker: "${inputs.originLocker}", timeoutMin: 5 }   # 인계 방식은 보관함 handoverModes에서 엔진이 고름
 
-  - id: first-return
-    title: 배송로봇1 거점 복귀
-    after: [first-drop]
-    assign: { sameAgentAs: first-pickup }
-    requires: [navigate.sidewalk]
-    constraints:
-      odd: "${inputs.oddZone}"
-    actions:
-      - action: navigate
-        params: { to: "${agent.home}" }
-
   # --- 간선: PBV (도로) ---
   - id: trunk-approach
     title: PBV가 출발지 중계거점으로 이동
@@ -185,17 +174,6 @@ tasks:
         params: { to: staff, at: "${inputs.destHub}", auth: staff, timeoutMin: "${inputs.staffWaitMin}" }
       - action: closeDoor
 
-  - id: trunk-return
-    title: PBV 차고지 복귀
-    after: [trunk-unload]
-    assign: { sameAgentAs: trunk-approach }
-    requires: [navigate.road]
-    constraints:
-      odd: "${inputs.roadZone}"
-    actions:
-      - action: navigate
-        params: { to: "${agent.home}" }
-
   # --- 마지막 구간: 배송로봇2 (보도) ---
   - id: last-approach
     title: 배송로봇2가 도착지 중계거점으로 이동
@@ -240,17 +218,6 @@ tasks:
           auth: "${inputs.handoverMethod}"
           waitMin: "${inputs.handoverWaitMin}"
           onNoRecipient: returnToBase   # 수령인이 없으면 배송로봇 거점으로 가져가 보관
-
-  - id: last-return
-    title: 배송로봇 거점 복귀
-    after: [recipient-handover]
-    assign: { sameAgentAs: last-approach }
-    requires: [navigate.sidewalk]
-    constraints:
-      odd: "${inputs.oddZone}"
-    actions:
-      - action: navigate
-        params: { to: "${agent.home}" }
 
 exceptions:
   # 에이전트 고장 (추천안, 사용자가 추후 수정)

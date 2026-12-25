@@ -385,7 +385,11 @@ public class ConfigLoader {
                 if (trunk == null || !"pbv-route".equals(trunk.get("serviceType"))) error(s, where, "간선으로 쓸 노선 서비스가 없음 '" + t + "'");
                 else if (route != null && RelayPlanner.stopsOf(route).stream().filter(stops::contains).count() < 2) error(s, where, "'" + t + "'의 노선이 서비스의 중계거점 두 곳에 서지 않음 (중계거점의 정류장을 확인)");
             }
-            for (String m : ConfigSnapshot.strings(Docs.get(s, "relayDelivery", "transferMethods"))) {
+            Object listed = Docs.get(s, "relayDelivery", "transferMethods");
+            List<String> methods = RelayPlanner.methods(listed);
+            if (methods.isEmpty()) error(s, where, "쓸 수 있는 환적 방식이 없음. 직접 환적은 더 쓰지 않으므로 다른 방식을 고를 것");
+            else if (ConfigSnapshot.strings(listed).contains("direct")) notice(s, where + ": 직접 환적은 더 쓰지 않아 나머지 방식으로만 나릅니다");
+            for (String m : methods) {
                 List<Map<String, Object>> found = templates.values().stream().filter(t -> m.equals(Docs.str(t, "metadata", "transferMethod"))).toList();
                 if (found.isEmpty()) error(s, where, "환적 방식 " + m + "의 템플릿이 없음");
                 else TemplateExpander.unsupported(found.getFirst()).forEach(u -> error(found.getFirst(), "템플릿 " + Docs.str(found.getFirst(), "metadata", "name"), u));
