@@ -25,17 +25,17 @@ public class SimulatorLink implements VehicleLink, LockerLink, InfraLink {
     static final int BOARDING_SEC = 60;
     /** 접점에 닿은 뒤 사람이 코드를 넣기까지, 문이 열린 뒤 물품을 옮기고 마쳤다고 알리기까지 걸리는 시간 */
     static final int CODE_SEC = 15, HANDS_SEC = 25;
-    /** 옮기는 것을 잊은 사람이 알림을 받고 옮기기까지, 덜 닫힌 문을 다시 닫기까지 걸리는 시간 */
-    static final int FORGOT_SEC = 300, AJAR_SEC = 240;
+    /** 옮기는 것을 잊은 사람이 알림을 받고 옮기기까지, 덜 닫힌 문을 다시 닫기까지, 느린 사람이 마쳤다고 알리기까지 걸리는 시간 */
+    static final int FORGOT_SEC = 300, AJAR_SEC = 240, SLOW_SEC = 330;
 
     /** 원격으로 다시 켜는 데 걸리는 시간 */
     static final int RESTART_SEC = 30;
     /** 오류 코드. 소프트웨어 장애는 다시 켜면 풀리고, 기계 장애는 사람이 가서 고쳐야 한다 */
     public static final String SOFTWARE = "SW-01", HARDWARE = "HW-01";
 
-    /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것, SENDER_ABSENT는 보내는 사람이 나오지 않는 것,
+    /** 접점에서 사람이 하는 행동. FORGETS는 옮기지 않고 마쳤다고 알리는 것, LEAVES_OPEN은 문을 덜 닫는 것, SLOW는 옮기거나 타고 내리는 데 오래 걸리는 것, SENDER_ABSENT는 보내는 사람이 나오지 않는 것,
      *  STAFF_ABSENT와 STAFF_FORGETS는 노선 운행편에 싣고 내리는 현장요원이 나오지 않거나 옮기지 않고 마쳤다고 알리는 것 */
-    public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN, SENDER_ABSENT, STAFF_ABSENT, STAFF_FORGETS }
+    public enum Person { NORMAL, ABSENT, FORGETS, LEAVES_OPEN, SENDER_ABSENT, STAFF_ABSENT, STAFF_FORGETS, SLOW }
 
     private static final class Vehicle {
         Agent agent;
@@ -425,7 +425,7 @@ public class SimulatorLink implements VehicleLink, LockerLink, InfraLink {
         Meeting m = v.meeting;
         if (m == null || v.order == null) return null;
         boolean opened = m.openAt >= 0 && v.elapsed >= m.openAt, passenger = v.order.steps().get(v.step).type() == Step.Type.WAIT_PASSENGERS || v.order.steps().get(v.step).type() == Step.Type.LET_OFF;
-        boolean declared = opened && v.elapsed >= m.openAt + HANDS_SEC;
+        boolean declared = opened && v.elapsed >= m.openAt + (person(v) == Person.SLOW ? SLOW_SEC : HANDS_SEC);
         return new VehicleState.Contact(m.key, m.authenticated, m.wrong, opened && !(m.closing && v.elapsed >= m.closeAt), declared ? passenger ? "차량 버튼" : "로봇 버튼" : null,
                 declared && (person(v) != Person.FORGETS || v.elapsed >= m.openAt + FORGOT_SEC), m.closing && v.elapsed >= m.closeAt);
     }

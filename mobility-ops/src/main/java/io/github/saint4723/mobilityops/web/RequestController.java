@@ -34,6 +34,7 @@ import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
 import io.github.saint4723.mobilityops.mission.Lockers;
+import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.NoVehicle;
 import io.github.saint4723.mobilityops.mission.Rejected;
 import io.github.saint4723.mobilityops.mission.RelayPlanner;
@@ -63,8 +64,8 @@ public class RequestController {
     /** closed: 지금 요청을 받지 않는 이유. 받고 있으면 null */
     public record Service(String title, List<double[]> area, String closed) {}
 
-    /** bookingMin: 몇 분 뒤까지 예약할 수 있는지. 0이면 예약을 받지 않는다 */
-    public record Calls(List<Service> services, int maxPassengers, int bookingMin) {}
+    /** bookingMin: 몇 분 뒤까지 예약할 수 있는지. 0이면 예약을 받지 않는다. wheelchair: 휠체어로 탈 수 있는 차량이 있는지 */
+    public record Calls(List<Service> services, int maxPassengers, int bookingMin, boolean wheelchair) {}
 
     /** 물품을 맡기고 찾을 수 있는 무인보관함 */
     public record Locker(String id, String name, double[] at) {}
@@ -115,7 +116,7 @@ public class RequestController {
                 methods.addAll(ConfigSnapshot.strings(b.get("handoverMethods")));
             }
             return new Info(platform.now(), platform.speed(), platform.paused(), c == null ? List.of() : places(c),
-                    new Calls(calls, passengers, booking), new Deliveries(deliveries, List.copyOf(lockers.values()), weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
+                    new Calls(calls, passengers, booking, c != null && c.agents().values().stream().anyMatch(a -> a.capabilities().contains(Mission.Assist.CAPABILITY))), new Deliveries(deliveries, List.copyOf(lockers.values()), weight, sizes, temperatures, methods), new Orders(selling, shops, orderMethods));
         });
     }
 
@@ -176,7 +177,7 @@ public class RequestController {
     }
 
     /** pickupTime: 예약할 때만 넣는 탑승 시각(한국 시각). hold: 보낼 차량이 없으면 날 때까지 기다림. guardian: 보호자에게 보여 줄 화면을 만듦 */
-    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean hold, Boolean guardian) {}
+    public record CallRequest(ApiController.LatLon pickup, ApiController.LatLon dropoff, Integer passengers, LocalDateTime pickupTime, Boolean hold, Boolean guardian, Mission.Assist assist) {}
 
     @PostMapping(path = "/calls", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> call(@RequestBody CallRequest r, HttpServletRequest from) {
@@ -184,7 +185,7 @@ public class RequestController {
         if (r.pickup() == null) throw new IllegalArgumentException("타는 곳을 골라 주세요");
         if (r.dropoff() == null) throw new IllegalArgumentException("내리는 곳을 골라 주세요");
         Point a = point(r.pickup()), b = point(r.dropoff());
-        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime()), Boolean.TRUE.equals(r.hold()), Boolean.TRUE.equals(r.guardian()))));
+        return token(first(List.of("drt"), a, b, id -> platform.call(new CallPlanner.Request(id, a, b, r.passengers(), r.pickupTime(), false, r.assist()), Boolean.TRUE.equals(r.hold()), Boolean.TRUE.equals(r.guardian()))));
     }
 
     public record OrderRequest(String service, String store, String items, ApiController.LatLon destination, String toLocker, String handoverMethod) {}

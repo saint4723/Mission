@@ -1399,8 +1399,10 @@ public class MissionEngine {
             c.arrivedAt = now;
             phase(m, c, Phase.ARRIVED);
             if (c.waitUntil == null && step.seconds() != null) {
-                c.waitMin = step.seconds() / 60;
-                c.waitUntil = (step.until() != null && step.until().isAfter(now) ? step.until() : now).plusSeconds(step.seconds());
+                // 탈 때의 여유 시간은 호출을 받을 때 이미 더했다
+                long sec = step.seconds() + (step.type() == Step.Type.LET_OFF ? extra(m).toSeconds() : 0);
+                c.waitMin = (int) (sec / 60);
+                c.waitUntil = (step.until() != null && step.until().isAfter(now) ? step.until() : now).plusSeconds(sec);
             }
             if (c.waitUntil != null) link.waitUntil(t.agentId, c.waitUntil);
         }
@@ -1423,7 +1425,7 @@ public class MissionEngine {
             phase(m, c, Phase.OPEN);
         }
         if (c.phase == Phase.OPEN && r.declaredBy() != null) declare(m, c, r.declaredBy());
-        if (c.phase == Phase.OPEN) unsettled(m, t, c, c.openedAt, SLOW_HANDS, "handoverSlow", at + "이 마쳤다고 알리지 않음", "다 마쳤으면 차량의 단추나 이 화면에서 알려 주세요");
+        if (c.phase == Phase.OPEN) unsettled(m, t, c, c.openedAt.plus(extra(m)), SLOW_HANDS, "handoverSlow", at + "이 마쳤다고 알리지 않음", "다 마쳤으면 차량의 단추나 이 화면에서 알려 주세요");
         if (c.phase == Phase.DECLARED) {
             c.observed = r.observed();
             if (!Boolean.FALSE.equals(c.observed)) confirm(m, t, step, c); // 감지할 장치가 없으면 선언으로 확정한다
@@ -1439,6 +1441,11 @@ public class MissionEngine {
         } else if (!r.closed()) {
             unsettled(m, t, c, c.closingAt, CLOSING, "doorNotClosed", at + "을 만난 뒤 " + door(m) + "이 닫히지 않음", door(m) + "이 덜 닫혔습니다. 다시 닫아 주세요");
         }
+    }
+
+    /** 교통약자가 타고 내릴 때 더 두는 시간 */
+    private static Duration extra(Mission m) {
+        return m.call == null || m.call.assist == null ? Duration.ZERO : Duration.ofMinutes(Mission.Assist.EXTRA_MIN);
     }
 
     private static String door(Mission m) {

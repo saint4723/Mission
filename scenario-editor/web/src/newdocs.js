@@ -140,7 +140,7 @@ export function newAgent(type, taken, home) {
 }
 
 export const CAPABILITIES = {
-  pbv: ['navigate.road', 'passenger.board', 'passenger.carry', 'cargo.carry', 'cargo.lock', 'cargo.unload', 'cargo.transfer', 'robot.carry', 'charge.dock'],
+  pbv: ['navigate.road', 'passenger.board', 'passenger.carry', 'passenger.wheelchair', 'cargo.carry', 'cargo.lock', 'cargo.unload', 'cargo.transfer', 'robot.carry', 'charge.dock'],
   robot: ['navigate.sidewalk', 'cargo.carry', 'cargo.lock', 'cargo.unload', 'cargo.transfer', 'transit.board', 'elevator.ride', 'charge.dock'],
 };
 

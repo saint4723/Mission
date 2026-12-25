@@ -56,8 +56,15 @@ public class CallPlanner {
         this.planner = planner;
     }
 
-    /** @param pickupTime 예약한 탑승 시각(한국 시각). 바로 부르면 null */
-    public record Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime, boolean noPassenger) {
+    /**
+     * @param pickupTime 예약한 탑승 시각(한국 시각). 바로 부르면 null
+     * @param assist 타고 내릴 때 필요한 도움. 없으면 null
+     */
+    public record Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime, boolean noPassenger, Mission.Assist assist) {
+        public Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime, boolean noPassenger) {
+            this(serviceId, pickup, dropoff, passengers, pickupTime, noPassenger, null);
+        }
+
         public Request(String serviceId, Point pickup, Point dropoff, Integer passengers, LocalDateTime pickupTime) {
             this(serviceId, pickup, dropoff, passengers, pickupTime, false);
         }
@@ -107,6 +114,8 @@ public class CallPlanner {
         c.deadline = c.reservedAt == null ? c.latestPickup : c.reservedAt;
 
         c.boardingWaitMin = block.get("boardingWaitMin") instanceof Number n ? n.intValue() : DEFAULT_BOARDING_WAIT_MIN;
+        c.assist = q.assist();
+        if (c.assist != null) c.boardingWaitMin += Mission.Assist.EXTRA_MIN;
         c.simNoPassenger = q.noPassenger();
 
         Mission m = new Mission();
@@ -136,12 +145,14 @@ public class CallPlanner {
         if (c.reservedAt != null) promise(m, c.reservedAt);
         Mission.Task first = m.tasks.getFirst();
         if (first.minBatteryPct == null) first.minBatteryPct = MIN_BATTERY_PCT;
+        if (c.assist == Mission.Assist.WHEELCHAIR) m.tasks.forEach(t -> t.requires.add(Mission.Assist.CAPABILITY));
 
         Map<String, String> unfit = new LinkedHashMap<>();
         for (String id : m.allowedAgents) {
             String why = FleetRegistry.unfit(cfg.agents().get(id), FleetRegistry.need(m, first));
             if (why != null) unfit.put(id, why);
         }
+        require(c.assist != Mission.Assist.WHEELCHAIR || m.allowedAgents.stream().anyMatch(id -> cfg.agents().get(id).capabilities().contains(Mission.Assist.CAPABILITY)), "이 서비스에는 휠체어로 탈 수 있는 차량이 없습니다");
         if (unfit.size() == m.allowedAgents.size()) throw new Rejected("이 호출을 맡을 수 있는 차량이 없습니다", ": " + unfit);
         if (m.serviceOdd != null && !m.serviceOdd.zones().isEmpty()) {
             List<String> outside = new ArrayList<>();

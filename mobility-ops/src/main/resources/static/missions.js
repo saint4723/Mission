@@ -175,6 +175,7 @@ function callCard(m, services) {
     ...flow(m, services),
     el('div', { class: late ? 'WARN' : 'soft', textContent: when }),
     c.onHold && !final ? el('div', { class: 'WARN', textContent: '보낼 차량이 없어 고객이 기다리는 중' }) : null,
+    c.assist && !final ? el('div', { class: 'soft', textContent: c.assist === 'WHEELCHAIR' ? '휠체어로 탐. 타고 내릴 때 3분 더 기다림' : '타고 내릴 때 3분 더 기다림' }) : null,
     c.endEarly && !final ? el('div', { class: 'soft', textContent: '취소해 가까운 곳에 내려 주는 중' }) : null,
     c.stranded && !final ? el('div', { class: 'WARN', textContent: '승객이 고장 난 차량에서 기다리는 중' }) : null,
     moved && !final ? el('div', { class: 'soft', textContent: `설 수 있는 승차점으로 ${moved} 옮김` }) : null,

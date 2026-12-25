@@ -152,12 +152,23 @@ public class Mission {
     /** 고장 난 차량의 승객이 고를 수 있는 것: 고칠 때까지 기다림, 다른 차량으로 갈아탐, 여기서 내림 */
     public enum Choice { CONTINUE, REASSIGN, ALIGHT }
 
+    /** 교통약자가 타고 내릴 때 필요한 것. TIME은 시간만 더 두고, WHEELCHAIR는 휠체어로 탈 수 있는 차량을 보내고 시간도 더 둔다 */
+    public enum Assist {
+        TIME, WHEELCHAIR;
+
+        /** 타고 내리는 데 더 두는 시간 */
+        public static final int EXTRA_MIN = 3;
+        /** 휠체어로 탈 수 있는 차량의 능력 */
+        public static final String CAPABILITY = "passenger.wheelchair";
+    }
+
     /** 호출형 운행. 한 팀만 태운다 */
     /** 사람에게 알린 것 */
     public record Notice(Instant at, String text) {}
 
     public static class Call extends Request {
         public int passengers;
+        public Assist assist; // 타고 내릴 때 필요한 도움. 없으면 null
         public String guardianToken; // 보호자 화면의 열쇠. 부를 때 보호자를 정하지 않았거나 그만 보여 주기로 했으면 null
         public List<Notice> guardianNotices = new ArrayList<>(); // 보호자에게 알린 것
         public Instant reservedAt; // 바로 부른 호출이면 null

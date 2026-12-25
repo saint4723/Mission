@@ -11,17 +11,21 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
+import io.github.saint4723.mobilityops.link.SimulatorLink;
 import io.github.saint4723.mobilityops.link.VehicleState;
 import io.github.saint4723.mobilityops.mission.CallPlanner;
 import io.github.saint4723.mobilityops.mission.DeliveryPlanner.Point;
 import io.github.saint4723.mobilityops.mission.Mission;
 import io.github.saint4723.mobilityops.mission.Mission.Result;
 import io.github.saint4723.mobilityops.mission.Mission.State;
+import io.github.saint4723.mobilityops.mission.TemplateExpander;
 
 /** 호출한 승객이 나타나지 않을 때 */
 class NoShowTest extends PlatformTest {
     static final Point HERE = new Point(900, 700), THERE = new Point(1800, 1200);
+    @Autowired SimulatorLink sim;
 
     @BeforeEach
     void start() throws Exception {
@@ -81,6 +85,41 @@ class NoShowTest extends PlatformTest {
         finish(shown);
         assertEquals(Result.DELIVERED, shown.call.result);
         assertFalse(shown.call.boardedAt.isBefore(PlatformService.kst(TUESDAY.withHour(15))));
+    }
+
+    @Test
+    void aPassengerWhoNeedsTimeGetsThreeMoreMinutes() {
+        String id = platform.call(new CallPlanner.Request("drt-sejong-north", HERE, THERE, 1, null, true, Mission.Assist.TIME));
+        Mission m = engine.missions().stream().filter(x -> x.id.equals(id)).findFirst().orElseThrow();
+        finish(m);
+        assertEquals(Result.NO_SHOW, m.call.result);
+        assertEquals(480, waited(m, m.call.arrivedAt.isAfter(m.call.deadline) ? m.call.arrivedAt : m.call.deadline), 5);
+    }
+
+    @Test
+    void theDoorStaysOpenLongerBeforeAnyoneIsAsked() {
+        for (Mission.Assist assist : new Mission.Assist[] {null, Mission.Assist.TIME}) {
+            String id = platform.call(new CallPlanner.Request("drt-sejong-north", HERE, THERE, 1, null, false, assist));
+            sim.person(id, SimulatorLink.Person.SLOW);
+            Mission m = engine.missions().stream().filter(x -> x.id.equals(id)).findFirst().orElseThrow();
+            Mission.Contact c = m.contacts.get(TemplateExpander.BOARDING);
+            for (int i = 0; i < 7200 && !c.told; i++) platform.advance(1);
+            assertEquals(assist == null ? 120 : 300, Duration.between(c.openedAt, platform.now()).toSeconds(), 5, log());
+            finish(m);
+        }
+    }
+
+    @Test
+    void aWheelchairNeedsACarThatTakesOne() throws Exception {
+        CallPlanner.Request q = new CallPlanner.Request("drt-sejong-north", HERE, THERE, 1, null, false, Mission.Assist.WHEELCHAIR);
+        assertEquals("이 서비스에는 휠체어로 탈 수 있는 차량이 없습니다", assertThrows(IllegalArgumentException.class, () -> platform.call(q)).getMessage());
+        Path f = repo.resolve("YAML/fleet/sejong-fleet.yaml");
+        Files.writeString(f, Files.readString(f).replace("passenger.board, passenger.carry]", "passenger.board, passenger.carry, passenger.wheelchair]"));
+        platform.reset(TUESDAY.withHour(13));
+        String id = platform.call(q);
+        Mission m = engine.missions().stream().filter(x -> x.id.equals(id)).findFirst().orElseThrow();
+        finish(m);
+        assertEquals(Result.DELIVERED, m.call.result, log());
     }
 
     @Test
