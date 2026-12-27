@@ -217,6 +217,9 @@ public class Mission {
 
     /** 배송로봇 임무의 화물과 진행 (노선 임무에는 없음) */
     public static class Delivery extends Request {
+        public static final int URGENT = 1, NORMAL = 5, LOW = 9;
+
+        public int priority = NORMAL; // 차량을 기다리는 차례 (1~9, 1이 가장 높음). 서비스의 기본값에서 시작하고 운영자가 바꾼다
         public double weightKg;
         public String size;
         public String temperature;
@@ -235,6 +238,10 @@ public class Mission {
         public Instant callAt; // keepTrying이면 로봇을 찾기 시작한 때
         public StoreOrder order; // 가맹점에 낸 주문. 가게 주문이 아니면 null
         public List<StoreOrder> joined = new ArrayList<>(); // 이 배달에 함께 받으려는 다른 가게의 주문
+
+        public static String priorityName(int p) {
+            return p == URGENT ? "긴급" : p == NORMAL ? "보통" : p == LOW ? "낮음" : p + "등급";
+        }
 
         /** 잡아 둔 보관함 칸 */
         public List<Cell> cells() {

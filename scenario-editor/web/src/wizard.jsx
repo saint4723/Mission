@@ -686,6 +686,11 @@ function RelayRules({ f }) {
   );
 }
 
+const PRIORITY = { 1: '긴급', 5: '보통', 9: '낮음' };
+const priorityText = (p) => PRIORITY[p ?? 5] ?? `${p}등급`;
+// 파일에 다른 등급이 적혀 있으면 그것도 보여 준다
+const priorityOptions = (p) => [...new Set([1, 5, 9, p ?? 5])].sort((a, b) => a - b).map((x) => [x, priorityText(x)]);
+
 // 화물 조건과 수령인 인증 (배송 서비스가 함께 쓴다). block: robotDelivery | pbvDelivery | relayDelivery
 function CargoRules({ f, block }) {
   const rd = f.doc[block];
@@ -705,6 +710,9 @@ function CargoRules({ f, block }) {
       </Field>
       <Field label="부재 시 대기(분)" hint={block === 'relayDelivery' ? '지나면 로봇 거점에 보관' : '지나면 픽업지로 반송'}>
         <Num integer min={1} allowEmpty value={rd.handoverWaitMin} onChange={(v) => set('handoverWaitMin', v)} />
+      </Field>
+      <Field label="우선순위" hint="차량이 모자라면 높은 요청부터 받습니다. 5분 기다릴 때마다 한 등급씩 올라갑니다" issues={issuesAt(f.issues, block, 'priority')}>
+        <Select value={rd.priority ?? 5} options={priorityOptions(rd.priority)} onChange={(v) => set('priority', Number(v) === 5 ? undefined : Number(v))} />
       </Field>
       <Field label="최대 무게(kg)">
         <Num min={0.1} value={rd.maxWeightKg} onChange={(v) => set('maxWeightKg', v)} />
@@ -940,13 +948,13 @@ function ReviewStep({ f, onShowFile }) {
     rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['승하차', '걸어갈 수 있는 승차점에서 하차점까지 (합승 없음)'], ['호출 조건', `최대 대기 ${d.maxWaitMin}분 · 미탑승 대기 ${d.boardingWaitMin ?? 5}분 · 한 팀 최대 ${d.maxPartySize ?? '-'}명 · 사전 예약 ${d.advanceBookingMin ? `${d.advanceBookingMin}분 전까지` : '없음'}`]);
   } else if (doc.serviceType === 'relay-delivery') {
     const d = doc.relayDelivery;
-    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['간선으로 쓰는 노선', (d.trunkRoutes || []).map((t) => ctx.registry.services.get(t)?.metadata?.title || t).join(', ') || '없음 (배정한 PBV)'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['중계거점', (d.relayHubs || []).map((h) => ctx.registry.relayHubs.get(h)?.name || h).join(', ') || '없음'], ['간선으로 쓰는 노선', (d.trunkRoutes || []).map((t) => ctx.registry.services.get(t)?.metadata?.title || t).join(', ') || '없음 (배정한 PBV)'], ['환적 방식', (d.transferMethods || []).map((m) => METHOD_LABEL[m]).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`], ['우선순위', priorityText(d.priority)]);
   } else if (doc.serviceType === 'pbv-delivery') {
     const d = doc.pbvDelivery;
-    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['함께 싣기', '차량의 화물 구획 수만큼 (최대 4건)'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['운행 구역', `꼭짓점 ${(doc.area || []).length}개 · 정차 금지 구역 ${(d.noStopZones || []).length}곳`], ['함께 싣기', '차량의 화물 구획 수만큼 (최대 4건)'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`], ['우선순위', priorityText(d.priority)]);
   } else {
     const d = doc.robotDelivery;
-    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['무인보관함', (d.lockers || []).map((l) => ctx.registry.lockers.get(l)?.name || l).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`]);
+    rows.push(['배송 구역', `꼭짓점 ${(doc.area || []).length}개`], ['배송 거점', (d.hubs || []).map((h) => ctx.registry.sites.get(h)?.name || h).join(', ') || '없음'], ['가맹점', (d.stores || []).map((s) => s.name).join(', ') || '없음'], ['무인보관함', (d.lockers || []).map((l) => ctx.registry.lockers.get(l)?.name || l).join(', ') || '없음'], ['인증·부재 시 대기', `${(d.handoverMethods || []).map((m) => m.toUpperCase()).join('/')} · ${d.handoverWaitMin ?? '-'}분`], ['화물', `${d.maxWeightKg}kg · ${(d.sizes || []).join('/')}`], ['우선순위', priorityText(d.priority)]);
   }
   rows.push(['ODD', odd ? `${odd.zones.map((z) => ctx.registry.zones.get(z)?.name || z).join(', ')}${odd.timeOfDay ? ` · ${odd.timeOfDay.map((x) => TIME_LABEL[x]).join('·')}` : ''}${odd.weather ? ` · ${odd.weather.map((x) => WEATHER_LABEL[x]).join('·')}` : ''}` : '없음']);
   rows.push([info.agentWord, st.agents.join(', ') || '미할당']);

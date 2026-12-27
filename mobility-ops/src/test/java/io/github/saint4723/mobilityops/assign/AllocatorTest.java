@@ -31,7 +31,7 @@ class AllocatorTest {
     }
 
     static Job job(String id, String current, Instant due, Option... options) {
-        return new Job(id, id + "-1", 0, 0, due, current, List.of(options));
+        return new Job(id, id + "-1", 0, 0, due, 5, current, List.of(options));
     }
 
     @Test

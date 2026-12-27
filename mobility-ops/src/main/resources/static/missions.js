@@ -92,6 +92,20 @@ const orderList = (m) => (!m.delivery.orders.length ? null : el('ul', { class: '
     } })) : null);
 })));
 
+const PRIORITY = { 1: '긴급', 5: '보통', 9: '낮음' };
+const priorityText = (p) => PRIORITY[p] ?? `${p}등급`;
+/** 차량을 기다리는 차례. 기다리는 동안에만 바꿀 수 있다 */
+function priorityRow(m) {
+  const d = m.delivery;
+  if (FINAL.includes(m.state) || (!d.waiting && d.priority === 5)) return null;
+  const raised = d.level < d.priority ? el('span', { class: 'soft', textContent: `오래 기다려 ${d.level}등급으로 올라감` }) : null;
+  if (!d.waiting || me.role === 'VIEWER') return el('div', { class: d.priority === 1 ? 'WARN' : 'soft' }, `우선순위 ${priorityText(d.priority)} `, raised);
+  // 화면이 매초 새로 그려져도 고르는 중에 닫히지 않게 단추로 둔다
+  return el('div', { class: 'actions priority', title: '차량이 모자라면 높은 요청부터 받습니다' }, '우선순위', ...[...new Set([1, 5, 9, d.priority])].sort((a, b) => a - b).map((p) => el('button', {
+    type: 'button', ariaPressed: String(p === d.priority), textContent: priorityText(p), onclick: () => post(`/missions/${encodeURIComponent(m.id)}/priority`, { priority: p }),
+  })), raised);
+}
+
 const PHASE = { WAITING: '아직 도착 전', ARRIVED: '확인 기다림', OPENING: '문 여는 중', OPEN: '문 열림, 옮기는 중', DECLARED: '마쳤다고 알림, 대조 중', CONFIRMED: '인계 확정, 문 닫는 중', DONE: '인계 끝' };
 
 /** 사람과 만나는 곳마다 어디까지 했는지. 현장요원과 거점 직원의 코드는 여기서 알려 준다 */
@@ -113,6 +127,7 @@ function deliveryCard(m, services) {
     ...flow(m, services),
     el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증${d.compartment ? `, ${d.compartment}번 구획` : ''}` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    priorityRow(m),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     ...d.cells.map((c) => el('div', { class: 'soft', textContent: `${c.use}: ${c.place}, ${c.full ? '물품 있음' : '비워 둠'}${c.keepUntil ? `, ${stamp(c.keepUntil)}까지 보관` : ''}` })),
     orderList(m),
@@ -151,6 +166,7 @@ function relayCard(m, services) {
     ...flow(m, services),
     el('div', { class: 'soft', textContent: `${d.weightKg}kg, ${d.size}, ${TEMPERATURE[d.temperature]}, ${METHOD[d.handoverMethod]} 인증` }),
     el('div', { class: late ? 'WARN' : 'soft', textContent: `기한 ${t(d.deadline)}${when}` }),
+    priorityRow(m),
     m.warning ? el('div', { class: 'WARN', textContent: m.warning }) : null,
     final ? null : el('div', { textContent: parcelWhere(m) }),
     ...(final ? [] : working.map((x) => el('div', { class: 'soft', textContent: x }))),
@@ -204,7 +220,7 @@ export function requestRows(missions, services, open) {
     const [tone, word] = stateOf(m), ended = (m.call || m.delivery).result || FINAL.includes(m.state);
     const doing = ended ? '' : m.tasks.filter(isNow).map((x) => `${x.agentId ? x.agentId + ' ' : ''}${x.title}`).join(', ');
     return el('button', { type: 'button', class: 'card incoming', onclick: () => open(m) },
-      el('span', { class: 'row' }, el('b', { textContent: `${t(m.requestedAt)} ${m.title}` }), el('span', { class: 'state s-' + tone, textContent: word })),
+      el('span', { class: 'row' }, el('b', { textContent: `${t(m.requestedAt)} ${m.title}${m.delivery?.priority === 1 ? ' (긴급)' : ''}` }), el('span', { class: 'state s-' + tone, textContent: word })),
       el('span', { class: 'soft', textContent: [SERVICE[service?.type], service?.title].filter(Boolean).join(', ') }),
       way(m) ? el('span', { textContent: way(m) }) : null,
       bar(m),

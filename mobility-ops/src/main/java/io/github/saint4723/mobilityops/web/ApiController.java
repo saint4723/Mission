@@ -35,6 +35,7 @@ import io.github.saint4723.mobilityops.PlatformService;
 import io.github.saint4723.mobilityops.config.ConfigSnapshot;
 import io.github.saint4723.mobilityops.engine.MissionEngine;
 import io.github.saint4723.mobilityops.engine.SeatBook;
+import io.github.saint4723.mobilityops.engine.Turns;
 import io.github.saint4723.mobilityops.event.Crossing;
 import io.github.saint4723.mobilityops.event.EventLog;
 import io.github.saint4723.mobilityops.fleet.FleetRegistry;
@@ -104,10 +105,10 @@ public class ApiController {
     public record CallView(double[] pickup, double[] destination, int passengers, boolean reserved, Instant deadline, Instant eta, int pickupMovedM, int dropoffMovedM,
                            boolean onboard, boolean stranded, Instant boardedAt, Mission.Result result, Instant finishedAt, boolean onHold, boolean endEarly, Mission.Assist assist) {}
 
-    /** eta: 전달을 마칠 것으로 보이는 시각 */
+    /** eta: 전달을 마칠 것으로 보이는 시각. priority: 정한 우선순위, level: 오래 기다려 올라간 것까지 셈한 지금의 우선순위. waiting: 차량을 기다리는 중인지 */
     public record DeliveryView(double[] pickup, String pickupName, double[] destination, double weightKg, String size, String temperature, String handoverMethod,
                                Instant deadline, Instant eta, boolean loaded, boolean noShow, Mission.Result result, Instant finishedAt, List<OrderView> orders, List<CellView> cells,
-                               boolean pbv, Integer compartment) {}
+                               boolean pbv, Integer compartment, int priority, int level, boolean waiting) {}
 
     /** 이 배송이 잡아 둔 무인보관함 칸. use: 보내는 칸, 받는 칸, 되돌려 놓은 칸. keepUntil: 이때까지 꺼내야 함 */
     public record CellView(String use, String place, boolean full, Instant keepUntil) {}
@@ -307,7 +308,8 @@ public class ApiController {
         if (d == null) return null;
         return new DeliveryView(latLon(d.pickupX, d.pickupY), d.pickupName, latLon(d.destX, d.destY), d.weightKg, d.size, d.temperature, d.handoverMethod,
                 d.deadline, m.state.isFinal() ? null : platform.eta(m), d.loaded, d.noShow, d.result, d.finishedAt, orders(d), m.state.isFinal() ? List.of()
-                : d.cells().stream().map(c -> new CellView(c == d.from ? "보내는 칸" : c == d.to ? "받는 칸" : "되돌려 놓은 칸", c.place(), c.full, c.full ? c.keepUntil : null)).toList(), d.pbv, d.compartment);
+                : d.cells().stream().map(c -> new CellView(c == d.from ? "보내는 칸" : c == d.to ? "받는 칸" : "되돌려 놓은 칸", c.place(), c.full, c.full ? c.keepUntil : null)).toList(), d.pbv, d.compartment,
+                d.priority, Turns.level(m, platform.now()), Turns.waits(m));
     }
 
     private static List<OrderView> orders(Mission.Delivery d) {
@@ -598,6 +600,15 @@ public class ApiController {
             case "restart" -> platform.restartService(id);
             default -> throw new IllegalArgumentException("없는 명령: " + action);
         }
+    }
+
+    public record PriorityRequest(Integer priority) {}
+
+    /** 차량을 기다리는 차례를 바꾼다. 고객 화면에는 없다 */
+    @PostMapping(path = "/missions/{id}/priority", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void priority(@PathVariable String id, @RequestBody PriorityRequest r) {
+        if (r.priority() == null) throw new IllegalArgumentException("우선순위를 골라 주세요");
+        platform.prioritize(id, r.priority());
     }
 
     @PostMapping(path = "/missions/{id}/{action}", consumes = MediaType.APPLICATION_JSON_VALUE)

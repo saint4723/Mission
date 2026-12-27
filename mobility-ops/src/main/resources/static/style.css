@@ -105,6 +105,7 @@ summary { cursor: pointer; font-weight: 600; }
 .points[hidden] { display: none; }
 .points > span:first-child { min-width: 72px; }
 .points button { padding: 8px 10px; font-size: 14px; }
+.priority [aria-pressed=true] { border-color: var(--blue); color: var(--blue); font-weight: 600; box-shadow: inset 0 0 0 1px var(--blue); }
 .points [aria-pressed=true], .point[aria-pressed=true] { border-color: var(--blue); background: var(--blue); color: #fff; }
 .point { transform: translate(-50%, -50%); width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 16px; line-height: 1; background: #fff; border: 2px solid var(--blue); color: var(--blue); cursor: pointer; }
 .ask .leaflet-container { cursor: crosshair; }

@@ -16,15 +16,16 @@ public interface Allocator {
     /**
      * @param x        일을 시작할 곳 (픽업지, 탑승지, 첫 정류장, 중계거점)
      * @param due      늦어도 이때까지는 도착해야 하는 시각. 없으면 null
+     * @param priority 지금의 우선순위 (1~9, 1이 가장 높음). 오래 기다려 올라간 것까지 셈한 값이다
      * @param current  이미 가고 있는 차량. 아직 정하지 않았으면 null
      */
-    record Job(String missionId, String taskId, double x, double y, Instant due, String current, List<Option> options) {}
+    record Job(String missionId, String taskId, double x, double y, Instant due, int priority, String current, List<Option> options) {}
 
     /** seconds는 차량이 지금 있는 곳에서 길을 따라 시작할 곳까지 가는 시간 */
     record Option(Agent agent, VehicleState state, double seconds) {}
 
     /**
-     * @param jobs 먼저 들어온 순서. current가 있는 일은 차량을 바꿀 수는 있어도 빼앗을 수는 없다
+     * @param jobs 차량을 먼저 받을 순서. 기다리는 배송은 우선순위가 높은 것부터, 같으면 먼저 들어온 것부터다. current가 있는 일은 차량을 바꿀 수는 있어도 빼앗을 수는 없다
      * @return 임무 id마다 보낼 차량의 id. 보낼 차량이 없는 일은 넣지 않는다. 한 차량은 한 번만 쓴다
      */
     Map<String, String> assign(Instant now, List<Job> jobs);
