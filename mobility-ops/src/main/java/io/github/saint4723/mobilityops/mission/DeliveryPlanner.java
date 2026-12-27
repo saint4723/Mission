@@ -120,6 +120,7 @@ public class DeliveryPlanner {
         d.no = no;
         d.requestedAt = now;
         d.pbv = pbv;
+        d.priority = priority(block);
         Mission.Cell from = blank(q.fromLocker()) ? null : Lockers.pick(cfg, q.serviceId(), q.fromLocker(), q.size(), temperature, cells, now);
         Mission.Cell to = null;
         if (!blank(q.toLocker())) {
@@ -244,6 +245,10 @@ public class DeliveryPlanner {
 
     public static boolean inZones(ConfigSnapshot cfg, Agent.Odd odd, double x, double y) {
         return odd.zones().stream().anyMatch(z -> Area.contains(Docs.maps(cfg.zones().get(z), "area"), x, y));
+    }
+
+    public static int priority(Map<String, Object> block) {
+        return block.get("priority") instanceof Number n ? n.intValue() : Mission.Delivery.NORMAL;
     }
 
     public static List<String> temperatures(Map<String, Object> robotDelivery) {

@@ -11,7 +11,7 @@ import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 먼저 들어온 일부터 가장 빨리 닿는 빈 차량을 준다. 한번 정하면 바꾸지 않는다. 비교 기준으로 남겨 둔다. */
+/** 차례가 앞선 일부터 가장 빨리 닿는 빈 차량을 준다. 한번 정하면 바꾸지 않는다. 비교 기준으로 남겨 둔다. */
 @Component
 @ConditionalOnProperty(name = "mobility.allocator", havingValue = "nearest")
 public class NearestAllocator implements Allocator {

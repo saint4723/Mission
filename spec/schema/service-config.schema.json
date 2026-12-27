@@ -274,6 +274,13 @@
           },
           "description": "허용 수령인 인증 방식"
         },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "default": 5,
+          "description": "차량이 모자랄 때 이 서비스의 요청이 기다리는 차례. 1이 가장 높다. 오래 기다리면 저절로 올라간다"
+        },
         "handoverWaitMin": {
           "type": "integer",
           "minimum": 1,
@@ -382,6 +389,13 @@
             ]
           },
           "description": "허용 수령인 인증 방식"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "default": 5,
+          "description": "차량이 모자랄 때 이 서비스의 요청이 기다리는 차례. 1이 가장 높다. 오래 기다리면 저절로 올라간다"
         },
         "handoverWaitMin": {
           "type": "integer",
@@ -493,6 +507,13 @@
             ]
           },
           "description": "허용 수령인 인증 방식"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "default": 5,
+          "description": "차량이 모자랄 때 이 서비스의 요청이 기다리는 차례. 1이 가장 높다. 오래 기다리면 저절로 올라간다"
         },
         "handoverWaitMin": {
           "type": "integer",

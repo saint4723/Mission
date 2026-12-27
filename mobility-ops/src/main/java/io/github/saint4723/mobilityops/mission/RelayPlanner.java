@@ -123,6 +123,7 @@ public class RelayPlanner {
                 // 구역은 태스크마다 따로 확인한다. 도로는 PBV가, 보도는 로봇이 다닌다
                 m.serviceOdd = new Agent.Odd(List.of(), odd.timeOfDay(), odd.weather(), odd.maxSpeedKph());
                 m.delivery = delivery(q, temperature, handover, now, no);
+                m.delivery.priority = DeliveryPlanner.priority(block);
                 fill(cfg, m, tpl, method, route, cell, block);
                 if (byRun) byRun(m, trunks);
                 if (!DeliveryPlanner.inZones(cfg, odd, q.pickup().x(), q.pickup().y())) m.warning = "픽업지가 서비스 ODD 구역 밖에 있음";

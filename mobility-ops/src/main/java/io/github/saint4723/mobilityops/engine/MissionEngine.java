@@ -124,6 +124,7 @@ public class MissionEngine {
     private final List<Answer> simAnswers = new ArrayList<>(); // 저절로 받아들일 시험 주문
     private ConfigSnapshot config;
     private Instant now = Instant.EPOCH;
+    private List<Mission> turns = List.of(); // 이번 처리에서 임무를 보는 차례 (Turns)
     private final Set<String> dispatched = new HashSet<>(); // 이번 처리에서 이미 차량을 찾아 본 배송
     private List<List<String>> revised = List.of(); // 마지막으로 다시 따졌을 때 가는 중이던 일과 빈 차량
     private String allocatorFault;
@@ -322,6 +323,18 @@ public class MissionEngine {
         agentsOf(m).forEach(a -> link.command(a, VehicleLink.Command.RESUME));
         event("operatorResume", INFO, m, null, null, "운영자가 임무를 재개함");
         derive(m);
+    }
+
+    /** 차량을 기다리는 차례를 바꾼다. 이미 차량을 받은 배송이면 차량을 다시 찾게 될 때에만 쓰인다. */
+    public void prioritize(String id, int priority) {
+        Mission m = active(id);
+        if (m.delivery == null) throw new IllegalArgumentException("배송의 우선순위만 바꿀 수 있습니다");
+        if (priority < Delivery.URGENT || priority > Delivery.LOW) throw new IllegalArgumentException("우선순위는 1에서 9 사이로 넣어 주세요");
+        if (m.delivery.priority == priority) return;
+        int before = m.delivery.priority;
+        m.delivery.priority = priority;
+        dirty.add(m);
+        event("priorityChanged", INFO, m, null, null, "운영자가 " + m.title + "의 우선순위를 " + Delivery.priorityName(before) + "에서 " + Delivery.priorityName(priority) + "으로 바꿈");
     }
 
     public void cancel(String id) {
@@ -1332,7 +1345,8 @@ public class MissionEngine {
         dispatched.clear();
         incidents.tick(t);
         forms();
-        for (Mission m : missions.values()) {
+        turns = Turns.order(missions.values(), now);
+        for (Mission m : turns) {
             if (m.state.isFinal()) continue;
             progress(m);
             cancelDeferred(m);
@@ -1900,7 +1914,7 @@ public class MissionEngine {
     /** 일 하나에 차량 하나를 고른다. */
     private Optional<Agent> choose(Mission m, Task t, double x, double y, FleetRegistry.Candidates c) {
         if (c.agents().isEmpty()) return Optional.empty();
-        String id = solve(List.of(new Allocator.Job(m.id, t.id, x, y, null, null, options(c.agents(), x, y)))).get(m.id);
+        String id = solve(List.of(new Allocator.Job(m.id, t.id, x, y, null, Turns.level(m, now), null, options(c.agents(), x, y)))).get(m.id);
         return Optional.ofNullable(id).map(fleet::agent);
     }
 
@@ -1972,7 +1986,7 @@ public class MissionEngine {
     /**
      * 기다리는 배송과, 시작 지점으로 가는 중인 배송과 호출을 한꺼번에 놓고 차량을 정한다.
      *
-     * @param from 이 배송부터 먼저 들어온 순서로. 연계 배송이 기다리고 있으면 그 앞까지만 정해 차례를 지킨다. null이면 가는 중인 것만 다시 따진다
+     * @param from 이 배송부터 차례대로. 연계 배송이 기다리고 있으면 그 앞까지만 정해 차례를 지킨다. null이면 가는 중인 것만 다시 따진다
      */
     private void dispatch(Mission from) {
         long start = System.nanoTime();
@@ -1980,7 +1994,7 @@ public class MissionEngine {
         List<Mission> waiting = new ArrayList<>();
         Set<String> promised = new HashSet<>(); // 다음 호출이 기다리는 차량은 하던 일을 바꾸지 않는다
         boolean on = false;
-        for (Mission m : missions.values()) {
+        for (Mission m : turns) {
             if (m.state.isFinal()) continue;
             if (m.call != null && m.call.plannedAgent != null && m.tasks.getFirst().agentId == null) promised.add(m.call.plannedAgent);
             if (m == from) on = true;
@@ -2039,7 +2053,7 @@ public class MissionEngine {
             double limit = Math.max(current, Duration.between(now, m.call.deadline).toSeconds());
             options = options.stream().filter(o -> o.seconds() <= limit).toList();
         }
-        return new Allocator.Job(m.id, t.id, go.x(), go.y(), due(m, options.getFirst().agent()), t.agentId, options);
+        return new Allocator.Job(m.id, t.id, go.x(), go.y(), due(m, options.getFirst().agent()), Turns.level(m, now), t.agentId, options);
     }
 
     private Set<String> busyAgents() {
@@ -2064,7 +2078,7 @@ public class MissionEngine {
         if (!moving.isEmpty()) dispatch(null);
     }
 
-    /** 배송 요청에는 바로 로봇을 정한다. 모두 바쁘면 먼저 들어온 요청부터 차례를 기다리고, 기한이 지나면 포기한다. */
+    /** 배송 요청에는 바로 로봇을 정한다. 모두 바쁘면 우선순위가 높은 요청부터, 같으면 먼저 들어온 요청부터 차례를 기다리고, 기한이 지나면 포기한다. */
     private void assignDelivery(Mission m, Task t) {
         if (!called(m)) return;
         ZonedDateTime local = now.atZone(RouteMissionPlanner.KST);

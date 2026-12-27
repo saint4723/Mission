@@ -893,6 +893,11 @@ public class PlatformService {
         save(true);
     }
 
+    public synchronized void prioritize(String id, int priority) {
+        engine.prioritize(id, priority);
+        save(true);
+    }
+
     public synchronized void resume(String id) {
         engine.resume(id);
         save(true);

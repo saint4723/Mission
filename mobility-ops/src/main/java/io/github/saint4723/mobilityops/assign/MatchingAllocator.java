@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 기다리는 일과 차량을 한꺼번에 놓고, 도착까지 걸리는 시간의 합이 가장 짧은 짝을 찾는다 (헝가리안 방법).
- * 차량이 모자라면 먼저 들어온 일부터 받는다. 멀리 있는 일이 뒤로 밀리기만 하는 일이 없다.
+ * 차량이 모자라면 차례가 앞선 일부터 받는다. 멀리 있는 일이 뒤로 밀리기만 하는 일이 없다.
  */
 @Component
 @ConditionalOnProperty(name = "mobility.allocator", havingValue = "matching", matchIfMissing = true)
